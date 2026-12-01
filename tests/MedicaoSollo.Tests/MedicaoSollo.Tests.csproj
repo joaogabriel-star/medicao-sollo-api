@@ -15,8 +15,6 @@
     <!-- Shouldly (licença MIT). Ver justificativa no README. -->
     <PackageReference Include="Shouldly" Version="4.3.0" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.0" />
-    <!-- Sobe um Postgres 17 descartável no Docker para os testes de integração. -->
-    <PackageReference Include="Testcontainers.PostgreSql" Version="4.3.0" />
   </ItemGroup>
 
   <ItemGroup>

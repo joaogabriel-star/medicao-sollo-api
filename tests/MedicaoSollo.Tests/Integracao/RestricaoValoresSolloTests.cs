@@ -14,7 +14,7 @@ namespace MedicaoSollo.Tests.Integracao;
 [Collection(ColecaoApi.Nome)]
 public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
 {
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Sollo_nao_recebe_imr_nem_totais_antes_de_fechada_mas_os_outros_perfis_recebem_o_imr()
     {
         var competenciaId = await CriarCompetenciaComImrAsync("2031-01");
@@ -38,7 +38,7 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
         }
     }
 
-    [Theory]
+    [TheorySkipSemBanco]
     [InlineData("sollo@teste.local", "2032-01", HttpStatusCode.Forbidden)]
     [InlineData("operador@teste.local", "2032-02", HttpStatusCode.OK)]
     [InlineData("fiscal@teste.local", "2032-03", HttpStatusCode.OK)]
@@ -58,7 +58,7 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
         }
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task A_partir_de_fechada_a_sollo_ve_o_imr_e_os_totais()
     {
         var competenciaId = await CriarCompetenciaComImrAsync("2033-01");
@@ -76,7 +76,7 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
         (await sollo.GetAsync($"/api/v1/competencias/{competenciaId}/medicao/totais")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Sollo_nao_ve_totais_na_lista_de_competencias_antes_de_fechada()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -93,7 +93,7 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
     /// valoresRestritos é true exatamente quando a Sollo olha uma competência anterior a Fechada.
     /// Confere no detalhe e na lista, e para todos os perfis.
     /// </summary>
-    [Theory]
+    [TheorySkipSemBanco]
     [InlineData("2035-01", StatusCompetencia.Rascunho, true)]
     [InlineData("2035-02", StatusCompetencia.Enviada, true)]
     [InlineData("2035-03", StatusCompetencia.EmConferencia, true)]
@@ -131,7 +131,7 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
         }
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task ValoresRestritos_aparece_no_json_em_camelCase()
     {
         var competenciaId = await CriarCompetenciaComImrAsync("2036-01");

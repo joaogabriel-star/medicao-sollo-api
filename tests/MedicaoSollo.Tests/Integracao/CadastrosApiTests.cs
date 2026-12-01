@@ -8,7 +8,7 @@ namespace MedicaoSollo.Tests.Integracao;
 [Collection(ColecaoApi.Nome)]
 public sealed class CadastrosApiTests(ApiFixture fixture)
 {
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Contrato_vem_completo_conforme_o_docs_02()
     {
         using var leitura = await fixture.CriarClienteAutenticadoAsync("leitura@teste.local");
@@ -30,7 +30,7 @@ public sealed class CadastrosApiTests(ApiFixture fixture)
         unico.ShouldBe(c);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Cargos_trazem_requisitos_do_anexo_I_e_aliases_do_docs_01()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -57,7 +57,7 @@ public sealed class CadastrosApiTests(ApiFixture fixture)
         cargos.Single(c => c.Nome == "Recepcionista").Requisitos.ExperienciaMesesMin.ShouldBe(6);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Lista_os_8_cargos_com_valores_vigentes()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -80,7 +80,7 @@ public sealed class CadastrosApiTests(ApiFixture fixture)
         cargos.Single(c => c.Nome == "Secretário Executivo II – Bilíngue").Requisitos.ExigeIdiomaAvancado.ShouldBeTrue();
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Json_dos_cargos_tem_camelCase_e_enum_como_string()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -93,7 +93,7 @@ public sealed class CadastrosApiTests(ApiFixture fixture)
         json.ShouldContain("\"vigenteDesde\":\"2026-08-01\"");
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Parametros_padrao_do_seed()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -118,7 +118,7 @@ public sealed class CadastrosApiTests(ApiFixture fixture)
         p.VigenciaGlosaDispensa.ShouldBe("2026-09");
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Nova_vigencia_encerra_a_anterior()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -146,7 +146,7 @@ public sealed class CadastrosApiTests(ApiFixture fixture)
         invalida.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Operador_nao_cria_vigencia_de_valores()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -161,7 +161,7 @@ public sealed class CadastrosApiTests(ApiFixture fixture)
         resposta.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Lista_de_colaboradores_comeca_vazia_e_paginada()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();

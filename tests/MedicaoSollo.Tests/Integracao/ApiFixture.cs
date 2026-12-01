@@ -9,12 +9,13 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Testcontainers.PostgreSql;
 
 namespace MedicaoSollo.Tests.Integracao;
 
 /// <summary>
-/// Sobe um Postgres 17 descartável (Docker), aplica a migration e o seed, e expõe a API em memória.
+/// Usa o banco dedicado de testes (variável TESTS_DB): apaga e recria o schema "public", aplica a migration
+/// e o seed, e expõe a API em memória. Recusa rodar se TESTS_DB for o banco de desenvolvimento.
+/// Sem TESTS_DB a fixture não faz nada e os testes ([FactSkipSemBanco]) aparecem como ignorados.
 /// Compartilhado por todas as classes da coleção "Api" (que rodam em sequência).
 /// </summary>
 public sealed class ApiFixture : IAsyncLifetime
@@ -24,18 +25,22 @@ public sealed class ApiFixture : IAsyncLifetime
 
     public static readonly JsonSerializerOptions Json = CriarOpcoesJson();
 
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder()
-        .WithImage("postgres:17")
-        .Build();
-
     private FabricaApi? _fabrica;
 
-    public WebApplicationFactory<Program> Fabrica => _fabrica ?? throw new InvalidOperationException("Fixture não inicializada.");
+    public WebApplicationFactory<Program> Fabrica => _fabrica ?? throw new InvalidOperationException(
+        $"Fixture não inicializada: a variável {BancoDeTestes.VariavelAmbiente} não está definida.");
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
-        _fabrica = new FabricaApi(_postgres.GetConnectionString());
+        if (BancoDeTestes.ConnectionString is not { } connectionString)
+        {
+            return; // sem TESTS_DB: os testes estão marcados como ignorados e não usam a fixture.
+        }
+
+        BancoDeTestes.ExigirDiferenteDoDesenvolvimento(connectionString);
+        await BancoDeTestes.RecriarSchemaPublicAsync(connectionString);
+
+        _fabrica = new FabricaApi(connectionString);
         await InicializacaoBanco.AplicarMigrationsESeedAsync(_fabrica.Services, SenhaSeed);
     }
 
@@ -45,8 +50,6 @@ public sealed class ApiFixture : IAsyncLifetime
         {
             await _fabrica.DisposeAsync();
         }
-
-        await _postgres.DisposeAsync();
     }
 
     public HttpClient CriarCliente() => Fabrica.CreateClient();

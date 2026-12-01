@@ -10,7 +10,7 @@ namespace MedicaoSollo.Tests.Integracao;
 [Collection(ColecaoApi.Nome)]
 public sealed class AuditoriaApiTests(ApiFixture fixture)
 {
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Get_de_colaboradores_gera_log_de_acesso()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -30,7 +30,7 @@ public sealed class AuditoriaApiTests(ApiFixture fixture)
         log.StatusHttp.ShouldBe(200);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Get_sem_dado_de_colaborador_nao_gera_log()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -44,7 +44,7 @@ public sealed class AuditoriaApiTests(ApiFixture fixture)
         quantidade.ShouldBe(0);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Escrita_gera_log_com_entidade_e_id()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -63,7 +63,7 @@ public sealed class AuditoriaApiTests(ApiFixture fixture)
         log.StatusHttp.ShouldBe(201);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Alterar_parametros_guarda_valor_antigo_e_novo()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -85,7 +85,7 @@ public sealed class AuditoriaApiTests(ApiFixture fixture)
         log.Detalhes.ShouldContain("novo");
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Filtros_de_data_usam_o_fuso_de_brasilia_e_ate_e_inclusivo()
     {
         using var gestor = await fixture.CriarClienteAutenticadoAsync("gestor@teste.local");
@@ -103,7 +103,7 @@ public sealed class AuditoriaApiTests(ApiFixture fixture)
         futuro!.Total.ShouldBe(0);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Filtros_de_data_invalidos_devolvem_400()
     {
         using var gestor = await fixture.CriarClienteAutenticadoAsync("gestor@teste.local");
@@ -112,7 +112,7 @@ public sealed class AuditoriaApiTests(ApiFixture fixture)
         (await gestor.GetAsync("/api/v1/auditoria?de=2026-10-02&ate=2026-10-01")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task So_o_gestor_ve_a_auditoria()
     {
         using var gestor = await fixture.CriarClienteAutenticadoAsync("gestor@teste.local");

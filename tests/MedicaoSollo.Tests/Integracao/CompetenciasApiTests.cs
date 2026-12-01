@@ -11,7 +11,7 @@ namespace MedicaoSollo.Tests.Integracao;
 [Collection(ColecaoApi.Nome)]
 public sealed class CompetenciasApiTests(ApiFixture fixture)
 {
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Sollo_cria_2026_09_em_rascunho_com_acoes_coerentes()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -49,7 +49,7 @@ public sealed class CompetenciasApiTests(ApiFixture fixture)
         vistaPeloGestor!.AcoesPermitidas.ShouldBeEmpty();
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Criar_o_mesmo_mes_duas_vezes_devolve_409()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -63,7 +63,7 @@ public sealed class CompetenciasApiTests(ApiFixture fixture)
         repetida.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
     }
 
-    [Theory]
+    [TheorySkipSemBanco]
     [InlineData("2026-13")]
     [InlineData("2026-9")]
     [InlineData("setembro")]
@@ -78,7 +78,7 @@ public sealed class CompetenciasApiTests(ApiFixture fixture)
         (await resposta.Content.ReadAsStringAsync()).ShouldContain("mes");
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Competencia_inexistente_devolve_404()
     {
         using var leitura = await fixture.CriarClienteAutenticadoAsync("leitura@teste.local");

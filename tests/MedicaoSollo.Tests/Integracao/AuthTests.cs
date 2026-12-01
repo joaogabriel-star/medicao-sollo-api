@@ -14,7 +14,7 @@ namespace MedicaoSollo.Tests.Integracao;
 [Collection(ColecaoApi.Nome)]
 public sealed class AuthTests(ApiFixture fixture)
 {
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Login_valido_devolve_token_e_usuario()
     {
         using var cliente = fixture.CriarCliente();
@@ -31,7 +31,7 @@ public sealed class AuthTests(ApiFixture fixture)
         login.Usuario.ContratoIds.Count.ShouldBe(1);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Login_aceita_email_com_maiusculas_e_espacos()
     {
         using var cliente = fixture.CriarCliente();
@@ -41,7 +41,7 @@ public sealed class AuthTests(ApiFixture fixture)
         resposta.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    [Theory]
+    [TheorySkipSemBanco]
     [InlineData("gestor@teste.local", "senha-errada")]
     [InlineData("ninguem@teste.local", ApiFixture.SenhaSeed)]
     public async Task Login_invalido_devolve_401_problem_details(string email, string senha)
@@ -54,7 +54,7 @@ public sealed class AuthTests(ApiFixture fixture)
         resposta.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Login_sem_campos_devolve_400_com_erros_de_validacao()
     {
         using var cliente = fixture.CriarCliente();
@@ -67,7 +67,7 @@ public sealed class AuthTests(ApiFixture fixture)
         corpo.ShouldContain("errors");
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Me_com_token_valido_devolve_o_usuario()
     {
         using var cliente = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
@@ -78,7 +78,7 @@ public sealed class AuthTests(ApiFixture fixture)
         usuario.Perfil.ShouldBe(Perfil.Fiscal);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Me_sem_token_devolve_401_problem_details()
     {
         using var cliente = fixture.CriarCliente();
@@ -89,7 +89,7 @@ public sealed class AuthTests(ApiFixture fixture)
         resposta.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Token_expirado_devolve_401()
     {
         // Gera um token "emitido há 10 horas" (expiração padrão: 8 horas) com a mesma chave da API.
@@ -106,7 +106,7 @@ public sealed class AuthTests(ApiFixture fixture)
         resposta.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Token_com_assinatura_de_outra_chave_devolve_401()
     {
         var usuario = await fixture.NoBancoAsync(db => db.Usuarios.Include(u => u.Contratos).SingleAsync(u => u.Email == "gestor@teste.local"));

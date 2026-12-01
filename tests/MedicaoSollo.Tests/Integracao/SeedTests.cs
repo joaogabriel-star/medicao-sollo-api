@@ -9,7 +9,7 @@ public sealed class SeedTests(ApiFixture fixture)
 {
     private sealed record Contagens(int Contratos, int Cargos, int Valores, int Usuarios, int Vinculos);
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Seed_rodado_varias_vezes_nao_duplica()
     {
         var antes = await fixture.NoBancoAsync(ContarAsync);
@@ -26,7 +26,7 @@ public sealed class SeedTests(ApiFixture fixture)
         depois.Vinculos.ShouldBe(5);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Seed_sem_senha_falha_com_mensagem_clara()
     {
         var erro = await Should.ThrowAsync<InvalidOperationException>(
@@ -35,7 +35,7 @@ public sealed class SeedTests(ApiFixture fixture)
         erro.Message.ShouldContain("SEED_DEFAULT_PASSWORD");
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Senha_e_guardada_como_hash()
     {
         var hash = await fixture.NoBancoAsync(db => db.Usuarios.Where(u => u.Email == "gestor@teste.local").Select(u => u.SenhaHash).SingleAsync());

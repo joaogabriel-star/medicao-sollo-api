@@ -9,7 +9,7 @@ namespace MedicaoSollo.Tests.Integracao;
 [Collection(ColecaoApi.Nome)]
 public sealed class AutorizacaoTests(ApiFixture fixture)
 {
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Sollo_nao_consegue_alterar_parametros()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -23,7 +23,7 @@ public sealed class AutorizacaoTests(ApiFixture fixture)
         resposta.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
     }
 
-    [Theory]
+    [TheorySkipSemBanco]
     [InlineData("sollo@teste.local", HttpStatusCode.Forbidden)]
     [InlineData("operador@teste.local", HttpStatusCode.OK)]
     [InlineData("fiscal@teste.local", HttpStatusCode.OK)]
@@ -39,7 +39,7 @@ public sealed class AutorizacaoTests(ApiFixture fixture)
         resposta.StatusCode.ShouldBe(esperado);
     }
 
-    [Theory]
+    [TheorySkipSemBanco]
     [InlineData("operador@teste.local")]
     [InlineData("fiscal@teste.local")]
     [InlineData("leitura@teste.local")]
@@ -56,7 +56,7 @@ public sealed class AutorizacaoTests(ApiFixture fixture)
         resposta.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Gestor_altera_parametros_e_valida_o_conteudo()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -78,7 +78,7 @@ public sealed class AutorizacaoTests(ApiFixture fixture)
         restaurado.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    [Theory]
+    [TheorySkipSemBanco]
     [InlineData("operador@teste.local")]
     [InlineData("leitura@teste.local")]
     [InlineData("gestor@teste.local")]
@@ -92,7 +92,7 @@ public sealed class AutorizacaoTests(ApiFixture fixture)
         resposta.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Sollo_nao_ve_colaboradores_nem_auditoria()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
@@ -102,7 +102,7 @@ public sealed class AutorizacaoTests(ApiFixture fixture)
         (await sollo.GetAsync("/api/v1/auditoria")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
-    [Fact]
+    [FactSkipSemBanco]
     public async Task Usuario_nao_acessa_contrato_fora_do_seu_token()
     {
         // Um segundo contrato, ao qual nenhum usuário de teste tem acesso.
