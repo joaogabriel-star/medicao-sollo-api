@@ -1,0 +1,224 @@
+using MedicaoSollo.Api.Auditoria;
+using MedicaoSollo.Api.Autenticacao;
+using MedicaoSollo.Api.Comum;
+using MedicaoSollo.Api.Dtos;
+using MedicaoSollo.Domain.Comum;
+using MedicaoSollo.Domain.Competencias;
+using MedicaoSollo.Domain.Enums;
+using MedicaoSollo.Infrastructure.Persistencia;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace MedicaoSollo.Api.Controllers;
+
+/// <summary>
+/// docs/02 seção 3.4. Nesta etapa: lista, criação e detalhe.
+/// Os POST de transição chegam na etapa 4; a máquina de estados já está no domínio.
+/// </summary>
+public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvider tempo) : ApiControllerBase
+{
+    [HttpGet("api/v1/contratos/{contratoId:guid}/competencias")]
+    public async Task<ActionResult<IReadOnlyList<CompetenciaResumoDto>>> Listar(Guid contratoId, CancellationToken ct)
+    {
+        if (!PodeAcessarContrato(contratoId))
+        {
+            return NaoEncontrado("Contrato");
+        }
+
+        var competencias = await db.Competencias
+            .AsNoTracking()
+            .Where(c => c.ContratoId == contratoId)
+            .OrderByDescending(c => c.Mes)
+            .ToListAsync(ct);
+
+        var contagens = await ContarPendenciasAsync(competencias.Select(c => c.Id).ToList(), ct);
+
+        return Ok(competencias
+            .Select(c => new CompetenciaResumoDto(
+                c.Id,
+                c.Mes,
+                c.Status,
+                Totais(c),
+                contagens.GetValueOrDefault(c.Id, SemPendencias),
+                c.AtualizadaEm,
+                !c.ValoresVisiveisPara(PerfilUsuario)))
+            .ToList());
+    }
+
+    /// <summary>Cria a competência em Rascunho. 409 se o mês já existir no contrato.</summary>
+    [HttpPost("api/v1/contratos/{contratoId:guid}/competencias")]
+    [Authorize(Policy = Politicas.SomenteSollo)]
+    [Auditar("Competencia")]
+    [ProducesResponseType<CompetenciaDetalheDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<CompetenciaDetalheDto>> Criar(Guid contratoId, CriarCompetenciaRequest requisicao, CancellationToken ct)
+    {
+        if (!PodeAcessarContrato(contratoId) || !await db.Contratos.AnyAsync(c => c.Id == contratoId, ct))
+        {
+            return NaoEncontrado("Contrato");
+        }
+
+        if (!MesCompetencia.TryParse(requisicao.Mes, out var mes))
+        {
+            return ErroDeValidacao([("mes", "Use o formato AAAA-MM, por exemplo 2026-09.")]);
+        }
+
+        var mesTexto = mes.ToString();
+        if (await ExisteAsync(contratoId, mesTexto, ct))
+        {
+            return Conflito($"A competência {mesTexto} já existe neste contrato.");
+        }
+
+        var competencia = Competencia.Criar(contratoId, mes, UsuarioId, tempo.GetUtcNow());
+        db.Competencias.Add(competencia);
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Duas requisições ao mesmo tempo: o índice único (contrato, mês) barra a segunda.
+            if (await ExisteAsync(contratoId, mesTexto, ct))
+            {
+                return Conflito($"A competência {mesTexto} já existe neste contrato.");
+            }
+
+            throw;
+        }
+
+        AuditarEntidadeCriada(competencia.Id);
+        var detalhe = await MontarDetalheAsync(competencia.Id, ct);
+        // 201 com o detalhe e Location: /api/v1/competencias/{id} (docs/02 seção 3.4).
+        return Created($"/api/v1/competencias/{competencia.Id}", detalhe);
+    }
+
+    [HttpGet("api/v1/competencias/{id:guid}")]
+    public async Task<ActionResult<CompetenciaDetalheDto>> Obter(Guid id, CancellationToken ct)
+    {
+        var detalhe = await MontarDetalheAsync(id, ct);
+        return detalhe is null ? NaoEncontrado("Competência") : Ok(detalhe);
+    }
+
+    private static readonly ContagemPendenciasDto SemPendencias = new(0, 0, 0);
+
+    private Task<bool> ExisteAsync(Guid contratoId, string mes, CancellationToken ct) =>
+        db.Competencias.AnyAsync(c => c.ContratoId == contratoId && c.Mes == mes, ct);
+
+    /// <summary>
+    /// Totais (valor cheio, faturável, glosa) dependem dos cálculos C01–C02, que chegam na etapa 3,
+    /// então por enquanto são nulos para todos. A restrição já está aqui: para a Sollo antes de
+    /// Fechada o resultado é sempre nulo, porque glosa = valorCheio − totalFaturavel
+    /// (docs/02 seção 3.7).
+    /// </summary>
+    private TotaisCompetenciaDto? Totais(Competencia competencia)
+    {
+        if (!competencia.ValoresVisiveisPara(PerfilUsuario))
+        {
+            return null;
+        }
+
+        return null; // etapa 3: preencher a partir das LinhaMedicao
+    }
+
+    private async Task<Dictionary<Guid, ContagemPendenciasDto>> ContarPendenciasAsync(List<Guid> competenciaIds, CancellationToken ct)
+    {
+        if (competenciaIds.Count == 0)
+        {
+            return new Dictionary<Guid, ContagemPendenciasDto>();
+        }
+
+        var grupos = await db.Pendencias
+            .AsNoTracking()
+            .Where(p => competenciaIds.Contains(p.CompetenciaId))
+            .GroupBy(p => new { p.CompetenciaId, p.Status })
+            .Select(g => new { g.Key.CompetenciaId, g.Key.Status, Quantidade = g.Count() })
+            .ToListAsync(ct);
+
+        return grupos
+            .GroupBy(g => g.CompetenciaId)
+            .ToDictionary(
+                g => g.Key,
+                g => new ContagemPendenciasDto(
+                    g.Where(x => x.Status == StatusPendencia.Aberta).Sum(x => x.Quantidade),
+                    g.Where(x => x.Status == StatusPendencia.Respondida).Sum(x => x.Quantidade),
+                    g.Sum(x => x.Quantidade)));
+    }
+
+    private async Task<CompetenciaDetalheDto?> MontarDetalheAsync(Guid id, CancellationToken ct)
+    {
+        var competencia = await db.Competencias
+            .AsNoTracking()
+            .Include(c => c.Historico)
+            .SingleOrDefaultAsync(c => c.Id == id, ct);
+
+        if (competencia is null || !PodeAcessarContrato(competencia.ContratoId))
+        {
+            return null;
+        }
+
+        var perfil = PerfilUsuario;
+
+        var arquivos = await db.ArquivosImportados
+            .AsNoTracking()
+            .Where(a => a.CompetenciaId == id && !a.Excluido)
+            .OrderBy(a => a.Tipo).ThenBy(a => a.EnviadoEm)
+            .ToListAsync(ct);
+
+        var usuarioIds = competencia.Historico.Select(h => h.UsuarioId)
+            .Concat(arquivos.Select(a => a.EnviadoPorId))
+            .Distinct()
+            .ToList();
+        var nomes = await db.Usuarios
+            .AsNoTracking()
+            .Where(u => usuarioIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.Nome, ct);
+        string Nome(Guid usuarioId) => nomes.GetValueOrDefault(usuarioId, "(usuário removido)");
+
+        var contagens = await ContarPendenciasAsync([id], ct);
+
+        return new CompetenciaDetalheDto(
+            competencia.Id,
+            competencia.Mes,
+            competencia.Status,
+            Totais(competencia),
+            contagens.GetValueOrDefault(id, SemPendencias),
+            competencia.AtualizadaEm,
+            !competencia.ValoresVisiveisPara(perfil),
+            competencia.ContratoId,
+            competencia.DiasNoMes,
+            competencia.NumeroOficio,
+            competencia.NumeroNf,
+            competencia.NumeroProcessoSei,
+            arquivos.Select(a => new ArquivoDto(
+                a.Id, a.Tipo, a.TipoAnexo, a.NomeOriginal, a.TamanhoBytes, a.Sha256, a.Versao, a.Vigente,
+                a.ColaboradorId, a.Data, Nome(a.EnviadoPorId), a.EnviadoEm)).ToList(),
+            UltimoProcessamento: null, // etapa 2
+            Imr: await MontarImrAsync(competencia, perfil, ct),
+            competencia.Historico
+                .OrderBy(h => h.Em)
+                .Select(h => new HistoricoStatusDto(h.De, h.Para, Nome(h.UsuarioId), h.Em))
+                .ToList(),
+            MaquinaEstadosCompetencia.AcoesPermitidas(competencia.Status, perfil));
+    }
+
+    /// <summary>Resumo do IMR. Oculto para a Sollo antes de Fechada (docs/02 seção 3.7).</summary>
+    private async Task<ImrResumoDto?> MontarImrAsync(Competencia competencia, Perfil perfil, CancellationToken ct)
+    {
+        if (!competencia.ValoresVisiveisPara(perfil))
+        {
+            return null;
+        }
+
+        var itens = await db.ItensImr.AsNoTracking().Where(i => i.CompetenciaId == competencia.Id).ToListAsync(ct);
+        if (itens.Count == 0)
+        {
+            return null;
+        }
+
+        var pontos = itens.Sum(i => i.Subtotal);
+        var contrato = await db.Contratos.AsNoTracking().SingleAsync(c => c.Id == competencia.ContratoId, ct);
+        return new ImrResumoDto(pontos, contrato.Parametros.DescontoImrPercentual(pontos));
+    }
+}

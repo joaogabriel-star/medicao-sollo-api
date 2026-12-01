@@ -1,0 +1,110 @@
+using MedicaoSollo.Domain.Cadastros;
+using MedicaoSollo.Domain.Comum;
+using MedicaoSollo.Domain.Contratos;
+using MedicaoSollo.Domain.Enums;
+using MedicaoSollo.Domain.Usuarios;
+
+namespace MedicaoSollo.Api.Dtos;
+
+/// <summary>Conversões entre entidades do domínio e DTOs do contrato (docs/02).</summary>
+public static class Mapeamentos
+{
+    public static UsuarioDto ParaDto(this Usuario u) =>
+        new(u.Id, u.Nome, u.Email, u.Perfil, u.Contratos.Select(c => c.ContratoId).ToList());
+
+    public static ContratoDto ParaDto(this Contrato c) =>
+        new(c.Id, c.Numero, c.Contratante, c.Contratada, c.CnpjContratada, c.Objeto, c.VigenciaInicio, c.VigenciaFim);
+
+    public static ParametrosDto ParaDto(this ParametrosContrato p) => new(
+        p.DivisorHoraDia,
+        new PercentuaisProvisaoDto(p.Percentuais.DecimoTerceiro, p.Percentuais.Ferias, p.Percentuais.FgtsRescisao, p.Percentuais.GrupoA),
+        p.ImrFaixas.OrderBy(f => f.De).Select(f => new FaixaImrDto(f.De, f.Ate, f.DescontoPercentual)).ToList(),
+        new Dictionary<IndicadorImr, int>(p.ImrPontos),
+        p.ToleranciaSaldoHorasMinutos,
+        p.ToleranciaChegadaCoberturaMinutos,
+        p.CargosSemCoberturaFerias.ToList(),
+        p.VigenciaGlosaDispensa);
+
+    public static ParametrosContrato ParaDominio(this ParametrosDto d) => new()
+    {
+        DivisorHoraDia = d.DivisorHoraDia,
+        Percentuais = d.Percentuais is null
+            ? null!
+            : new PercentuaisProvisao
+            {
+                DecimoTerceiro = d.Percentuais.DecimoTerceiro,
+                Ferias = d.Percentuais.Ferias,
+                FgtsRescisao = d.Percentuais.FgtsRescisao,
+                GrupoA = d.Percentuais.GrupoA,
+            },
+        ImrFaixas = (d.ImrFaixas ?? [])
+            .Select(f => new FaixaImr { De = f.De, Ate = f.Ate, DescontoPercentual = f.DescontoPercentual })
+            .ToList(),
+        ImrPontos = d.ImrPontos is null ? new() : new Dictionary<IndicadorImr, int>(d.ImrPontos),
+        ToleranciaSaldoHorasMinutos = d.ToleranciaSaldoHorasMinutos,
+        ToleranciaChegadaCoberturaMinutos = d.ToleranciaChegadaCoberturaMinutos,
+        CargosSemCoberturaFerias = (d.CargosSemCoberturaFerias ?? []).Distinct().ToList(),
+        VigenciaGlosaDispensa = d.VigenciaGlosaDispensa ?? string.Empty,
+    };
+
+    /// <param name="dataReferencia">Data para escolher o valor vigente (normalmente hoje).</param>
+    public static CargoDto ParaDto(this Cargo c, DateOnly dataReferencia)
+    {
+        // Vigente na data; se nenhuma cobrir a data (ex.: vigência futura), mostra a mais recente.
+        var valor = c.ValorVigenteEm(dataReferencia) ?? c.Valores.MaxBy(v => v.VigenciaInicio);
+        return new CargoDto(
+            c.Id,
+            c.Nome,
+            c.Aliases.ToList(),
+            valor is null
+                ? null
+                : new ValorVigenteDto(valor.ValorPosto, valor.Remuneracao, valor.VaDia, valor.VigenciaInicio, valor.VigenciaFim),
+            c.Requisitos.ParaDto());
+    }
+
+    public static RequisitosCargoDto ParaDto(this RequisitosCargo r) => new(
+        r.Escolaridade,
+        r.ExigeRegistroProfissional,
+        r.ExigeIdiomaAvancado,
+        r.ExperienciaMesesMin,
+        r.ExperienciaAdmPublicaMesesMin,
+        r.Cursos.ToList());
+
+    public static RequisitosCargo ParaDominio(this RequisitosCargoDto d) => new()
+    {
+        Escolaridade = d.Escolaridade,
+        ExigeRegistroProfissional = d.ExigeRegistroProfissional,
+        ExigeIdiomaAvancado = d.ExigeIdiomaAvancado,
+        ExperienciaMesesMin = d.ExperienciaMesesMin,
+        ExperienciaAdmPublicaMesesMin = d.ExperienciaAdmPublicaMesesMin,
+        Cursos = (d.Cursos ?? []).ToList(),
+    };
+
+    public static ColaboradorDto ParaDto(this Colaborador c, Cargo? cargoAtual) => new(
+        c.Id,
+        Cpf.Mascarar(c.Cpf),
+        c.Nome,
+        c.Matriculas.ToList(),
+        cargoAtual is null ? null : new CargoResumoDto(cargoAtual.Id, cargoAtual.Nome),
+        c.Admissao,
+        c.Demissao,
+        c.Qualificacoes.ParaDto());
+
+    public static QualificacoesDto ParaDto(this QualificacoesColaborador q) => new(
+        q.Escolaridade,
+        q.RegistroProfissional,
+        q.IdiomaAvancado,
+        q.ExperienciaMeses,
+        q.ExperienciaAdmPublicaMeses,
+        q.ComprovanteArquivoIds.ToList());
+
+    public static QualificacoesColaborador ParaDominio(this QualificacoesDto d) => new()
+    {
+        Escolaridade = d.Escolaridade,
+        RegistroProfissional = d.RegistroProfissional,
+        IdiomaAvancado = d.IdiomaAvancado,
+        ExperienciaMeses = d.ExperienciaMeses,
+        ExperienciaAdmPublicaMeses = d.ExperienciaAdmPublicaMeses,
+        ComprovanteArquivoIds = (d.ComprovanteArquivoIds ?? []).ToList(),
+    };
+}

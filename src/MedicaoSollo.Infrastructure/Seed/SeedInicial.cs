@@ -1,0 +1,128 @@
+using MedicaoSollo.Domain.Cadastros;
+using MedicaoSollo.Domain.Contratos;
+using MedicaoSollo.Domain.Usuarios;
+using MedicaoSollo.Infrastructure.Persistencia;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+namespace MedicaoSollo.Infrastructure.Seed;
+
+/// <summary>
+/// Seed dos cadastros. Idempotente: procura cada item pela chave natural
+/// (número do contrato, nome do cargo, e-mail) e só cria o que falta.
+/// Nunca sobrescreve o que já existe (parâmetros, valores e senhas editados ficam como estão).
+/// </summary>
+public sealed class SeedInicial(
+    MedicaoSolloDbContext db,
+    IPasswordHasher<Usuario> hasher,
+    TimeProvider tempo,
+    ILogger<SeedInicial> logger)
+{
+    public const int TamanhoMinimoSenha = 8;
+
+    public async Task ExecutarAsync(string? senhaPadrao, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(senhaPadrao) || senhaPadrao.Length < TamanhoMinimoSenha)
+        {
+            throw new InvalidOperationException(
+                $"Defina SEED_DEFAULT_PASSWORD (mínimo de {TamanhoMinimoSenha} caracteres) por variável de ambiente ou dotnet user-secrets.");
+        }
+
+        var contrato = await GarantirContratoAsync(ct);
+        var cargos = await GarantirCargosAsync(contrato, ct);
+        GarantirParametros(contrato, cargos);
+        await GarantirUsuariosAsync(contrato, senhaPadrao, ct);
+
+        var alteracoes = await db.SaveChangesAsync(ct);
+        logger.LogInformation("Seed concluído: {Alteracoes} registro(s) gravado(s).", alteracoes);
+    }
+
+    private async Task<Contrato> GarantirContratoAsync(CancellationToken ct)
+    {
+        var contrato = await db.Contratos.SingleOrDefaultAsync(c => c.Numero == DadosSeed.NumeroContrato, ct);
+        if (contrato is not null)
+        {
+            return contrato;
+        }
+
+        contrato = new Contrato(
+            DadosSeed.NumeroContrato,
+            DadosSeed.Contratante,
+            DadosSeed.Contratada,
+            DadosSeed.CnpjContratada,
+            DadosSeed.Objeto,
+            DadosSeed.VigenciaContratoInicio,
+            DadosSeed.VigenciaContratoFim);
+        db.Contratos.Add(contrato);
+        logger.LogInformation("Seed: contrato {Numero} criado.", contrato.Numero);
+        return contrato;
+    }
+
+    private async Task<List<Cargo>> GarantirCargosAsync(Contrato contrato, CancellationToken ct)
+    {
+        var existentes = await db.Cargos
+            .Include(c => c.Valores)
+            .Where(c => c.ContratoId == contrato.Id)
+            .ToListAsync(ct);
+
+        var resultado = new List<Cargo>();
+        foreach (var dados in DadosSeed.Cargos)
+        {
+            var cargo = existentes.SingleOrDefault(c => c.Nome == dados.Nome);
+            if (cargo is null)
+            {
+                cargo = new Cargo(contrato.Id, dados.Nome, dados.Aliases, dados.Requisitos);
+                db.Cargos.Add(cargo);
+                logger.LogInformation("Seed: cargo {Cargo} criado.", cargo.Nome);
+            }
+
+            if (cargo.Valores.Count == 0)
+            {
+                cargo.DefinirNovaVigencia(dados.ValorPosto, dados.Remuneracao, dados.VaDia, DadosSeed.InicioVigenciaValores);
+            }
+
+            resultado.Add(cargo);
+        }
+
+        return resultado;
+    }
+
+    private static void GarantirParametros(Contrato contrato, List<Cargo> cargos)
+    {
+        // Só preenche se o contrato ainda não tem parâmetros (contrato novo).
+        if (contrato.Parametros.ImrFaixas.Count > 0)
+        {
+            return;
+        }
+
+        var semCoberturaFerias = DadosSeed.Cargos
+            .Where(d => d.SemCoberturaNasFerias)
+            .Select(d => cargos.Single(c => c.Nome == d.Nome).Id);
+
+        contrato.AtualizarParametros(DadosSeed.ParametrosPadrao(semCoberturaFerias));
+    }
+
+    private async Task GarantirUsuariosAsync(Contrato contrato, string senhaPadrao, CancellationToken ct)
+    {
+        var emails = DadosSeed.Usuarios.Select(u => u.Email).ToList();
+        var existentes = await db.Usuarios
+            .Include(u => u.Contratos)
+            .Where(u => emails.Contains(u.Email))
+            .ToListAsync(ct);
+
+        foreach (var dados in DadosSeed.Usuarios)
+        {
+            var usuario = existentes.SingleOrDefault(u => u.Email == dados.Email);
+            if (usuario is null)
+            {
+                usuario = new Usuario(dados.Nome, dados.Email, dados.Perfil, tempo.GetUtcNow());
+                usuario.DefinirSenhaHash(hasher.HashPassword(usuario, senhaPadrao));
+                db.Usuarios.Add(usuario);
+                logger.LogInformation("Seed: usuário {Email} criado.", usuario.Email);
+            }
+
+            usuario.ConcederAcesso(contrato.Id);
+        }
+    }
+}

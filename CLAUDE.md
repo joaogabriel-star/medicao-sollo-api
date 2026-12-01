@@ -1,0 +1,102 @@
+# CLAUDE.md: medicao-sollo-api
+
+Backend do sistema Medição Sollo (conferência da medição mensal do contrato CA nº 22/2025, MCID × Sollo; no cadastro, número "22/2025").
+O dono do projeto está aprendendo: trabalhe em passos pequenos, explique brevemente cada decisão importante e
+faça um commit por passo, no padrão Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `refactor:`).
+
+## Fontes da verdade
+
+- `docs/01-escopo-mvp.md`: escopo, decisões (D), regras (R01–R18), cálculos (C01–C06) e entidades (seção 10).
+- `docs/02-api-e-telas.md`: **contrato da API** com o frontend (convenções, enums, DTOs, matriz de permissões).
+- **`docs/` é somente leitura.** É cópia de uma fonte mantida em outro lugar. Se o contrato precisar mudar,
+  **pare e proponha a mudança ao usuário** (o quê e por quê). Nunca altere DTOs por conta própria.
+
+## Como rodar
+
+```powershell
+docker compose up -d                                   # Postgres 17 local (senha no .env)
+dotnet tool restore                                    # dotnet-ef fixado em .config/dotnet-tools.json
+dotnet run --project src/MedicaoSollo.Api -- seed      # aplica migrations + seed idempotente, e sai
+dotnet run --project src/MedicaoSollo.Api              # http://localhost:5080 · Scalar em /scalar
+dotnet test                                            # precisa do Docker (Testcontainers)
+```
+
+Nova migration:
+
+```powershell
+dotnet ef migrations add NomeDaMigration --project src/MedicaoSollo.Infrastructure --startup-project src/MedicaoSollo.Api --output-dir Persistencia/Migrations
+```
+
+Segredos via `dotnet user-secrets --project src/MedicaoSollo.Api` (ou variáveis de ambiente):
+`ConnectionStrings:Default`, `Jwt:Chave` (≥ 32 bytes), `SEED_DEFAULT_PASSWORD`. Opcional: `Cors:Origins` (vírgulas).
+
+## Estrutura
+
+```
+src/MedicaoSollo.Domain/          entidades, enums, máquina de estados. NÃO referencia EF Core nem ASP.NET.
+  Enums/                          enums do docs/02 seção 2 (+ auxiliares em EnumsAuxiliares.cs)
+  Competencias/MaquinaEstadosCompetencia.cs   tabela única de transições → validação e acoesPermitidas
+src/MedicaoSollo.Infrastructure/  DbContext, Persistencia/Configuracoes (Fluent API), Persistencia/Migrations, Seed/
+src/MedicaoSollo.Api/
+  Controllers/                    Controllers com rotas explícitas (sem minimal APIs). Base: Comum/ApiControllerBase
+  Dtos/                           records que espelham EXATAMENTE os DTOs do docs/02 + Mapeamentos.cs
+  Autenticacao/                   JWT (sub, perfil, contratoIds), Politicas.cs (matriz da seção 6)
+  Auditoria/                      FiltroAuditoria (LogAcesso) + atributo [Auditar(...)]
+  Erros/                          ExcecaoDominio → 422, TransicaoInvalidaException → 409 (ProblemDetails)
+tests/MedicaoSollo.Tests/
+  Dominio/                        testes puros
+  Integracao/                     ApiFixture: Postgres via Testcontainers + WebApplicationFactory
+```
+
+## Regras do repositório
+
+1. **Dinheiro sempre `decimal`, nunca `double` ou `float`.** Banco: `decimal(18,2)` para R$ (aplicado por `ConvencoesModelo`
+   a todo `decimal` sem precisão explícita) e `HasPrecision(18, 6)` para valores intermediários (dias K, L, O; frações; ajustes).
+2. **Nunca dados pessoais reais no repositório.** Só dados anonimizados (D8: CPF terminando em `XX`, último sobrenome
+   só com a inicial). Arquivos locais em `dados-locais/` (no `.gitignore`).
+3. **Segredos nunca no `appsettings.json` versionado.** Só user-secrets ou variáveis de ambiente.
+4. **`docs/` é somente leitura** (ver acima).
+5. **DTOs seguem o `docs/02` à risca**: nomes, tipos e nulabilidade. JSON em camelCase, enums como string em PascalCase,
+   IDs UUID, datas ISO 8601, paginação `{ items, page, pageSize, total }`, erros em ProblemDetails.
+6. **O front não reimplementa a máquina de estados**: o backend devolve `acoesPermitidas`. Os códigos são os segmentos
+   das rotas (`processar`, `enviar`, `iniciar-conferencia`, `enviar-saneamento`, `responder`, `reabrir-saneamento`,
+   `fechar`, `autorizar-nf`, `nota-fiscal`, `encaminhar-sei`).
+7. **Autorização no backend**: toda rota usa uma policy de `Politicas.cs` e confere `contratoIds` do token.
+   Recurso de outro contrato → 404 (não revela existência).
+8. **Auditoria (cláusula 11.10)**: toda escrita gera `LogAcesso` automaticamente. Todo GET que devolve dados de
+   colaborador precisa de `[Auditar("Colaborador", RegistrarLeitura = true)]`. (O atributo não se chama
+   `[Auditoria]` para não colidir com o namespace `MedicaoSollo.Api.Auditoria`.)
+9. **Visibilidade da Sollo (docs/02 seção 3.7)**: antes de `Fechada`, o **backend** envia `null` para a Sollo em
+   `CompetenciaResumoDto.totais`, `CompetenciaDetalheDto.imr`, `LinhaMedicaoDto.totalPosto` e `glosa`,
+   `PendenciaDto.pontosImr` e `glosaSugerida`; e `GET /competencias/{id}/medicao/totais` responde **403**.
+   `CompetenciaResumoDto.valoresRestritos` é `true` exatamente nesse caso (Sollo e status anterior a `Fechada`), para o
+   front mostrar "Restrito" sem adivinhar. Use `Competencia.ValoresVisiveisPara(perfil)` (e `valoresRestritos = !isso`). Todo DTO novo com valor de conferência precisa passar por essa checagem
+   e ganhar um teste em `RestricaoValoresSolloTests`.
+
+## Convenções de código
+
+- Ids: `Guid.CreateVersion7()` gerado no código; o EF está com `ValueGenerated.Never` (ver `ConvencoesModelo`).
+- Tabelas e colunas em `snake_case` por convenção própria (`ConvencoesModelo`), sem pacote externo.
+- Enums gravados como texto no banco.
+- Value objects (parâmetros, requisitos, qualificações, batidas) em `jsonb` (`JsonbExtensions.ComoJsonb`).
+- `DateTimeOffset` sempre em UTC (o Npgsql exige). Datas "de calendário" com `DateOnly`; "hoje" é em Brasília (`Datas.HojeEmBrasilia`).
+- `TimeProvider` injetado em vez de `DateTime.Now`, para os testes controlarem o tempo.
+- Testes: xUnit + Shouldly. Integração na coleção `[Collection(ColecaoApi.Nome)]`.
+
+## Ficou para depois (decidido na etapa 1)
+
+- **Auditar login falho e acesso negado (403).** Hoje só ações autenticadas e autorizadas geram `LogAcesso`
+  (o login bem-sucedido é gravado pelo próprio `AuthController`).
+- **`ForwardedHeaders`.** Atrás do proxy do Railway, `RemoteIpAddress` será o IP do proxy, não o do usuário.
+  Configurar `UseForwardedHeaders` (com `KnownProxies`/`KnownNetworks`) antes de ir para produção; o IP vai no `LogAcesso`.
+- **Controle de concorrência** (token de concorrência, p. ex. `xmin` do Postgres) em `Competencia` e `Pendencia`,
+  para duas pessoas não decidirem sobre o mesmo item ao mesmo tempo.
+
+## Roadmap (docs/02 seção 8)
+
+1. ✅ Fundação: solução, entidades, migrations, seed, JWT, LogAcesso
+2. Parser do PDF de ponto (PdfPig) e importador da planilha
+3. Cálculos C01–C06 e regras R01–R18, com o gabarito do Ofício 33
+4. Pendências, interações, decisões, ajustes, **POST de transição** (a máquina já está pronta e testada)
+5. Saídas (docx/xlsx) e IMR
+6. Deploy (Railway + Supabase)

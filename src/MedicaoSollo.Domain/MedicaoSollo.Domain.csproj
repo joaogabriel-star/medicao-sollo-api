@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Domínio puro: sem EF Core, sem ASP.NET. Só regras e entidades. -->
+  <PropertyGroup>
+    <RootNamespace>MedicaoSollo.Domain</RootNamespace>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,151 @@
+# Medição Sollo: API
+
+Backend do sistema que automatiza a conferência da medição mensal do contrato **CA 22/2025**
+(Ministério das Cidades × Sollo Serviços).
+
+- Escopo, decisões (D), regras (R) e cálculos (C): [`docs/01-escopo-mvp.md`](docs/01-escopo-mvp.md)
+- **Contrato da API** (endpoints, enums e DTOs): [`docs/02-api-e-telas.md`](docs/02-api-e-telas.md)
+
+> Ambiente de protótipo: **só dados anonimizados** (D8). Nunca coloque dados pessoais reais neste repositório.
+> Arquivos de teste locais ficam em `dados-locais/`, que está no `.gitignore`.
+
+## Stack
+
+.NET 10 · ASP.NET Core Web API (Controllers) · EF Core 10 + Npgsql (PostgreSQL 17) · JWT Bearer ·
+OpenAPI nativo + Scalar (só em Development) · xUnit + Shouldly + Testcontainers.
+
+## Pré-requisitos
+
+- [.NET SDK 10](https://dotnet.microsoft.com/download)
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), para o Postgres local e os testes de integração
+
+## Como rodar (primeira vez)
+
+Os comandos abaixo são para PowerShell, na raiz do repositório.
+
+### 1. Subir o Postgres
+
+```powershell
+Copy-Item .env.example .env      # depois edite .env e troque POSTGRES_PASSWORD
+docker compose up -d
+```
+
+### 2. Configurar os segredos (fora do repositório)
+
+Os segredos ficam no `dotnet user-secrets`, guardado no seu perfil de usuário e nunca no Git.
+
+```powershell
+dotnet user-secrets --project src/MedicaoSollo.Api set "ConnectionStrings:Default" "Host=localhost;Port=5432;Database=medicao_sollo;Username=medicao;Password=A_SENHA_DO_SEU_.env"
+dotnet user-secrets --project src/MedicaoSollo.Api set "Jwt:Chave" "COLE_AQUI_UMA_CHAVE_ALEATORIA"
+dotnet user-secrets --project src/MedicaoSollo.Api set "SEED_DEFAULT_PASSWORD" "UMA_SENHA_PARA_OS_USUARIOS_DE_TESTE"
+```
+
+Para gerar uma chave JWT aleatória (com no mínimo 32 bytes):
+
+```powershell
+$b = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+```
+
+Em servidor (Railway), use variáveis de ambiente com `__` no lugar de `:`:
+`ConnectionStrings__Default`, `Jwt__Chave`, `SEED_DEFAULT_PASSWORD`, `Cors__Origins`.
+
+### 3. Restaurar as ferramentas e compilar
+
+```powershell
+dotnet tool restore     # instala o dotnet-ef na versão fixada em .config/dotnet-tools.json
+dotnet build
+```
+
+### 4. Migration inicial (só se a pasta `Persistencia/Migrations` ainda não existir)
+
+```powershell
+dotnet ef migrations add Inicial --project src/MedicaoSollo.Infrastructure --startup-project src/MedicaoSollo.Api --output-dir Persistencia/Migrations
+```
+
+> Se o comando reclamar da connection string, rode antes `$env:ASPNETCORE_ENVIRONMENT="Development"`.
+> Os user-secrets só são lidos no ambiente Development.
+
+### 5. Aplicar a migration e rodar o seed
+
+```powershell
+dotnet run --project src/MedicaoSollo.Api -- seed
+```
+
+O comando aplica as migrations pendentes, cria os cadastros (contrato, 8 cargos com valores, parâmetros padrão e
+5 usuários) e sai. Pode rodar quantas vezes quiser: o seed é **idempotente**.
+
+Alternativa só para a migration: `dotnet ef database update --project src/MedicaoSollo.Infrastructure --startup-project src/MedicaoSollo.Api`.
+
+### 6. Subir a API
+
+```powershell
+dotnet run --project src/MedicaoSollo.Api
+```
+
+- API: <http://localhost:5080>
+- Documentação interativa (Scalar): <http://localhost:5080/scalar>
+- Documento OpenAPI: <http://localhost:5080/openapi/v1.json>
+
+### 7. Testar pelo Scalar
+
+1. `POST /api/v1/auth/login` com `{ "email": "gestor@teste.local", "senha": "<SEED_DEFAULT_PASSWORD>" }`.
+2. Copie o `token` da resposta e cole em **Authentication → Bearer**.
+3. `GET /api/v1/contratos` → copie o `id` do contrato 22/2025.
+4. `GET /api/v1/contratos/{contratoId}/cargos` → os 8 cargos com valores.
+5. Faça login como `sollo@teste.local` e chame `POST /api/v1/contratos/{contratoId}/competencias` com `{ "mes": "2026-09" }`.
+6. `GET /api/v1/contratos/{contratoId}/competencias` → `status: "Rascunho"`. No detalhe (`GET /api/v1/competencias/{id}`), a Sollo vê
+   `acoesPermitidas: ["processar", "enviar"]` e o Gestor vê `[]`.
+
+Usuários de teste (todos com a senha `SEED_DEFAULT_PASSWORD`):
+
+| E-mail | Perfil |
+|---|---|
+| `sollo@teste.local` | Sollo |
+| `operador@teste.local` | Operador |
+| `fiscal@teste.local` | Fiscal |
+| `gestor@teste.local` | Gestor |
+| `leitura@teste.local` | Leitura |
+
+## Testes
+
+```powershell
+dotnet test
+```
+
+- **Domínio** (`tests/.../Dominio`): testes puros, sem banco. Cobrem as 450 combinações status × perfil × ação da máquina de estados.
+- **Integração** (`tests/.../Integracao`): sobem um Postgres 17 descartável com **Testcontainers**, aplicam a migration e o seed, e
+  chamam a API por HTTP (`WebApplicationFactory`). **O Docker precisa estar rodando.** O banco do `docker compose` não é usado.
+
+**Por que Shouldly e não FluentAssertions:** a partir da versão 8, o FluentAssertions exige licença comercial paga para uso
+profissional. O Shouldly é MIT, e para um projeto do setor público isso evita problema de licenciamento. A API também é mais
+curta (`valor.ShouldBe(esperado)`).
+
+## Estrutura
+
+```
+src/
+  MedicaoSollo.Domain/          entidades, enums, máquina de estados. Sem EF, sem ASP.NET.
+  MedicaoSollo.Infrastructure/  DbContext, configurações EF (Fluent API), migrations, seed
+  MedicaoSollo.Api/             controllers, DTOs (os do docs/02), auth JWT, auditoria, ProblemDetails
+tests/
+  MedicaoSollo.Tests/           xUnit: Dominio/ (puros) e Integracao/ (Postgres via Testcontainers)
+docs/                           SOMENTE LEITURA: cópia do escopo e do contrato da API
+```
+
+## Endpoints da etapa 1
+
+| Método | Rota | Perfis |
+|---|---|---|
+| POST | `/api/v1/auth/login` | público |
+| GET | `/api/v1/auth/me` | todos |
+| GET | `/api/v1/contratos` · `/api/v1/contratos/{id}` | todos |
+| GET / PUT | `/api/v1/contratos/{id}/parametros` | O F G L / G |
+| GET | `/api/v1/contratos/{id}/cargos` | todos |
+| POST | `/api/v1/contratos/{id}/cargos/{cargoId}/valores` | G |
+| PUT | `/api/v1/contratos/{id}/cargos/{cargoId}/requisitos` | G |
+| GET | `/api/v1/contratos/{id}/colaboradores` · `/api/v1/colaboradores/{id}` | O F G L |
+| PUT | `/api/v1/colaboradores/{id}/qualificacoes` | O F G |
+| GET / POST | `/api/v1/contratos/{id}/competencias` | todos / S |
+| GET | `/api/v1/competencias/{id}` | todos |
+| GET | `/api/v1/competencias/{id}/medicao/totais` | todos (a Sollo recebe 403 antes de `Fechada`) |
+| GET | `/api/v1/auditoria` | G |

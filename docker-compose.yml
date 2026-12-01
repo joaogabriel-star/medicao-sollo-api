@@ -1,0 +1,23 @@
+# Postgres local para desenvolvimento. O Supabase só entra na etapa de deploy.
+# A senha vem do arquivo .env (copie de .env.example). O .env não é versionado.
+services:
+  postgres:
+    image: postgres:17
+    container_name: medicao-sollo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: medicao_sollo
+      POSTGRES_USER: medicao
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env (veja .env.example)}
+    ports:
+      - "5432:5432"
+    volumes:
+      - medicao-sollo-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U medicao -d medicao_sollo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  medicao-sollo-pgdata:

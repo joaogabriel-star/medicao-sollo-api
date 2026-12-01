@@ -1,0 +1,93 @@
+using MedicaoSollo.Domain.Comum;
+
+namespace MedicaoSollo.Domain.Cadastros;
+
+/// <summary>
+/// Colaborador da contratada. Identificado pelo CPF (D10), porque matrícula e nome divergem entre as fontes.
+/// No protótipo, o CPF e o nome já chegam anonimizados (D8).
+/// </summary>
+public sealed class Colaborador : EntidadeBase
+{
+    private Colaborador()
+    {
+        // Usado pelo EF Core.
+    }
+
+    public Colaborador(Guid contratoId, string cpf, string nome, DateOnly admissao)
+    {
+        if (string.IsNullOrWhiteSpace(cpf))
+        {
+            throw new ExcecaoDominio("O CPF é obrigatório.");
+        }
+
+        ContratoId = contratoId;
+        Cpf = cpf.Trim();
+        Admissao = admissao;
+        AtualizarNome(nome);
+    }
+
+    public Guid ContratoId { get; private set; }
+    public string Cpf { get; private set; } = string.Empty;
+    public string Nome { get; private set; } = string.Empty;
+
+    /// <summary>Nome sem acentos, em maiúsculas: usado em buscas e no casamento entre fontes.</summary>
+    public string NomeNormalizado { get; private set; } = string.Empty;
+
+    /// <summary>Matrícula atual primeiro, depois as alternativas já vistas.</summary>
+    public List<string> Matriculas { get; private set; } = new();
+
+    public Guid? CargoAtualId { get; private set; }
+    public DateOnly Admissao { get; private set; }
+    public DateOnly? Demissao { get; private set; }
+    public QualificacoesColaborador Qualificacoes { get; private set; } = new();
+
+    public void AtualizarNome(string nome)
+    {
+        if (string.IsNullOrWhiteSpace(nome))
+        {
+            throw new ExcecaoDominio("O nome é obrigatório.");
+        }
+
+        Nome = TextoNormalizado.LimparEspacos(nome);
+        NomeNormalizado = TextoNormalizado.Normalizar(nome);
+    }
+
+    /// <summary>Registra uma matrícula. Se ela for nova, passa a ser a atual.</summary>
+    public void RegistrarMatricula(string matricula)
+    {
+        var limpa = TextoNormalizado.LimparEspacos(matricula);
+        if (limpa.Length == 0 || Matriculas.Contains(limpa))
+        {
+            return;
+        }
+
+        Matriculas.Insert(0, limpa);
+    }
+
+    public void DefinirCargo(Guid? cargoId) => CargoAtualId = cargoId;
+
+    public void DefinirAdmissaoEDemissao(DateOnly admissao, DateOnly? demissao)
+    {
+        if (demissao is not null && demissao < admissao)
+        {
+            throw new ExcecaoDominio("A demissão não pode ser anterior à admissão.");
+        }
+
+        Admissao = admissao;
+        Demissao = demissao;
+    }
+
+    public void AtualizarQualificacoes(QualificacoesColaborador qualificacoes)
+    {
+        ArgumentNullException.ThrowIfNull(qualificacoes);
+        if (qualificacoes.ExperienciaMeses < 0 || qualificacoes.ExperienciaAdmPublicaMeses < 0)
+        {
+            throw new ExcecaoDominio("A experiência não pode ser negativa.");
+        }
+
+        qualificacoes.ComprovanteArquivoIds = (qualificacoes.ComprovanteArquivoIds ?? []).Distinct().ToList();
+        Qualificacoes = qualificacoes;
+    }
+
+    public bool AtivoEm(DateOnly data) => Admissao <= data && (Demissao is null || data <= Demissao);
+}

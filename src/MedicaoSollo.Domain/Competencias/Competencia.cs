@@ -1,0 +1,89 @@
+using MedicaoSollo.Domain.Comum;
+using MedicaoSollo.Domain.Enums;
+
+namespace MedicaoSollo.Domain.Competencias;
+
+/// <summary>
+/// Competência mensal de um contrato. O status só muda por <see cref="Executar"/>,
+/// que consulta a <see cref="MaquinaEstadosCompetencia"/>.
+/// </summary>
+public sealed class Competencia : EntidadeBase
+{
+    private readonly List<HistoricoStatusCompetencia> _historico = new();
+
+    private Competencia()
+    {
+        // Usado pelo EF Core.
+    }
+
+    public static Competencia Criar(Guid contratoId, MesCompetencia mes, Guid criadaPor, DateTimeOffset agora)
+    {
+        var competencia = new Competencia
+        {
+            ContratoId = contratoId,
+            Mes = mes.ToString(),
+            DiasNoMes = mes.DiasNoMes,
+            Status = StatusCompetencia.Rascunho,
+            CriadaEm = agora,
+            AtualizadaEm = agora,
+        };
+        competencia._historico.Add(
+            new HistoricoStatusCompetencia(competencia.Id, null, StatusCompetencia.Rascunho, criadaPor, agora));
+        return competencia;
+    }
+
+    public Guid ContratoId { get; private set; }
+
+    /// <summary>"AAAA-MM". Único por contrato.</summary>
+    public string Mes { get; private set; } = string.Empty;
+
+    /// <summary>d na fórmula C01.</summary>
+    public int DiasNoMes { get; private set; }
+
+    public StatusCompetencia Status { get; private set; }
+    public string? NumeroOficio { get; private set; }
+    public string? NumeroNf { get; private set; }
+    public string? NumeroProcessoSei { get; private set; }
+    public DateTimeOffset CriadaEm { get; private set; }
+    public DateTimeOffset AtualizadaEm { get; private set; }
+
+    public IReadOnlyCollection<HistoricoStatusCompetencia> Historico => _historico;
+
+    public IReadOnlyList<AcaoCompetencia> AcoesPermitidas(Perfil perfil) =>
+        MaquinaEstadosCompetencia.AcoesPermitidas(Status, perfil);
+
+    /// <summary>
+    /// Visibilidade de valores (docs/02 seção 3.7): antes de <c>Fechada</c>, a Sollo não vê
+    /// glosa, pontos de IMR nem glosa sugerida. Os demais perfis sempre veem.
+    /// </summary>
+    public bool ValoresVisiveisPara(Perfil perfil) => perfil != Perfil.Sollo || EstaFechadaOuAlem(Status);
+
+    public static bool EstaFechadaOuAlem(StatusCompetencia status) => status is
+        StatusCompetencia.Fechada or StatusCompetencia.NfAutorizada or
+        StatusCompetencia.NfRecebida or StatusCompetencia.EncaminhadaSei;
+
+    /// <summary>Executa uma ação. Lança <see cref="TransicaoInvalidaException"/> se não for permitida.</summary>
+    public void Executar(AcaoCompetencia acao, Perfil perfil, Guid usuarioId, DateTimeOffset agora)
+    {
+        var destino = MaquinaEstadosCompetencia.ProximoStatus(Status, perfil, acao);
+        AtualizadaEm = agora;
+
+        if (destino == Status)
+        {
+            return; // "processar" não muda o status nem gera histórico.
+        }
+
+        _historico.Add(new HistoricoStatusCompetencia(Id, Status, destino, usuarioId, agora));
+        Status = destino;
+    }
+
+    public void DefinirNumeroOficio(string? numero) => NumeroOficio = Limpar(numero);
+    public void DefinirNumeroNf(string? numero) => NumeroNf = Limpar(numero);
+    public void DefinirNumeroProcessoSei(string? numero) => NumeroProcessoSei = Limpar(numero);
+
+    private static string? Limpar(string? texto)
+    {
+        var limpo = TextoNormalizado.LimparEspacos(texto);
+        return limpo.Length == 0 ? null : limpo;
+    }
+}

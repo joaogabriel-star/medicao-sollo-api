@@ -1,0 +1,12 @@
+# Normaliza finais de linha no repositório (LF), convertendo no checkout conforme o SO.
+* text=auto
+
+*.sln text eol=crlf
+*.ps1 text eol=crlf
+*.sh  text eol=lf
+
+*.pdf  binary
+*.xlsx binary
+*.docx binary
+*.png  binary
+*.jpg  binary

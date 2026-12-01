@@ -1,0 +1,42 @@
+using MedicaoSollo.Domain.Cadastros;
+using MedicaoSollo.Domain.Competencias;
+using MedicaoSollo.Domain.Pendencias;
+using MedicaoSollo.Domain.Usuarios;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace MedicaoSollo.Infrastructure.Persistencia.Configuracoes;
+
+internal sealed class PendenciaConfiguracao : IEntityTypeConfiguration<Pendencia>
+{
+    public void Configure(EntityTypeBuilder<Pendencia> b)
+    {
+        b.HasKey(x => x.Id);
+        b.HasOne<Competencia>().WithMany().HasForeignKey(x => x.CompetenciaId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Colaborador>().WithMany().HasForeignKey(x => x.ColaboradorId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.CienteFiscalPorId).OnDelete(DeleteBehavior.Restrict);
+
+        // List<DateOnly> vira date[] no Postgres.
+        b.Property(x => x.Datas).IsRequired();
+        b.Property(x => x.Titulo).HasMaxLength(200).IsRequired();
+        b.Property(x => x.Texto).IsRequired();
+        b.Property(x => x.ChaveIdentidade).HasMaxLength(500);
+
+        // Identidade da pendência automática (docs/02 seção 3.8). Nulos não colidem no Postgres.
+        b.HasIndex(x => new { x.CompetenciaId, x.ChaveIdentidade }).IsUnique();
+        b.HasIndex(x => new { x.CompetenciaId, x.Status });
+
+        b.HasMany(x => x.Interacoes).WithOne().HasForeignKey(i => i.PendenciaId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class PendenciaInteracaoConfiguracao : IEntityTypeConfiguration<PendenciaInteracao>
+{
+    public void Configure(EntityTypeBuilder<PendenciaInteracao> b)
+    {
+        b.HasKey(x => x.Id);
+        b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.AutorId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.Texto).HasMaxLength(4000).IsRequired();
+        b.Property(x => x.AnexoIds).IsRequired();
+    }
+}

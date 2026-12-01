@@ -1,0 +1,115 @@
+using MedicaoSollo.Domain.Comum;
+using MedicaoSollo.Domain.Competencias;
+using MedicaoSollo.Domain.Enums;
+
+namespace MedicaoSollo.Tests.Dominio;
+
+public sealed class CompetenciaTests
+{
+    private static readonly DateTimeOffset Agora = new(2026, 10, 1, 12, 0, 0, TimeSpan.Zero);
+    private static readonly Guid Usuario = Guid.CreateVersion7();
+
+    private static Competencia Nova(string mes = "2026-09") =>
+        Competencia.Criar(Guid.CreateVersion7(), MesCompetencia.Parse(mes), Usuario, Agora);
+
+    [Fact]
+    public void Criar_comeca_em_rascunho_com_historico_inicial()
+    {
+        var c = Nova();
+
+        c.Status.ShouldBe(StatusCompetencia.Rascunho);
+        c.Mes.ShouldBe("2026-09");
+        c.DiasNoMes.ShouldBe(30);
+        c.Historico.Count.ShouldBe(1);
+        var h = c.Historico.Single();
+        h.De.ShouldBeNull();
+        h.Para.ShouldBe(StatusCompetencia.Rascunho);
+        h.UsuarioId.ShouldBe(Usuario);
+    }
+
+    [Fact]
+    public void Executar_transicao_valida_muda_status_e_registra_historico()
+    {
+        var c = Nova();
+
+        c.Executar(AcaoCompetencia.Enviar, Perfil.Sollo, Usuario, Agora.AddHours(1));
+
+        c.Status.ShouldBe(StatusCompetencia.Enviada);
+        c.AtualizadaEm.ShouldBe(Agora.AddHours(1));
+        c.Historico.Count.ShouldBe(2);
+        var ultimo = c.Historico.Last();
+        ultimo.De.ShouldBe(StatusCompetencia.Rascunho);
+        ultimo.Para.ShouldBe(StatusCompetencia.Enviada);
+    }
+
+    [Fact]
+    public void Executar_transicao_invalida_lanca_e_nao_altera_nada()
+    {
+        var c = Nova();
+
+        Should.Throw<TransicaoInvalidaException>(() => c.Executar(AcaoCompetencia.Enviar, Perfil.Gestor, Usuario, Agora));
+
+        c.Status.ShouldBe(StatusCompetencia.Rascunho);
+        c.Historico.Count.ShouldBe(1);
+        c.AtualizadaEm.ShouldBe(Agora);
+    }
+
+    [Fact]
+    public void Processar_nao_muda_status_nem_gera_historico()
+    {
+        var c = Nova();
+
+        c.Executar(AcaoCompetencia.Processar, Perfil.Sollo, Usuario, Agora.AddMinutes(5));
+
+        c.Status.ShouldBe(StatusCompetencia.Rascunho);
+        c.Historico.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Ciclo_completo_com_duas_rodadas_de_saneamento()
+    {
+        var c = Nova();
+        var t = Agora;
+
+        c.Executar(AcaoCompetencia.Enviar, Perfil.Sollo, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.IniciarConferencia, Perfil.Operador, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.EnviarSaneamento, Perfil.Fiscal, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.Responder, Perfil.Sollo, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.ReabrirSaneamento, Perfil.Operador, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.Responder, Perfil.Sollo, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.Fechar, Perfil.Gestor, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.AutorizarNf, Perfil.Gestor, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.RegistrarNotaFiscal, Perfil.Sollo, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.EncaminharSei, Perfil.Fiscal, Usuario, t.AddHours(1));
+
+        c.Status.ShouldBe(StatusCompetencia.EncaminhadaSei);
+        c.Historico.Select(h => h.Para).ShouldBe(new[]
+        {
+            StatusCompetencia.Rascunho, StatusCompetencia.Enviada, StatusCompetencia.EmConferencia,
+            StatusCompetencia.EmSaneamento, StatusCompetencia.Respondida, StatusCompetencia.EmSaneamento,
+            StatusCompetencia.Respondida, StatusCompetencia.Fechada, StatusCompetencia.NfAutorizada,
+            StatusCompetencia.NfRecebida, StatusCompetencia.EncaminhadaSei,
+        });
+    }
+
+    [Theory]
+    [InlineData(StatusCompetencia.Rascunho, false)]
+    [InlineData(StatusCompetencia.EmConferencia, false)]
+    [InlineData(StatusCompetencia.Respondida, false)]
+    [InlineData(StatusCompetencia.Fechada, true)]
+    [InlineData(StatusCompetencia.NfAutorizada, true)]
+    [InlineData(StatusCompetencia.EncaminhadaSei, true)]
+    public void Sollo_so_ve_valores_a_partir_de_fechada(StatusCompetencia status, bool esperado)
+    {
+        Competencia.EstaFechadaOuAlem(status).ShouldBe(esperado);
+    }
+
+    [Fact]
+    public void Coseg_e_leitura_sempre_veem_valores()
+    {
+        var c = Nova();
+        c.ValoresVisiveisPara(Perfil.Operador).ShouldBeTrue();
+        c.ValoresVisiveisPara(Perfil.Leitura).ShouldBeTrue();
+        c.ValoresVisiveisPara(Perfil.Sollo).ShouldBeFalse();
+    }
+}
