@@ -1,7 +1,7 @@
 # Medição Sollo: Escopo do MVP
 
-**Versão:** 0.4. A v0.4 acrescenta os requisitos do Anexo I, os aliases de cargo, a vigência do contrato (seção 9) e os pontos do IMR (seção 6)
-**Data:** 16/10/2026
+**Versão:** 0.7. A v0.7 registra as respostas da Mayra (D25): compensação por e-mail da chefia (R04), escolaridade do substituto (R07), dois meios períodos (R10), possível desvio de função (R20) e as questões Q13 a Q21. A v0.6 corrige a identificação (a planilha não tem CPF, D10), libera a glosa e a medição para a Sollo (D24), libera dados reais na hospedagem (D23), registra a advertência na R12 e as questões Q13 a Q15. A v0.5 organiza o projeto em **fases** (seção 1.1), **mantém a planilha atual da Sollo** no lugar do modelo fixo (D18, seção 5.1) e registra as decisões D18 a D23. A v0.4 acrescentou os requisitos do Anexo I, os aliases de cargo, a vigência do contrato (seção 9) e os pontos do IMR (seção 6)
+**Data:** 30/11/2026 (v0.4: 16/10/2026)
 **Contrato:** CA nº 22/2025, MCID × Sollo Serviços Ltda. São 280 postos de apoio administrativo, cerca de 263 ocupados.
 
 ---
@@ -12,13 +12,32 @@ Hoje a COSEG confere a medição à mão, um colaborador por vez. Cruza três fo
 
 O sistema faz três coisas:
 
-1. **Recebe** os dados da Sollo num formato fixo.
+1. **Recebe** os dados da Sollo: a planilha de medição **no formato que ela já usa** (D18), o PDF de ponto e os anexos.
 2. **Cruza** esses dados automaticamente com o ponto, por meio de regras numeradas (seção 6).
 3. **Gera** as pendências, a minuta do ofício de saneamento, o IMR e a medição calculada.
 
-A fiscalização passa a revisar só as exceções. A Sollo vê as pendências antes de enviar.
+Com o tempo (fases 2 e 3), a fiscalização passa a revisar só as exceções e a Sollo vê as pendências antes de enviar.
 
 **Indicador de sucesso:** em agosto/2026 foram 10 dias entre o protocolo (08/09) e a NF (18/09). Com o sistema, a conferência deve caber no prazo do fluxo oficial: 3 dias úteis para a análise e 2 para as correções.
+
+### 1.1 Roadmap por fases
+
+O projeto é entregue em fases. Cada fase usa a anterior como base e **o modelo de dados é o mesmo em todas**: muda só **quem registra** cada informação e **por onde** ela entra. Por isso `Ocorrencia`, `ArquivoImportado` e `PendenciaInteracao` guardam a **origem** e o **autor** desde a Fase 1.
+
+| | Fase 1: fiscalização | Fase 2: preposta | Fase 3: registro durante o mês | Fase 4: integração com o ponto (hipótese) |
+|---|---|---|---|---|
+| **Quem usa** | Operadores, fiscais e gestor da COSEG | + preposta da Sollo | + faturamento da Sollo | Todos |
+| **Planilha** | A Sollo manda a **planilha atual** por e-mail. A **fiscalização importa** | Igual à Fase 1, ou a preposta importa | Substituída por uma **grade no sistema** (uma linha por colaborador), preenchida pela Sollo ao longo do mês | Igual à Fase 3 |
+| **Ponto** | Um PDF único (cartões e atestados juntos), importado pela fiscalização | PDF assinado, **anexado pela preposta** | **Folha de ponto de cada pessoa anexada no colaborador**, conferida contra o que a Sollo registrou. O leitor já trabalha cartão a cartão, então serve igual | Dados vindos **direto do Tirvu por API**, sem passar pela Sollo |
+| **Atestados e e-mails** | Importados ou vinculados pela fiscalização | **Anexados pela preposta em cada colaborador** | Anexados pela preposta quando o fato acontece | Igual à Fase 3 |
+| **Resposta às pendências** | Fora do sistema (ofício e e-mail) | **No sistema**, em cada pendência | No sistema | No sistema |
+| **Papel da fiscalização** | Confere tudo com apoio das regras | Confirma o que a preposta anexou | Revisa **só as exceções** e os casos graves | Igual à Fase 3 |
+| **Perfil Sollo** | Existe no sistema, **sem usuários ativos** | Ativo para a preposta | Ativo | Ativo |
+
+- **Fase 1 = MVP.** Tudo o que é difícil entra aqui: leitor do PDF, importador da planilha atual, regras R01–R19, cálculos C01–C06, IMR e a minuta do ofício. **Pronta quando** a medição de um mês real anonimizado gerar no sistema um ofício equivalente ao manual (o Ofício 33 é o gabarito).
+- **Fase 2.** Ativa o perfil Sollo, o anexo por colaborador, a conversa em cada pendência e a pré-checagem (estado `Rascunho`). A preposta usa a rede interna e tem conta `@cidades.gov.br` (D20), então o acesso não é um impedimento.
+- **Fase 3.** A grade substitui a planilha mensal. A Sollo registra cada ocorrência (falta, atestado, cobertura aceita ou **recusada**, dispensa) **quando ela acontece**, e no dia 8 o mês já está quase pronto. O **PDF de ponto continua sendo a prova**, agora anexado **na ficha de cada colaborador**. O sistema confere o que a Sollo registrou contra o ponto, e essa conferência é um ponto de revisão (D21).
+- **Fase 4 (hipótese, a avaliar).** O Tirvu é um sistema de terceiro. Se ele oferecer API, o ponto pode entrar direto da fonte. Isso não contraria a D1: a D1 recusa um CSV **enviado pela Sollo**, que poderia ser alterado. Dados vindos do próprio Tirvu não passam pela Sollo. Depende de o Tirvu ter API e de a Sollo autorizar o acesso.
 
 ---
 
@@ -32,10 +51,10 @@ A fiscalização passa a revisar só as exceções. A Sollo vê as pendências a
 | D4 | **Meio período não exige cobertura.** | 16/10 |
 | D5 | **Dispensa de cobertura gera glosa desde a competência setembro/2026.** | 16/10. Ofício 36/2026 e Nota Informativa 5/2026 |
 | D6 | **Houve repactuação.** Os valores vigentes são os da planilha de agosto/2026, não os do contrato. A tabela de valores tem vigência (seção 9). | 16/10 |
-| D7 | A Sollo aceita usar portal e planilha em modelo fixo. | 16/10 |
+| D7 | ~~A Sollo aceita usar portal e planilha em modelo fixo.~~ **Substituída pela D18.** O portal para a Sollo fica para a Fase 2 | 16/10; revista em 30/11 |
 | D8 | **Dados de protótipo anonimizados:** CPF com os 2 últimos dígitos "XX" e último sobrenome reduzido à inicial. Exemplo: `054.841.861-XX`, "Giovana Yumi Claudino N." | 16/10 |
 | D9 | **Stack:** React na Vercel, API .NET no Railway (Docker), Postgres e Storage no Supabase. | 16/10 |
-| D10 | Os colaboradores são identificados pelo **CPF**. Matrícula e nome divergem entre as fontes. | Análise dos dados |
+| D10 | Internamente, o colaborador é identificado pelo **CPF**, que vem do **cabeçalho do cartão de ponto**. **A planilha de medição não tem CPF, só o nome** (e a matrícula, quando houver). Por isso a ligação planilha → colaborador é feita **pelo nome normalizado** (sem acento, maiúsculas, espaços únicos), depois pela matrícula. Quando não houver correspondência exata, o sistema **sugere** o colaborador mais parecido e a fiscalização confirma. O nome confirmado fica gravado como **nome alternativo** do colaborador, e no mês seguinte a ligação é automática. | Análise dos dados; corrigida por João Gabriel em 30/11 |
 | D11 | **IMR, faixa de 66 a 74 pontos = 8% de desconto.** O "0%" do Anexo IV é erro de digitação. | Fiscalização, 16/10 |
 | D12 | **Saldo de horas sem tolerância:** qualquer saldo diferente de zero sem compensação formalizada é irregular. | Fiscalização, 16/10 |
 | D13 | **Dispensa:** basta o e-mail da chefia imediata como evidência. O fiscal dá "ciente", o que no sistema é um registro feito pelo fiscal, sem bloquear o fluxo. | Fiscalização, 16/10 |
@@ -43,6 +62,14 @@ A fiscalização passa a revisar só as exceções. A Sollo vê as pendências a
 | D17 | **VA/dia depende do cargo:** R$ 47,00 para o secretariado (Técnico em Secretariado, Secretário Executivo I e II Bilíngue) e R$ 46,38 para os demais (seção 9). | Fiscalização, 16/10; confere com a planilha de agosto e o TR 5.3.5.4–5 |
 | D15 | **Remuneração e valor do posto:** os do print da planilha e de agosto/2026 (seção 9). **Não há data de vigência formal.** O sistema registra "vigente a partir da competência 08/2026". | Fiscalização, 16/10 |
 | D16 | **Provisões:** seguem os percentuais **itemizados** da planilha (Grupo A = 7,39%, total de 32,82%). O "33,03%" do cabeçalho fica como divergência conhecida. Os percentuais ficam **parametrizáveis**, para corrigir sem alterar código. As provisões **não alteram o valor faturado** (P), porque servem à conta vinculada. | Aceito pela fiscalização, 16/10 |
+| D18 | **A planilha continua a atual da Sollo** (layout de `Medição Agosto MCID_FINAL_Sollo_backup.xlsx`, colunas A–AD). A equipe da Sollo está acostumada a ela e o projeto ainda está evoluindo, então **não se troca o formato agora**. O sistema lê esse layout, **recalcula** as colunas calculadas e **aponta as diferenças** (R19). O modelo fixo de duas abas sai do MVP. Na Fase 3 a planilha é substituída por uma grade no sistema | João Gabriel, 30/11 |
+| D19 | **Projeto em fases** (seção 1.1). A Fase 1 (MVP) é usada só pela fiscalização | João Gabriel, 30/11 |
+| D20 | A **preposta** usa a rede interna do MCID e tem conta institucional `@cidades.gov.br`, como terceirizada do órgão. O acesso dela ao sistema na Fase 2 não depende de liberação externa. A Sollo já conhece os nomes dos colaboradores (é a empregadora), então mostrar nomes à preposta não é exposição nova | João Gabriel, 30/11 |
+| D25 | **Respostas da Mayra (01/12).** Confirmados: cobertura nos dois cartões com a mesma pessoa; requisito do substituto com escolaridade nunca inferior (R07); dois meios períodos = dia inteiro (R10); TRCT na demissão (R15); divergência planilha × ponto gera pedido de esclarecimento à empresa (R09); provisões só para retenção na conta vinculada (D16); FGTS e INSS com um mês de atraso. **Mudou:** a compensação é comprovada por **e-mail da chefia autorizando** (R04); o sistema **aponta possível desvio de função** e a equipe valida (R20); a conferência dos atestados fica mais fácil se o sistema **já sugerir os atestados de cada colaborador** (seção 5.3). Os documentos chegam **protocolados no SEI ou por e-mail** (Q9). Pendentes: Q15 e Q17 a Q20 | Mayra, 01/12 |
+| D24 | **A Sollo pode ver a glosa e a medição**, porque precisa delas para acompanhar o pagamento. **Substitui** a restrição de valores decidida em 16/10. Para não desfazer o que já foi construído, o mecanismo `valoresRestritos` **continua no contrato da API**, mas passa a ser controlado por um parâmetro do contrato, `restringirValoresSollo`, com **padrão `false`**. Com `false`, a Sollo vê os mesmos valores que a fiscalização, em qualquer status. Vale também antes do fechamento: é a própria Sollo que preenche a planilha de medição (Q14) | João Gabriel, 30/11 |
+| D21 | Na Fase 3 a Sollo **continua registrando** as ocorrências e **anexa o PDF de ponto**. A comparação "registro da Sollo × ponto" é um ponto de revisão, não uma etapa a ser removida | João Gabriel, 30/11 |
+| D22 | **Cobertura recusada** (o substituto convidado recusou) **não tem efeito na glosa**. É só registro. A ausência do titular segue as regras normais: se ninguém cobriu e não há dispensa, R01 se aplica | João Gabriel, 30/11 |
+| D23 | **Hospedagem:** a TI permite hospedagem externa (Vercel, Railway, Supabase) **neste primeiro momento**, para facilitar atualizações e validar a ideia, **inclusive com dados reais** (Q10). Os **repositórios de código** continuam sem nenhum dado real (D8 vale para código, testes e mocks). No futuro, a TI pode oferecer um **banco de dados ou uma VM** do órgão. O código deve continuar **portátil**: API em contêiner Docker, PostgreSQL padrão (sem recursos exclusivos do Supabase) e armazenamento de arquivos atrás de uma interface (Supabase Storage hoje, disco ou outro serviço amanhã) | João Gabriel e TI, 30/11 |
 
 ---
 
@@ -50,7 +77,7 @@ A fiscalização passa a revisar só as exceções. A Sollo vê as pendências a
 
 | Perfil | Quem (hoje) | Pode |
 |---|---|---|
-| **Sollo – Faturamento/Preposto** | Faturamento, preposta | Enviar a competência, ver a pré-checagem, responder pendências, anexar documentos |
+| **Sollo – Faturamento/Preposto** | Faturamento, preposta. **Sem usuários ativos na Fase 1**; ativo a partir da Fase 2 | Enviar a competência, ver a pré-checagem, responder pendências, anexar documentos |
 | **COSEG – Operador** | Equipe que opera a medição | Conferir, abrir, editar e sanear pendências, ajustar a medição, gerar o ofício |
 | **COSEG – Fiscal** (técnico/administrativo) | Fiscais titulares e substitutos | O mesmo que o Operador, e validar o IMR |
 | **COSEG – Gestor** | Gestor do contrato e substituta | Fechar a medição, autorizar a NF |
@@ -71,7 +98,7 @@ Rascunho (Sollo) ──enviar──▶ Enviada ──▶ Em conferência ──�
                                                Fechada ──▶ NF autorizada ──▶ NF recebida ──▶ Encaminhada ao SEI
 ```
 
-- **Rascunho:** a Sollo sobe os arquivos e vê a **pré-checagem**, ou seja, as pendências que o sistema já detecta. Ela pode corrigir antes de enviar.
+- **Rascunho:** a Sollo sobe os arquivos e vê a **pré-checagem**, ou seja, as pendências que o sistema já detecta. Ela pode corrigir antes de enviar. **Na Fase 1** quem sobe os arquivos é a fiscalização, e a competência pode passar direto de `Rascunho` para `Em conferência` pela ação da fiscalização. Os estados são os mesmos; só muda quem executa a transição.
 - **Em saneamento:** cada pendência tem seu próprio status (aberta, respondida, sanada, mantida/glosada). A competência só fecha quando não há pendência aberta.
 - Fica reservado para depois, fora do MVP, o status de pendência **"Aguardando competência seguinte"**. Ele serve para FGTS e INSS, que só podem ser conferidos no mês seguinte.
 
@@ -79,9 +106,36 @@ Rascunho (Sollo) ──enviar──▶ Enviada ──▶ Em conferência ──�
 
 ## 5. Entradas
 
-### 5.1 Planilha de medição em modelo fixo (xlsx, 2 abas)
+### 5.1 Planilha de medição atual da Sollo (xlsx, layout A–AD) — D18
 
-A Sollo **não digita mais totais nem fórmulas**. Quem calcula é o sistema. A Sollo informa só o cadastro e as ocorrências.
+A Sollo continua mandando a planilha **no layout que já usa** (`Medição Agosto MCID_FINAL_Sollo_backup.xlsx`): uma linha por colaborador, colunas A–AD, com fórmulas e uma coluna de observação em texto livre.
+
+**Colunas, por frequência de mudança:**
+
+| Grupo | Exemplos | Quando muda |
+|---|---|---|
+| **Lançamentos do mês** | `FALTA (DIA)` (L), `FALTA (HORA)` (M), `FALTA (MINUTO)` (N), `COBERTURA` (O), observação | **Todo mês** |
+| **Cadastro** | CPF, matrícula, nome, cargo, admissão, demissão, optante e valor de VT | **Em outros momentos** (admissão, demissão, troca de cargo, mudança de VT) |
+| **Calculadas** | Valor do posto (E), dias (K), total (P), glosa, VA (T), salário proporcional (Y), provisões (até AD) | Fórmulas da planilha |
+
+**O que o sistema faz com ela:**
+1. Lê o **cadastro** e os **lançamentos** de cada linha. **A planilha não tem CPF**: a linha é ligada ao colaborador pelo nome normalizado e pela matrícula, com confirmação da fiscalização quando houver dúvida (D10).
+2. **Ignora os valores das colunas calculadas como fonte** e **recalcula tudo** com C01–C06.
+3. Compara o recalculado com o que a Sollo calculou. Diferença vira aviso (R19). Em agosto, isso teria pegado Y155, Y176 e T121 (seção 7).
+4. Compara os lançamentos L, M, N e O com o que o **ponto** mostra para o mesmo colaborador (R09).
+5. Guarda o texto da observação. Ele é exibido ao fiscal e pode ser usado como **sugestão** (por exemplo, a palavra "dispensa"), nunca como fonte única.
+
+**O mapeamento exato coluna → campo** (letra, título e tipo) é levantado pela sessão do backend na etapa 2, a partir de uma **cópia anonimizada** da planilha em `dados-locais/`. O importador deve localizar as colunas **pelo título do cabeçalho**, não só pela letra, porque a Sollo pode inserir colunas.
+
+**De onde vem o "tratamento" de cada ausência**, já que a planilha atual não tem a aba `Ocorrências`:
+- **Cobertura:** do ponto (`Cob.:` no titular e `Sub.:` no substituto) e da coluna O.
+- **Dispensa:** do anexo de e-mail da chefia, vinculado à ausência. Na Fase 1, quem vincula é a fiscalização; a partir da Fase 2, a preposta.
+- **Compensação:** do anexo de acordo, vinculado da mesma forma.
+- **Sem cobertura:** ausência de dia inteiro no ponto sem nenhum dos três acima.
+
+### 5.1-A Modelo fixo de duas abas (adiado; referência para a grade da Fase 3)
+
+O modelo abaixo **não é usado no MVP** (D18). Ele fica registrado porque descreve bem os campos que a **grade da Fase 3** vai pedir à Sollo.
 
 **Aba `Postos`:** uma linha por colaborador alocado na competência.
 
@@ -108,7 +162,7 @@ O VA/dia **não** é informado pela Sollo: vem do cadastro de valores do cargo (
 | Tipo | **lista fechada**, veja abaixo | |
 | Fração do dia | 1 ou 0,5 | 0,5 = meio período |
 | Horas e minutos de falta | opcional | Para faltas parciais |
-| Tratamento | `Cobertura` / `Dispensa` / `Compensação` / `Sem cobertura` | **Cobertura e dispensa ficam separadas**, ao contrário de hoje |
+| Tratamento | `Cobertura` / `Dispensa` / `Compensação` / `Sem cobertura` / `Cobertura recusada` | **Cobertura e dispensa ficam separadas**, ao contrário de hoje. `Cobertura recusada` (Fase 3) é só registro e não altera a glosa (D22) |
 | CPF do substituto | texto, se o tratamento for Cobertura | |
 | Arquivo de evidência | nome do arquivo anexado | Atestado, e-mail de dispensa, acordo de compensação, TRCT |
 
@@ -139,8 +193,9 @@ O VA/dia **não** é informado pela Sollo: vem do cadastro de valores do cargo (
 ### 5.3 Anexos
 
 - São atestados, e-mails de dispensa, acordos de compensação, TRCTs e outros.
-- **Um arquivo por documento**, com nome padronizado `CPF-sem-pontos_AAAAMMDD_TIPO.pdf`, referenciado na aba `Ocorrências`.
-- Os atestados são fotos e scans e **não serão lidos por OCR**. Os dados deles vêm da aba `Ocorrências`, e o fiscal confere a imagem.
+- **Fase 1:** os atestados chegam **no mesmo PDF do ponto**, protocolado no SEI ou enviado por e-mail (Q9). O importador separa as páginas de atestado e **já sugere** a qual colaborador cada uma pertence, pela posição (logo depois do cartão dele). Assim, ao abrir um colaborador, a equipe vê os atestados prováveis dele, como pediu a fiscalização (D25). A fiscalização confirma o vínculo e liga o atestado à ausência. E-mails de dispensa e de compensação são anexados à parte.
+- **Fase 2 em diante:** a preposta anexa **direto no colaborador e na ausência**, um arquivo por documento. O nome padronizado `CPF-sem-pontos_AAAAMMDD_TIPO.pdf` deixa de ser necessário, porque o vínculo é feito na tela.
+- Os atestados são fotos e scans e **não serão lidos por OCR**. Os dados deles (tipo, datas) vêm do ponto ou de quem vincula, e o fiscal confere a imagem.
 - Ficam guardados no Supabase Storage, num **bucket privado**, com acesso por URL assinada de curta duração.
 
 ---
@@ -153,24 +208,26 @@ Legenda de severidade: **P** = pendência (bloqueia o fechamento até ser sanada
 
 | ID | Regra | Sev. | Gera | Fonte |
 |---|---|---|---|---|
-| R01 | Ocorrência de dia inteiro com tratamento "Sem cobertura" | P | Pendência "ausência de cobertura", IMR 6 pts/dia, glosa do dia | Ofício 33 item 3; Anexo IV; TR 5.1.20 |
+| R01 | Ausência de dia inteiro com tratamento "Sem cobertura" (com a planilha atual, D18: ausência de dia inteiro no ponto sem `Cob.:` e sem dispensa ou compensação vinculada) | P | Pendência "ausência de cobertura", IMR 6 pts/dia, glosa do dia | Ofício 33 item 3; Anexo IV; TR 5.1.20 |
 | R02 | Tratamento "Dispensa" sem anexo de e-mail da chefia imediata | P | Pendência "dispensa sem comprovação" | Ofício 33 itens 2.2–2.4 e 2.11; D13 |
 | R03 | Tratamento "Dispensa" com comprovação | — | **Glosa do dia** (D5), sem IMR. O fiscal registra "ciente" (D13) | D5; D13; TR 5.1.18 |
-| R04 | Compensação sem anexo de acordo | P | Pendência "compensação sem comprovação" | Ofício 33 item 2.5; TR 6.21–6.33 |
+| R04 | Compensação sem anexo do **e-mail da chefia autorizando a compensação** das horas (D25) | P | Pendência "compensação sem comprovação" | Ofício 33 item 2.5; TR 6.21–6.33 |
 | R05 | Cobertura declarada na planilha sem `Sub.:` correspondente no ponto do substituto | P | Pendência "cobertura sem registro no ponto" | Ofício 33 item 2.1 |
 | R06 | Cobertura `Cob.:` no titular divergente do `Sub.:` no ferista (pessoa diferente no mesmo dia) | P | Pendência "divergência de cobertura" | Achado em agosto/2026 (20–21/08) |
-| R07 | Substituto não cumpre os requisitos do cargo coberto (escolaridade, registro, experiência) | P | Pendência "requisito do substituto" | Ofício 33 itens 1.1 e 2.6; Anexo I; TR 5.1.20 |
+| R07 | Substituto não cumpre os requisitos do cargo coberto (escolaridade, registro, experiência). **Escolaridade do substituto precisa ser compatível com a do cargo coberto, nunca inferior** (D25) | P | Pendência "requisito do substituto" | Ofício 33 itens 1.1 e 2.6; Anexo I; TR 5.1.20 |
 | R08 | Ocorrência de atestado (no ponto ou na planilha) sem arquivo anexado | P | Pendência "atestado não localizado" | Ofício 33 itens 2.9 e 2.10; TR 5.1.19 |
-| R09 | Divergência planilha × ponto: ocorrência só numa das fontes, ou com datas diferentes | P | Pendência "divergência planilha × ponto" | Ofício 33 item 2.7 |
-| R10 | Meio período abonado por atestado (fração 0,5): **não exige cobertura e não gera glosa** (D4, D14). Exige o anexo do atestado (R08). Se as ocorrências do mesmo dia somarem 1 (por exemplo, atestado de manhã e atestado à tarde), o dia é tratado como **dia inteiro**, e R01, R02 e R03 se aplicam | A/P | Nada, se for só meio período; pendência se o dia somar inteiro e não houver tratamento | D4; D14; Ofício 33 item 2.8 |
+| R09 | Divergência planilha × ponto. Com a planilha atual (D18): os lançamentos L, M, N ou O do colaborador diferem do que o ponto mostra no mês. Com a grade da Fase 3: ocorrência só numa das fontes, ou com datas diferentes | P | Pendência "divergência planilha × ponto" | Ofício 33 item 2.7 |
+| R10 | Meio período abonado por atestado (fração 0,5): **não exige cobertura e não gera glosa** (D4, D14). Exige o anexo do atestado (R08). Se as ocorrências do mesmo dia somarem 1 (por exemplo, atestado de manhã e atestado à tarde), o dia é tratado como **dia inteiro**, e R01, R02 e R03 se aplicam. **Confirmado pela fiscalização (Q13):** dois atestados de comparecimento de meio período no mesmo dia caracterizam falta do dia e exigem cobertura ou dispensa | A/P | Nada, se for só meio período; pendência se o dia somar inteiro e não houver tratamento | D4; D14; Ofício 33 item 2.8 |
 | R11 | Saldo de banco de horas (B.Saldo do mês) **diferente de zero**, sem tolerância (D12), sem compensação formalizada | P | Pendência "saldo de horas", IMR 6 pts por colaborador | D12; Ofício 33 item 4; TR 5.1.14 (banco de horas proibido); Anexo IV |
-| R12 | Dia trabalhado com carga 08:00 e só 2 batidas (sem registro de intervalo) | P | Pendência "ausência de intervalo" | Ofício 33 item 4; Contrato 9.41 |
+| R12 | Dia trabalhado com carga 08:00 e só 2 batidas (sem registro de intervalo). **A partir da 3ª ocorrência** do mesmo colaborador, a pendência passa a ser marcada como **advertência** (janela de contagem e efeito: Q15) | P | Pendência "ausência de intervalo"; "advertência" a partir da 3ª | Ofício 33 item 4; Contrato 9.41 |
 | R13 | Cartão sem a linha de assinatura digital | P | Pendência "ponto sem assinatura", IMR 6 pts por funcionário | D1; Anexo IV (controle de ponto) |
 | R14 | Colaborador da aba `Postos` sem cartão de ponto, ou cartão MCID sem colaborador na aba | P | Pendência "ponto ausente" ou "colaborador não medido", IMR 6 pts | Anexo IV (controle de ponto) |
 | R15 | Data de demissão na competência sem TRCT anexado | P | Pendência "documentação demissional" | E-mails de 09/09 a 16/09; TR 6.37.1.16–20 |
 | R16 | Divergência cadastral planilha × ponto (nome, admissão, cargo, matrícula) | A | Aviso | Análise dos dados (33 nomes, 10 admissões, 1 cargo) |
 | R17 | Férias nos cargos Assistente Administrativo I e II e Assistente Técnico Especializado: **não exigem cobertura**. Nos demais cargos, R01 se aplica | — | Isenta R01 | TR 5.1.21.1 |
 | R18 | Cobertura cuja primeira batida do substituto ocorre mais de 1h após o início da jornada | A | Aviso "cobertura fora do prazo" | TR 5.1.20; Ofício 33 item 2.7 |
+| R20 | **Possível desvio de função:** o ponto mostra o colaborador trabalhando, fora de uma cobertura registrada, num posto de **cargo diferente** do contratado para ele. O critério exato ainda será definido com a fiscalização (Q16) | A | Aviso "possível desvio de função". **A equipe valida**; o sistema só aponta | Mayra, 01/12; Ofício 33 item 1 |
+| R19 | Valor calculado pela Sollo na planilha (P, glosa, VA, Y, provisões) **diferente** do recalculado pelo sistema com C01–C06 | A | Aviso "cálculo da planilha divergente", com os dois valores lado a lado. Prevalece o valor do sistema, salvo ajuste manual (6.1) | D18; erros de agosto em Y155, Y176 e T121 (seção 7) |
 
 ### 6.1 Ajuste manual justificado
 
@@ -296,7 +353,8 @@ Fonte: Anexo I do TR, págs. 2 a 17. No MVP, a R07 compara **escolaridade, regis
 | Competencia | contrato, mês, dias do mês, status, datas de cada transição, nº do ofício, nº da NF |
 | ArquivoImportado | competência, tipo (planilha/ponto/anexo), nome, SHA-256, tamanho, enviado por, data |
 | LinhaMedicao | competência, colaborador, cargo, K, L, M, N, O, P, VA, Y…AD (calculados) |
-| Ocorrencia | competência, colaborador, data início/fim, tipo, fração, tratamento, substituto, anexo, origem (planilha/ponto) |
+| Ocorrencia | competência, colaborador, data início/fim, tipo, fração, tratamento, substituto, anexo, **origem** (planilha / ponto / fiscalização / Sollo) e **autor**. A origem e o autor permitem trocar quem registra em cada fase sem mudar o modelo (seção 1.1) |
+| LancamentoPlanilha | competência, colaborador, valores **como vieram** na planilha da Sollo (L, M, N, O, cadastro, colunas calculadas por ela) e o texto da observação. Serve à R09 e à R19 (D18) |
 | CartaoPonto | competência, colaborador, layout, lotação, assinado (sim/não), rodapé (saldos, faltas I/J) |
 | DiaPonto | cartão, data, posto do dia, carga, batidas (1–4, flag de ajuste), saldos, observação bruta, tipo interpretado, cobertura (Cob./Sub. + nome) |
 | Cobertura | data, titular, substituto, motivo, posto, origem, status da conciliação entre as duas pontas |
@@ -320,6 +378,7 @@ O schema fica no **repositório do backend**, via EF Core migrations. Não há s
 | Arquivos | Bucket privado | Supabase Storage |
 
 Princípios:
+- **Portabilidade (D23):** a API roda em contêiner, o banco é PostgreSQL padrão e o armazenamento de arquivos fica atrás de uma interface. Assim, trocar a hospedagem externa por um banco ou VM da TI é mudança de configuração, não de código.
 - As regras rodam **no backend**. O front só exibe o resultado.
 - Uma importação é **idempotente**: reenviar o mesmo arquivo (mesmo hash) não duplica dados.
 - Cada regra é uma classe testável. Há testes unitários com os casos reais de agosto, anonimizados: os itens do Ofício 33 servem de "gabarito".
@@ -336,7 +395,8 @@ Princípios:
 - Interface para vários contratos (o modelo já suporta).
 - Importação da base histórica de janeiro a setembro.
 - Login gov.br ou AD.
-- **Hospedagem de produção com dados reais.** Precisa de aprovação da TI do MCID, por causa da LGPD e da cláusula 11.10. O protótipo usa **só dados anonimizados** (D8).
+- **Hospedagem de produção com dados reais.** A TI permite hospedagem externa para o protótipo (D23). Usar **dados reais** nela ainda precisa ser confirmado, por causa da LGPD e da cláusula 11.10 (Q10). O protótipo usa **só dados anonimizados** (D8).
+- **Fases 2, 3 e 4** (seção 1.1): perfil Sollo ativo, anexo pela preposta, grade de ocorrências e integração com o Tirvu. O modelo de dados já as comporta.
 
 ---
 
@@ -351,6 +411,20 @@ Princípios:
 | Q5 | Tolerância de saldo de horas | ✅ Resolvida: nenhuma (D12) |
 | Q6 | VA/dia por cargo | ✅ Resolvida: R$ 47,00 para o secretariado e R$ 46,38 para os demais (D17) |
 | Q7 | Evidência de dispensa | ✅ Resolvida: e-mail da chefia, mais ciente do fiscal (D13) |
+| Q8 | Efeito da cobertura recusada na glosa | ✅ Resolvida: nenhum (D22) |
+| Q9 | Na Fase 1, os atestados vêm no mesmo PDF do ponto ou em arquivos separados? | ✅ Resolvida: a Sollo manda **tudo num PDF só**, junto com o ponto, **protocolado no SEI ou por e-mail**. O importador separa as páginas de cartão das páginas de atestado e **sugere** de qual colaborador é cada atestado pela posição (logo depois do cartão dele) |
+| Q10 | A hospedagem externa pode receber **dados reais**? | ✅ Resolvida: pode (D23) |
+| Q13 | Dois meios períodos no mesmo dia contam como falta de dia inteiro? | ✅ Resolvida: sim (R10) |
+| Q14 | A Sollo vê glosa e medição **também antes do fechamento**? | ✅ Resolvida: sim (D24) |
+| Q15 | Na R12 (intervalo), a advertência a partir da 3ª ocorrência conta por colaborador **no mês** ou **acumulado**? E qual é o efeito da advertência (registro, ofício, IMR)? | ⏳ Mayra vai verificar |
+| Q16 | Qual critério o sistema usa para apontar **possível desvio de função** (R20)? | ⏳ Definir com a fiscalização antes da etapa 3 |
+| Q17 | **Pontos do IMR:** 6 por dia sem cobertura; 6 por colaborador com saldo de horas; 6 por cartão sem assinatura; 6 por colaborador sem cartão. Dispensa **não** gera pontos. Faixa 66–74 = 8% | ⏳ Mayra vai verificar. Os valores ficam **parametrizáveis** (`imrPontos`), então a confirmação não bloqueia o código |
+| Q18 | Aviso de cobertura com chegada do substituto **mais de 1h** após o início da jornada (R18) | ⏳ Mayra vai verificar |
+| Q19 | Férias de Assistente Administrativo I e II e de Assistente Técnico Especializado **não exigem cobertura** (R17) | ⏳ Mayra vai verificar |
+| Q20 | **Fórmula do valor do posto e da glosa** (C01, C02) | ⏳ Mayra vai verificar |
+| Q21 | Sem comentário da Mayra (tratados como aceitos até ela dizer o contrário): valores repactuados de agosto (D15); indicadores de IMR automáticos × manuais; ajuste manual com justificativa (6.1); registro de todo acesso (LGPD) | ⏳ Silêncio ≠ confirmação: perguntar de novo, de forma rápida |
+| Q11 | A Sollo aceita a grade da Fase 3 no lugar da planilha? | ⏳ Só na Fase 3 |
+| Q12 | O Tirvu oferece API e a Sollo autoriza o acesso? | ⏳ Só na Fase 4 |
 
 ---
 
@@ -361,3 +435,4 @@ Princípios:
 3. Gerar o **prompt inicial da sessão backend** (estrutura da solução, entidades, importador do PDF de ponto, regras R01–R18 com testes).
 4. Gerar o **prompt inicial da sessão frontend** (telas, consumo da API, perfis).
 5. Gerar o **dataset anonimizado** de agosto/2026, a partir dos arquivos originais e só localmente. Os originais nunca vão para o repositório.
+6. **(v0.5)** Ajustar o `docs/02` às fases e à D18: o upload da planilha atual, a tela T03 usada pela fiscalização na Fase 1, o vínculo de anexo a colaborador e ausência, e a R19. Fazer isso **antes** dos prompts da etapa 2.

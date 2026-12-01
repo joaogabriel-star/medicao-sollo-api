@@ -1,7 +1,12 @@
 # Medição Sollo: Contrato da API e Telas
 
-**Versão:** 0.5
-**Data:** 16/10/2026
+**Versão:** 0.6
+**Data:** 30/11/2026
+
+**Mudanças da v0.6** (decisões de 30/11, `docs/01` v0.6):
+1. **A Sollo passa a ver glosa e medição** (D24). O mecanismo `valoresRestritos` **continua** como está (campos `null` e `valoresRestritos: true` quando houver restrição), mas o backend só restringe se o parâmetro do contrato **`restringirValoresSollo`** for `true`. O **padrão é `false`**: a Sollo recebe os mesmos valores que a fiscalização, e `valoresRestritos` vem `false`. O front **não muda**: continua decidindo só pelo `valoresRestritos` (seção 3.7). O campo entra no **`ParametrosDto`** (seção 3.2) como `restringirValoresSollo: boolean`, editável pelo mesmo endpoint dos demais parâmetros. Parâmetros gravados antes da v0.6 que não tenham o campo são lidos como `false`.
+2. **Textos de exibição:** valem os da seção 3.7 ("Restrito" e "Não processada"). Prompts que citem outros textos estão errados.
+3. As demais mudanças da v0.6 do `docs/01` (fases, planilha atual sem CPF, R12, R19) **não alteram a etapa 1**. Os endpoints de importação serão revistos antes da etapa 2.
 
 **Mudanças da v0.5** (proposta da sessão de backend, aceita):
 1. Definido o `TotaisMedicaoDto` de `GET /competencias/{id}/medicao/totais` (seção 3.7).
@@ -25,7 +30,7 @@
 2. `POST /contratos/{id}/competencias` agora responde `201` com `CompetenciaDetalheDto` (seção 3.4).
 3. Novo enum `AcaoCompetencia`. `acoesPermitidas` passa a ser `AcaoCompetencia[]` (seções 2 e 3.4).
 4. **Restrição de valores para a Sollo** feita **no backend**: os campos vêm `null` (seção 3.7). Antes, só a glosa ficava oculta no front, mas dava para deduzi-la a partir do total faturável.
-**Base:** [01-escopo-mvp.md](01-escopo-mvp.md), v0.3. As referências D (decisões), R (regras) e C (cálculos) remetem a esse documento.
+**Base:** [01-escopo-mvp.md](01-escopo-mvp.md), v0.7. As referências D (decisões), R (regras) e C (cálculos) remetem a esse documento.
 
 Este documento é o **acordo entre backend e frontend**. Se uma das duas sessões precisar mudar um endpoint ou um DTO, a mudança é feita **aqui primeiro** e depois nas duas pontas.
 
@@ -158,6 +163,7 @@ interface ParametrosDto {
   toleranciaChegadaCoberturaMinutos: number; // 60 (R18)
   cargosSemCoberturaFerias: string[];    // ids dos cargos (R17)
   vigenciaGlosaDispensa: string;         // "2026-09" (D5)
+  restringirValoresSollo: boolean;       // false (D24, v0.6). true = Sollo recebe null nos valores antes de Fechada (seção 3.7)
 }
 ```
 
@@ -212,7 +218,7 @@ interface ColaboradorDto {
 ```ts
 interface CompetenciaResumoDto {
   id: string; mes: string; status: StatusCompetencia;
-  valoresRestritos: boolean; // true = Sollo antes de Fechada. Os campos de valor vêm null por RESTRIÇÃO
+  valoresRestritos: boolean; // true = restrição aplicada (só se o contrato tiver restringirValoresSollo = true; padrão false, v0.6). Os campos de valor vêm null por RESTRIÇÃO
   totais: { valorCheio: number; totalFaturavel: number; glosa: number } | null; // null também quando ainda não processada
   pendencias: { abertas: number; respondidas: number; total: number };
   atualizadaEm: string;
@@ -306,7 +312,7 @@ interface ErroImportacaoDto {
 | GET | `/competencias/{id}/medicao/totais` | todos* | Totais e contagens por cargo |
 | GET | `/competencias/{id}/colaboradores/{colaboradorId}` | todos* | **Visão completa do colaborador no mês** (tela T06) |
 
-\* **Visibilidade para a Sollo (decidido em 16/10, detalhado na v0.2):** antes de `Fechada`, a Sollo vê **os fatos** (faltas, coberturas, ocorrências, pendências e o valor contratual do posto). **Não vê o resultado da conferência**, ou seja, nada que permita calcular a glosa ou o IMR.
+\* **Visibilidade para a Sollo (decidido em 16/10, detalhado na v0.2; tornado opcional na v0.6):** a restrição abaixo **só se aplica quando o parâmetro do contrato `restringirValoresSollo` é `true`**. O padrão é `false` (D24), e nesse caso a Sollo vê tudo e `valoresRestritos` vem `false`. Com o parâmetro ligado: antes de `Fechada`, a Sollo vê **os fatos** (faltas, coberturas, ocorrências, pendências e o valor contratual do posto). **Não vê o resultado da conferência**, ou seja, nada que permita calcular a glosa ou o IMR.
 - **O backend envia `null`** nestes campos: `CompetenciaResumoDto.totais`, `CompetenciaDetalheDto.imr`, `LinhaMedicaoDto.totalPosto`, `LinhaMedicaoDto.glosa`, `PendenciaDto.pontosImr` e `PendenciaDto.glosaSugerida`. O endpoint `/medicao/totais` devolve **403**.
 - **O backend** envia `valoresRestritos: true` na competência sempre que aplicar essa restrição.
 - **O front** decide a exibição pelo `valoresRestritos` da competência, e **não** pelo perfil nem pelo status:
