@@ -36,9 +36,11 @@ public sealed class CadastrosApiTests(ApiFixture fixture)
         var contratoId = await fixture.ContratoSeedIdAsync();
         using var leitura = await fixture.CriarClienteAutenticadoAsync("leitura@teste.local");
 
-        var cargos = await leitura.GetFromJsonAsync<List<CargoDto>>($"/api/v1/contratos/{contratoId}/cargos", ApiFixture.Json);
+        // ShouldNotBeNull falha o teste com mensagem clara se a API devolver "null" e devolve o valor já não nulo.
+        var cargos = (await leitura.GetFromJsonAsync<List<CargoDto>>($"/api/v1/contratos/{contratoId}/cargos", ApiFixture.Json))
+            .ShouldNotBeNull();
 
-        var ate = cargos!.Single(c => c.Nome == "Assistente Técnico Especializado");
+        var ate = cargos.Single(c => c.Nome == "Assistente Técnico Especializado");
         ate.Requisitos.Escolaridade.ShouldBe(Escolaridade.PosGraduacao);
         ate.Requisitos.ExperienciaMesesMin.ShouldBe(60);
         ate.Requisitos.ExperienciaAdmPublicaMesesMin.ShouldBe(6);

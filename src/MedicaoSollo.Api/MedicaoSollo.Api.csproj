@@ -9,6 +9,9 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.0" />
+    <!-- Microsoft.OpenApi chega transitivo pelo AspNetCore.OpenApi na 2.0.0 (vulnerável, GHSA-v5pm-xwqc-g5wc).
+         Fixamos uma versão corrigida da mesma linha 2.x. Pode sair quando o AspNetCore.OpenApi trouxer uma versão segura. -->
+    <PackageReference Include="Microsoft.OpenApi" Version="2.13.1" />
     <!-- Versão exata (sem curinga). Ao subir a versão, mude aqui de propósito. -->
     <PackageReference Include="Scalar.AspNetCore" Version="2.0.0" />
     <!-- Necessário no projeto de inicialização para os comandos "dotnet ef". -->
