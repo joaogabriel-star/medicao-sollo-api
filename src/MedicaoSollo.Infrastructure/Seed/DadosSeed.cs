@@ -184,6 +184,7 @@ internal static class DadosSeed
         ToleranciaChegadaCoberturaMinutos = 60, // R18
         CargosSemCoberturaFerias = cargosSemCoberturaFerias.ToList(), // R17
         VigenciaGlosaDispensa = "2026-09", // D5
+        RestringirValoresSollo = false, // D24: a Sollo vê glosa e medição
     };
 
     /// <param name="experiencia">Experiência total mínima, em meses.</param>

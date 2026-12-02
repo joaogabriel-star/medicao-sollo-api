@@ -8,15 +8,24 @@ using Microsoft.EntityFrameworkCore;
 namespace MedicaoSollo.Tests.Integracao;
 
 /// <summary>
-/// Restrição de valores para a Sollo (docs/02 seção 3.7): antes de Fechada, o BACKEND envia
-/// totais e imr como null e /medicao/totais responde 403. A partir de Fechada, a Sollo vê tudo.
+/// Restrição de valores para a Sollo (docs/02 seção 3.7, v0.6). Ela só existe quando o contrato tem
+/// <c>restringirValoresSollo = true</c> (padrão <c>false</c>, D24). Ligada: antes de Fechada, o BACKEND envia
+/// totais e imr como null e /medicao/totais responde 403; a partir de Fechada, a Sollo vê tudo.
+/// Desligada: a Sollo recebe os mesmos valores que a fiscalização e valoresRestritos vem false.
+/// Os testes que ligam o parâmetro o desligam no fim, porque o banco é compartilhado pela coleção.
 /// </summary>
 [Collection(ColecaoApi.Nome)]
 public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
 {
+    private static readonly string[] TodosOsPerfis =
+        ["sollo@teste.local", "operador@teste.local", "fiscal@teste.local", "gestor@teste.local", "leitura@teste.local"];
+
+    // ---------- Parâmetro ligado (comportamento de restrição) ----------
+
     [FactSkipSemBanco]
     public async Task Sollo_nao_recebe_imr_nem_totais_antes_de_fechada_mas_os_outros_perfis_recebem_o_imr()
     {
+        await using var restricao = await LigarRestricaoAsync();
         var competenciaId = await CriarCompetenciaComImrAsync("2031-01");
 
         using var sollo = await fixture.CriarClienteAutenticadoAsync("sollo@teste.local");
@@ -44,8 +53,9 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
     [InlineData("fiscal@teste.local", "2032-03", HttpStatusCode.OK)]
     [InlineData("gestor@teste.local", "2032-04", HttpStatusCode.OK)]
     [InlineData("leitura@teste.local", "2032-05", HttpStatusCode.OK)]
-    public async Task Medicao_totais_e_403_so_para_a_sollo_antes_de_fechada(string email, string mes, HttpStatusCode esperado)
+    public async Task Medicao_totais_e_403_so_para_a_sollo_antes_de_fechada_com_o_parametro_ligado(string email, string mes, HttpStatusCode esperado)
     {
+        await using var restricao = await LigarRestricaoAsync();
         var competenciaId = await CriarCompetenciaComImrAsync(mes);
 
         using var cliente = await fixture.CriarClienteAutenticadoAsync(email);
@@ -59,8 +69,9 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
     }
 
     [FactSkipSemBanco]
-    public async Task A_partir_de_fechada_a_sollo_ve_o_imr_e_os_totais()
+    public async Task A_partir_de_fechada_a_sollo_ve_o_imr_e_os_totais_mesmo_com_o_parametro_ligado()
     {
+        await using var restricao = await LigarRestricaoAsync();
         var competenciaId = await CriarCompetenciaComImrAsync("2033-01");
         await fixture.NoBancoAsync(db => db.Competencias
             .Where(c => c.Id == competenciaId)
@@ -77,8 +88,9 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
     }
 
     [FactSkipSemBanco]
-    public async Task Sollo_nao_ve_totais_na_lista_de_competencias_antes_de_fechada()
+    public async Task Sollo_nao_ve_totais_na_lista_de_competencias_antes_de_fechada_com_o_parametro_ligado()
     {
+        await using var restricao = await LigarRestricaoAsync();
         var contratoId = await fixture.ContratoSeedIdAsync();
         await CriarCompetenciaComImrAsync("2034-01");
         using var sollo = await fixture.CriarClienteAutenticadoAsync("sollo@teste.local");
@@ -90,7 +102,7 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
     }
 
     /// <summary>
-    /// valoresRestritos é true exatamente quando a Sollo olha uma competência anterior a Fechada.
+    /// Com o parâmetro ligado, valoresRestritos é true exatamente quando a Sollo olha uma competência anterior a Fechada.
     /// Confere no detalhe e na lista, e para todos os perfis.
     /// </summary>
     [TheorySkipSemBanco]
@@ -103,15 +115,14 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
     [InlineData("2035-07", StatusCompetencia.NfAutorizada, false)]
     [InlineData("2035-08", StatusCompetencia.NfRecebida, false)]
     [InlineData("2035-09", StatusCompetencia.EncaminhadaSei, false)]
-    public async Task ValoresRestritos_e_true_so_para_a_sollo_antes_de_fechada(string mes, StatusCompetencia status, bool restritoParaSollo)
+    public async Task ValoresRestritos_e_true_so_para_a_sollo_antes_de_fechada_com_o_parametro_ligado(string mes, StatusCompetencia status, bool restritoParaSollo)
     {
+        await using var restricao = await LigarRestricaoAsync();
         var contratoId = await fixture.ContratoSeedIdAsync();
         var competenciaId = await CriarCompetenciaComImrAsync(mes);
-        await fixture.NoBancoAsync(db => db.Competencias
-            .Where(c => c.Id == competenciaId)
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, status)));
+        await DefinirStatusAsync(competenciaId, status);
 
-        foreach (var email in new[] { "sollo@teste.local", "operador@teste.local", "fiscal@teste.local", "gestor@teste.local", "leitura@teste.local" })
+        foreach (var email in TodosOsPerfis)
         {
             var esperado = email == "sollo@teste.local" && restritoParaSollo;
             using var cliente = await fixture.CriarClienteAutenticadoAsync(email);
@@ -132,8 +143,9 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
     }
 
     [FactSkipSemBanco]
-    public async Task ValoresRestritos_aparece_no_json_em_camelCase()
+    public async Task ValoresRestritos_aparece_no_json_em_camelCase_com_o_parametro_ligado()
     {
+        await using var restricao = await LigarRestricaoAsync();
         var competenciaId = await CriarCompetenciaComImrAsync("2036-01");
         using var sollo = await fixture.CriarClienteAutenticadoAsync("sollo@teste.local");
 
@@ -141,6 +153,118 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
 
         json.ShouldContain("\"valoresRestritos\":true");
     }
+
+    // ---------- Parâmetro desligado (padrão, D24) ----------
+
+    [FactSkipSemBanco]
+    public async Task Com_o_padrao_desligado_a_sollo_ve_imr_e_totais_antes_de_fechada()
+    {
+        var contratoId = await fixture.ContratoSeedIdAsync();
+        var competenciaId = await CriarCompetenciaComImrAsync("2037-01"); // Rascunho
+        using var sollo = await fixture.CriarClienteAutenticadoAsync("sollo@teste.local");
+
+        var json = await sollo.GetStringAsync($"/api/v1/competencias/{competenciaId}");
+        json.ShouldContain("\"valoresRestritos\":false");
+
+        var detalhe = await sollo.GetFromJsonAsync<CompetenciaDetalheDto>($"/api/v1/competencias/{competenciaId}", ApiFixture.Json);
+        detalhe!.ValoresRestritos.ShouldBeFalse();
+        detalhe.Imr.ShouldNotBeNull(); // os mesmos 12 pontos que a fiscalização vê
+        detalhe.Imr.Pontos.ShouldBe(12);
+
+        (await sollo.GetAsync($"/api/v1/competencias/{competenciaId}/medicao/totais")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var lista = await sollo.GetFromJsonAsync<List<CompetenciaResumoDto>>($"/api/v1/contratos/{contratoId}/competencias", ApiFixture.Json);
+        lista!.Single(c => c.Id == competenciaId).ValoresRestritos.ShouldBeFalse();
+    }
+
+    [TheorySkipSemBanco]
+    [InlineData("2038-01", StatusCompetencia.Rascunho)]
+    [InlineData("2038-02", StatusCompetencia.EmConferencia)]
+    [InlineData("2038-03", StatusCompetencia.EmSaneamento)]
+    [InlineData("2038-04", StatusCompetencia.Fechada)]
+    public async Task ValoresRestritos_e_false_para_todos_os_perfis_com_o_parametro_desligado(string mes, StatusCompetencia status)
+    {
+        var contratoId = await fixture.ContratoSeedIdAsync();
+        var competenciaId = await CriarCompetenciaComImrAsync(mes);
+        await DefinirStatusAsync(competenciaId, status);
+
+        foreach (var email in TodosOsPerfis)
+        {
+            using var cliente = await fixture.CriarClienteAutenticadoAsync(email);
+
+            var detalhe = await cliente.GetFromJsonAsync<CompetenciaDetalheDto>($"/api/v1/competencias/{competenciaId}", ApiFixture.Json);
+            detalhe!.ValoresRestritos.ShouldBeFalse($"detalhe, {email}, {status}");
+            detalhe.Imr.ShouldNotBeNull($"imr, {email}, {status}");
+
+            var lista = await cliente.GetFromJsonAsync<List<CompetenciaResumoDto>>($"/api/v1/contratos/{contratoId}/competencias", ApiFixture.Json);
+            lista!.Single(c => c.Id == competenciaId).ValoresRestritos.ShouldBeFalse($"lista, {email}, {status}");
+
+            (await cliente.GetAsync($"/api/v1/competencias/{competenciaId}/medicao/totais")).StatusCode
+                .ShouldBe(HttpStatusCode.OK, $"totais, {email}, {status}");
+        }
+    }
+
+    // ---------- O parâmetro em si (GET/PUT /parametros e jsonb) ----------
+
+    [FactSkipSemBanco]
+    public async Task Gestor_liga_e_desliga_o_parametro_pela_api()
+    {
+        var contratoId = await fixture.ContratoSeedIdAsync();
+        var url = $"/api/v1/contratos/{contratoId}/parametros";
+        using var gestor = await fixture.CriarClienteAutenticadoAsync("gestor@teste.local");
+
+        (await gestor.GetFromJsonAsync<ParametrosDto>(url, ApiFixture.Json))!.RestringirValoresSollo.ShouldBeFalse();
+
+        await using var restricao = await LigarRestricaoAsync();
+
+        var json = await gestor.GetStringAsync(url);
+        json.ShouldContain("\"restringirValoresSollo\":true");
+    }
+
+    [FactSkipSemBanco]
+    public async Task Parametros_gravados_sem_o_campo_sao_lidos_como_desligado()
+    {
+        var contratoId = await fixture.ContratoSeedIdAsync();
+        await using var restricao = await LigarRestricaoAsync();
+
+        // Simula um contrato gravado antes de o campo existir: tira a chave do jsonb.
+        await fixture.NoBancoAsync(db => db.Database.ExecuteSqlRawAsync(
+            "UPDATE contrato SET parametros = parametros - 'restringirValoresSollo'"));
+
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+        var parametros = await fiscal.GetFromJsonAsync<ParametrosDto>($"/api/v1/contratos/{contratoId}/parametros", ApiFixture.Json);
+        parametros!.RestringirValoresSollo.ShouldBeFalse();
+    }
+
+    // ---------- Apoio ----------
+
+    private async Task DefinirRestricaoAsync(bool restringir)
+    {
+        var contratoId = await fixture.ContratoSeedIdAsync();
+        var url = $"/api/v1/contratos/{contratoId}/parametros";
+        using var gestor = await fixture.CriarClienteAutenticadoAsync("gestor@teste.local");
+
+        var atuais = (await gestor.GetFromJsonAsync<ParametrosDto>(url, ApiFixture.Json)).ShouldNotBeNull();
+        var resposta = await gestor.PutAsJsonAsync(url, atuais with { RestringirValoresSollo = restringir }, ApiFixture.Json);
+        resposta.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    /// <summary>Liga o parâmetro e devolve algo que o desliga de novo no fim do teste (o padrão é desligado).</summary>
+    private async Task<RestricaoTemporaria> LigarRestricaoAsync()
+    {
+        await DefinirRestricaoAsync(true);
+        return new RestricaoTemporaria(() => DefinirRestricaoAsync(false));
+    }
+
+    private sealed class RestricaoTemporaria(Func<Task> restaurar) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => new(restaurar());
+    }
+
+    private Task DefinirStatusAsync(Guid competenciaId, StatusCompetencia status) =>
+        fixture.NoBancoAsync(db => db.Competencias
+            .Where(c => c.Id == competenciaId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, status)));
 
     /// <summary>Cria a competência pela API (como Sollo) e grava 2 ocorrências de cobertura no IMR, direto no banco.</summary>
     private async Task<Guid> CriarCompetenciaComImrAsync(string mes)

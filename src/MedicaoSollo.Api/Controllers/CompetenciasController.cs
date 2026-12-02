@@ -33,16 +33,17 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
             .ToListAsync(ct);
 
         var contagens = await ContarPendenciasAsync(competencias.Select(c => c.Id).ToList(), ct);
+        var restringir = await db.RestringeValoresSolloAsync(contratoId, ct);
 
         return Ok(competencias
             .Select(c => new CompetenciaResumoDto(
                 c.Id,
                 c.Mes,
                 c.Status,
-                Totais(c),
+                Totais(c, restringir),
                 contagens.GetValueOrDefault(c.Id, SemPendencias),
                 c.AtualizadaEm,
-                !c.ValoresVisiveisPara(PerfilUsuario)))
+                !c.ValoresVisiveisPara(PerfilUsuario, restringir)))
             .ToList());
     }
 
@@ -108,13 +109,13 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
 
     /// <summary>
     /// Totais (valor cheio, faturável, glosa) dependem dos cálculos C01–C02, que chegam na etapa 3,
-    /// então por enquanto são nulos para todos. A restrição já está aqui: para a Sollo antes de
-    /// Fechada o resultado é sempre nulo, porque glosa = valorCheio − totalFaturavel
+    /// então por enquanto são nulos para todos. A restrição já está aqui: com restringirValoresSollo ligado,
+    /// para a Sollo antes de Fechada o resultado é sempre nulo, porque glosa = valorCheio − totalFaturavel
     /// (docs/02 seção 3.7).
     /// </summary>
-    private TotaisCompetenciaDto? Totais(Competencia competencia)
+    private TotaisCompetenciaDto? Totais(Competencia competencia, bool restringirValoresSollo)
     {
-        if (!competencia.ValoresVisiveisPara(PerfilUsuario))
+        if (!competencia.ValoresVisiveisPara(PerfilUsuario, restringirValoresSollo))
         {
             return null;
         }
@@ -159,6 +160,7 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
         }
 
         var perfil = PerfilUsuario;
+        var restringir = await db.RestringeValoresSolloAsync(competencia.ContratoId, ct);
 
         var arquivos = await db.ArquivosImportados
             .AsNoTracking()
@@ -182,10 +184,10 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
             competencia.Id,
             competencia.Mes,
             competencia.Status,
-            Totais(competencia),
+            Totais(competencia, restringir),
             contagens.GetValueOrDefault(id, SemPendencias),
             competencia.AtualizadaEm,
-            !competencia.ValoresVisiveisPara(perfil),
+            !competencia.ValoresVisiveisPara(perfil, restringir),
             competencia.ContratoId,
             competencia.DiasNoMes,
             competencia.NumeroOficio,
@@ -195,7 +197,7 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
                 a.Id, a.Tipo, a.TipoAnexo, a.NomeOriginal, a.TamanhoBytes, a.Sha256, a.Versao, a.Vigente,
                 a.ColaboradorId, a.Data, Nome(a.EnviadoPorId), a.EnviadoEm)).ToList(),
             UltimoProcessamento: null, // etapa 2
-            Imr: await MontarImrAsync(competencia, perfil, ct),
+            Imr: await MontarImrAsync(competencia, perfil, restringir, ct),
             competencia.Historico
                 .OrderBy(h => h.Em)
                 .Select(h => new HistoricoStatusDto(h.De, h.Para, Nome(h.UsuarioId), h.Em))
@@ -203,10 +205,10 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
             MaquinaEstadosCompetencia.AcoesPermitidas(competencia.Status, perfil));
     }
 
-    /// <summary>Resumo do IMR. Oculto para a Sollo antes de Fechada (docs/02 seção 3.7).</summary>
-    private async Task<ImrResumoDto?> MontarImrAsync(Competencia competencia, Perfil perfil, CancellationToken ct)
+    /// <summary>Resumo do IMR. Oculto para a Sollo antes de Fechada, se o contrato restringir (docs/02 seção 3.7).</summary>
+    private async Task<ImrResumoDto?> MontarImrAsync(Competencia competencia, Perfil perfil, bool restringirValoresSollo, CancellationToken ct)
     {
-        if (!competencia.ValoresVisiveisPara(perfil))
+        if (!competencia.ValoresVisiveisPara(perfil, restringirValoresSollo))
         {
             return null;
         }

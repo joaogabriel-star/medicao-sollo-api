@@ -22,7 +22,8 @@ public sealed record ParametrosDto(
     int ToleranciaSaldoHorasMinutos,
     int ToleranciaChegadaCoberturaMinutos,
     IReadOnlyList<Guid> CargosSemCoberturaFerias,
-    string VigenciaGlosaDispensa);
+    string VigenciaGlosaDispensa,
+    bool RestringirValoresSollo);
 
 public sealed record PercentuaisProvisaoDto(decimal DecimoTerceiro, decimal Ferias, decimal FgtsRescisao, decimal GrupoA);
 

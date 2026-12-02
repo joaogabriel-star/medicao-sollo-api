@@ -27,7 +27,8 @@ public sealed class MedicaoController(MedicaoSolloDbContext db) : ApiControllerB
             return NaoEncontrado("Competência");
         }
 
-        if (!competencia.ValoresVisiveisPara(PerfilUsuario))
+        var restringir = await db.RestringeValoresSolloAsync(competencia.ContratoId, ct);
+        if (!competencia.ValoresVisiveisPara(PerfilUsuario, restringir))
         {
             return Proibido("Os totais da medição ficam restritos à Sollo até a competência ser fechada.");
         }

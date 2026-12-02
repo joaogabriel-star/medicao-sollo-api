@@ -23,7 +23,8 @@ public static class Mapeamentos
         p.ToleranciaSaldoHorasMinutos,
         p.ToleranciaChegadaCoberturaMinutos,
         p.CargosSemCoberturaFerias.ToList(),
-        p.VigenciaGlosaDispensa);
+        p.VigenciaGlosaDispensa,
+        p.RestringirValoresSollo);
 
     public static ParametrosContrato ParaDominio(this ParametrosDto d) => new()
     {
@@ -45,6 +46,7 @@ public static class Mapeamentos
         ToleranciaChegadaCoberturaMinutos = d.ToleranciaChegadaCoberturaMinutos,
         CargosSemCoberturaFerias = (d.CargosSemCoberturaFerias ?? []).Distinct().ToList(),
         VigenciaGlosaDispensa = d.VigenciaGlosaDispensa ?? string.Empty,
+        RestringirValoresSollo = d.RestringirValoresSollo,
     };
 
     /// <param name="dataReferencia">Data para escolher o valor vigente (normalmente hoje).</param>

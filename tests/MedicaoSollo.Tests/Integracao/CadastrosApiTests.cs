@@ -116,6 +116,7 @@ public sealed class CadastrosApiTests(ApiFixture fixture)
         p.ToleranciaChegadaCoberturaMinutos.ShouldBe(60);
         p.CargosSemCoberturaFerias.Count.ShouldBe(3);
         p.VigenciaGlosaDispensa.ShouldBe("2026-09");
+        p.RestringirValoresSollo.ShouldBeFalse(); // D24: a Sollo vê glosa e medição por padrão
     }
 
     [FactSkipSemBanco]

@@ -53,10 +53,13 @@ public sealed class Competencia : EntidadeBase
         MaquinaEstadosCompetencia.AcoesPermitidas(Status, perfil);
 
     /// <summary>
-    /// Visibilidade de valores (docs/02 seção 3.7): antes de <c>Fechada</c>, a Sollo não vê
+    /// Visibilidade de valores (docs/02 seção 3.7, v0.6). Só a Sollo pode ser restringida, e apenas quando o contrato
+    /// tem <c>restringirValoresSollo = true</c> (padrão <c>false</c>, D24): nesse caso, antes de <c>Fechada</c> ela não vê
     /// glosa, pontos de IMR nem glosa sugerida. Os demais perfis sempre veem.
+    /// <c>valoresRestritos</c> nos DTOs é o inverso deste método.
     /// </summary>
-    public bool ValoresVisiveisPara(Perfil perfil) => perfil != Perfil.Sollo || EstaFechadaOuAlem(Status);
+    public bool ValoresVisiveisPara(Perfil perfil, bool restringirValoresSollo) =>
+        perfil != Perfil.Sollo || !restringirValoresSollo || EstaFechadaOuAlem(Status);
 
     public static bool EstaFechadaOuAlem(StatusCompetencia status) => status is
         StatusCompetencia.Fechada or StatusCompetencia.NfAutorizada or

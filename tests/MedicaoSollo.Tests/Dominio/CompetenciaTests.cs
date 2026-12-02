@@ -104,12 +104,34 @@ public sealed class CompetenciaTests
         Competencia.EstaFechadaOuAlem(status).ShouldBe(esperado);
     }
 
-    [Fact]
-    public void Coseg_e_leitura_sempre_veem_valores()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Fiscalizacao_e_leitura_sempre_veem_valores(bool restringirValoresSollo)
     {
         var c = Nova();
-        c.ValoresVisiveisPara(Perfil.Operador).ShouldBeTrue();
-        c.ValoresVisiveisPara(Perfil.Leitura).ShouldBeTrue();
-        c.ValoresVisiveisPara(Perfil.Sollo).ShouldBeFalse();
+        foreach (var perfil in new[] { Perfil.Operador, Perfil.Fiscal, Perfil.Gestor, Perfil.Leitura })
+        {
+            c.ValoresVisiveisPara(perfil, restringirValoresSollo).ShouldBeTrue(perfil.ToString());
+        }
+    }
+
+    [Fact]
+    public void Sollo_ve_valores_por_padrao_quando_o_contrato_nao_restringe()
+    {
+        // Rascunho: o caso em que a restrição antiga escondia os valores.
+        Nova().ValoresVisiveisPara(Perfil.Sollo, restringirValoresSollo: false).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Sollo_nao_ve_valores_antes_de_fechada_quando_o_contrato_restringe()
+    {
+        Nova().ValoresVisiveisPara(Perfil.Sollo, restringirValoresSollo: true).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Parametros_novos_nao_restringem_a_sollo()
+    {
+        new MedicaoSollo.Domain.Contratos.ParametrosContrato().RestringirValoresSollo.ShouldBeFalse();
     }
 }

@@ -34,6 +34,13 @@ public sealed class ParametrosContrato
     /// <summary>Competência a partir da qual a dispensa gera glosa, "AAAA-MM" (D5).</summary>
     public string VigenciaGlosaDispensa { get; set; } = string.Empty;
 
+    /// <summary>
+    /// D24 (docs/02 v0.6): quando <c>true</c>, a Sollo não recebe glosa, IMR e afins antes de <c>Fechada</c>
+    /// (os campos vêm nulos e <c>valoresRestritos</c> é <c>true</c>). Padrão <c>false</c>: a Sollo vê os mesmos valores
+    /// que a fiscalização. Parâmetros gravados antes deste campo existir são lidos como <c>false</c>.
+    /// </summary>
+    public bool RestringirValoresSollo { get; set; }
+
     /// <summary>Desconto percentual do IMR para uma pontuação, segundo as faixas.</summary>
     public decimal DescontoImrPercentual(int pontos)
     {
