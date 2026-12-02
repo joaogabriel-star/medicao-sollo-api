@@ -1,7 +1,17 @@
 # Medição Sollo: Contrato da API e Telas
 
-**Versão:** 0.6
-**Data:** 30/11/2026
+**Versão:** 0.7
+**Data:** 02/12/2026
+
+**Mudanças da v0.7** (preparação da etapa 2; `docs/01` v0.7, D18 a D25):
+1. **Fase 1: a fiscalização opera o envio.** Criar competência, enviar arquivos, processar e `enviar` passam a ser permitidos também a O, F e G (seções 3.4, 3.5 e 6). A Sollo continua com as mesmas permissões, para a Fase 2.
+2. **Planilha atual da Sollo (D18).** Sai o modelo fixo e o endpoint `GET /modelos/planilha-medicao`. O importador localiza as colunas **pelo título**. Os códigos de erro da planilha foram refeitos (seção 5).
+3. **A planilha não tem CPF (D10).** Novo recurso **vínculos da planilha** (seção 3.5-A): cada linha é ligada a um colaborador pelo nome; a fiscalização confirma os casos duvidosos e o nome fica gravado para os meses seguintes.
+4. **PDF único com ponto e atestados (Q9).** Novo recurso **páginas anexas** (seção 3.5-A): o sistema separa as páginas que não são cartão de ponto e sugere de quem é cada uma, pelo cartão anterior. O PDF original não é dividido nem alterado.
+5. **Anexos avulsos** (e-mails de dispensa e compensação, TRCT) não exigem mais nome padronizado: o colaborador e o tipo são informados no envio.
+6. Novos `RegraId`: `R19` (cálculo da planilha divergente) e `R20` (possível desvio de função). Novo enum `StatusVinculo`.
+7. **Processamento (seção 3.6):** nova ordem (ponto primeiro, depois planilha e vínculos). A etapa 2 implementa só os passos 1 a 3; os demais entram na etapa 3. `ResultadoProcessamentoDto.contagens` ganha campos.
+8. **T03** passa a se chamar "Envio de arquivos" e é usada pela fiscalização na Fase 1.
 
 **Mudanças da v0.6** (decisões de 30/11, `docs/01` v0.6):
 1. **A Sollo passa a ver glosa e medição** (D24). O mecanismo `valoresRestritos` **continua** como está (campos `null` e `valoresRestritos: true` quando houver restrição), mas o backend só restringe se o parâmetro do contrato **`restringirValoresSollo`** for `true`. O **padrão é `false`**: a Sollo recebe os mesmos valores que a fiscalização, e `valoresRestritos` vem `false`. O front **não muda**: continua decidindo só pelo `valoresRestritos` (seção 3.7). O campo entra no **`ParametrosDto`** (seção 3.2) como `restringirValoresSollo: boolean`, editável pelo mesmo endpoint dos demais parâmetros. Parâmetros gravados antes da v0.6 que não tenham o campo são lidos como `false`.
@@ -99,7 +109,15 @@ type StatusConciliacaoCobertura = "Conciliada" | "SoTitular" | "SoSubstituto" | 
 type RegraId =
   | "R01" | "R02" | "R03" | "R04" | "R05" | "R06" | "R07" | "R08" | "R09"
   | "R10" | "R11" | "R12" | "R13" | "R14" | "R15" | "R16" | "R17" | "R18"
+  | "R19" | "R20"  // v0.7: cálculo da planilha divergente; possível desvio de função
   | "Manual";
+
+// v0.7: vínculo de uma linha da planilha ou de uma página anexa com um colaborador
+type StatusVinculo =
+  | "Confirmado"   // automático (nome ou nome alternativo idêntico) ou confirmado pela fiscalização
+  | "Sugerido"     // há um candidato provável; aguarda confirmação
+  | "SemSugestao"  // nenhum candidato; a fiscalização escolhe
+  | "Descartado";  // só páginas anexas: a página não é documento de colaborador (capa, folha em branco)
 
 type Severidade = "Pendencia" | "Aviso";
 
@@ -202,10 +220,10 @@ interface ColaboradorDto {
 | Método | Rota | Perfis | Transição / descrição |
 |---|---|---|---|
 | GET | `/contratos/{contratoId}/competencias` | todos | Lista (`CompetenciaResumoDto[]`) |
-| POST | `/contratos/{contratoId}/competencias` | S | Cria em `Rascunho`. Body: `{ mes: "2026-09" }`. Responde **`201 Created`** com `CompetenciaDetalheDto` e o header `Location: /api/v1/competencias/{id}`, ou 409 se já existir |
+| POST | `/contratos/{contratoId}/competencias` | S O F G | Cria em `Rascunho`. Na Fase 1 quem cria é a fiscalização (v0.7). Body: `{ mes: "2026-09" }`. Responde **`201 Created`** com `CompetenciaDetalheDto` e o header `Location: /api/v1/competencias/{id}`, ou 409 se já existir |
 | GET | `/competencias/{id}` | todos | `CompetenciaDetalheDto` |
 | POST | `/competencias/{id}/processar` | S O F G | Importa os arquivos e roda as regras (seção 3.6). Permitido em `Rascunho`, `EmSaneamento` e `Respondida` |
-| POST | `/competencias/{id}/enviar` | S | `Rascunho → Enviada`. Exige planilha e ponto processados **sem erro de layout** |
+| POST | `/competencias/{id}/enviar` | S O F G | `Rascunho → Enviada`. Exige planilha e ponto processados **sem erro de layout**. Na Fase 1 a fiscalização envia e em seguida inicia a conferência (v0.7) |
 | POST | `/competencias/{id}/iniciar-conferencia` | O F G | `Enviada → EmConferencia` |
 | POST | `/competencias/{id}/enviar-saneamento` | O F G | `EmConferencia → EmSaneamento`. Body: `{ numeroOficio?: string }`. Exige ao menos uma pendência `Aberta` |
 | POST | `/competencias/{id}/responder` | S | `EmSaneamento → Respondida`. Exige que todas as pendências `Aberta` tenham ao menos uma interação da Sollo |
@@ -235,7 +253,7 @@ interface CompetenciaDetalheDto extends CompetenciaResumoDto {
 }
 ```
 
-**Restrição de valores** (vale para todos os DTOs): quando o usuário é **Sollo** e o status é **anterior a `Fechada`**, o **backend** envia `totais: null`, `imr: null` e os campos de valor da seção 3.7 como `null`. Veja a seção 3.7.
+**Restrição de valores** (vale para todos os DTOs; **só com `restringirValoresSollo = true`**, padrão `false` desde a v0.6): quando o usuário é **Sollo** e o status é **anterior a `Fechada`**, o **backend** envia `totais: null`, `imr: null` e os campos de valor da seção 3.7 como `null`. Veja a seção 3.7.
 
 ```ts
 ```
@@ -246,27 +264,74 @@ interface CompetenciaDetalheDto extends CompetenciaResumoDto {
 
 | Método | Rota | Perfis | Descrição |
 |---|---|---|---|
-| GET | `/modelos/planilha-medicao` | todos | Baixa o **modelo fixo** (xlsx, abas `Postos` e `Ocorrências`, com listas de validação) |
-| POST | `/competencias/{id}/arquivos/planilha` | S | `multipart`, 1 xlsx. Substitui a versão anterior (a antiga continua guardada) |
-| POST | `/competencias/{id}/arquivos/ponto` | S | `multipart`, 1 PDF. Calcula o SHA-256 (D1) |
-| POST | `/competencias/{id}/arquivos/anexos` | S O F G | `multipart`, vários PDFs ou imagens. Valida o nome `CPF_AAAAMMDD_TIPO.ext` |
+| ~~GET~~ | ~~`/modelos/planilha-medicao`~~ | — | **Removido na v0.7** (D18). Volta, se for o caso, com a grade da Fase 3 |
+| POST | `/competencias/{id}/arquivos/planilha` | S O F G | `multipart`, 1 xlsx **no layout atual da Sollo**. Substitui a versão anterior (a antiga continua guardada) |
+| POST | `/competencias/{id}/arquivos/ponto` | S O F G | `multipart`, 1 PDF: o **PDF único** com os cartões de ponto e os atestados escaneados (Q9). Calcula o SHA-256 (D1). O arquivo é guardado **sem alteração** |
+| POST | `/competencias/{id}/arquivos/anexos` | S O F G | `multipart`, **um arquivo por chamada**, PDF ou imagem, com os campos `tipoAnexo` (obrigatório), `colaboradorId` (opcional) e `data` (opcional, `AAAA-MM-DD`). Serve para os documentos que **não** vêm no PDF único: e-mails de dispensa e de compensação, TRCT, comprovantes de qualificação. **Não exige mais nome padronizado** (v0.7) |
 | GET | `/competencias/{id}/arquivos` | todos | Lista (`?tipo=Anexo`) |
-| GET | `/arquivos/{arquivoId}/download` | todos | `{ url, expiraEm }` (URL assinada) |
-| DELETE | `/arquivos/{arquivoId}` | S | Só em `Rascunho`. É exclusão lógica |
+| GET | `/arquivos/{arquivoId}/download` | todos | `{ url, expiraEm }` (URL temporária). Para abrir uma página específica de um PDF, o front acrescenta `#page=N` à URL |
+| DELETE | `/arquivos/{arquivoId}` | S O F G | Só em `Rascunho`. É exclusão lógica |
 
 ```ts
 interface ArquivoDto {
   id: string; tipo: TipoArquivo; tipoAnexo: TipoAnexo | null; nomeOriginal: string;
   tamanhoBytes: number; sha256: string; versao: number; vigente: boolean;
-  colaboradorId: string | null; data: string | null; // extraídos do nome padronizado do anexo
+  colaboradorId: string | null; data: string | null; // informados no envio do anexo (v0.7)
   enviadoPor: string; enviadoEm: string;
 }
 ```
 
 Regras de upload:
-- tamanho máximo: 50 MB para o ponto e 10 MB por anexo;
+- tamanho máximo: **100 MB** para o PDF único (ponto e atestados; o de agosto tem 473 páginas) e 10 MB por anexo;
 - tipos aceitos: `.xlsx` para a planilha, `.pdf` para o ponto, `.pdf/.jpg/.png` para anexos;
-- o mesmo SHA-256 enviado de novo para a mesma competência **não cria nova versão**, só devolve a existente.
+- o mesmo SHA-256 enviado de novo para a mesma competência **não cria nova versão**, só devolve a existente;
+- **armazenamento (D23):** o backend grava os arquivos por meio de uma interface. No desenvolvimento, uma pasta local fora do repositório; no deploy (etapa 6), um bucket privado. A URL de download é sempre temporária.
+
+### 3.5-A Vínculos: linhas da planilha e páginas anexas (v0.7)
+
+São gerados pelo processamento (seção 3.6) e confirmados pela fiscalização na T03. **Confirmações sobrevivem ao reprocessamento:**
+- uma linha da planilha confirmada grava o nome como **nome alternativo** do colaborador; no mês seguinte, o mesmo nome é ligado sozinho (`Confirmado`);
+- uma página anexa confirmada ou descartada fica guardada pela chave (SHA-256 do PDF + página).
+
+| Método | Rota | Perfis | Descrição |
+|---|---|---|---|
+| GET | `/competencias/{id}/planilha/vinculos` | O F G L (S na Fase 2) | `VinculoLinhaPlanilhaDto[]`. Filtro `?status=Sugerido` |
+| PUT | `/competencias/{id}/planilha/vinculos/{vinculoId}` | O F G | Body `{ colaboradorId }`. Confirma o vínculo e grava o nome alternativo. 422 se o colaborador já estiver ligado a outra linha da mesma planilha |
+| GET | `/competencias/{id}/paginas-anexas` | O F G L (S na Fase 2) | `PaginaAnexaDto[]`. Filtro `?status=` e `?colaboradorId=` |
+| PUT | `/competencias/{id}/paginas-anexas/{paginaId}` | O F G | Body `{ colaboradorId: string \| null, tipoAnexo: TipoAnexo \| null, descartar: boolean }`. Confirma (com `colaboradorId`), troca o colaborador ou descarta a página |
+
+```ts
+interface ColaboradorRefDto { id: string; nome: string; cpfMascarado: string; matricula: string }
+
+interface VinculoLinhaPlanilhaDto {
+  id: string;
+  linhaPlanilha: number;              // número da linha no Excel, para a fiscalização achar
+  nomeNaPlanilha: string;
+  matriculaNaPlanilha: string | null;
+  cargoNaPlanilha: string | null;
+  status: StatusVinculo;              // Confirmado | Sugerido | SemSugestao
+  colaborador: ColaboradorRefDto | null;   // o confirmado, ou o sugerido quando status = Sugerido
+  sugestoes: (ColaboradorRefDto & { similaridade: number })[]; // até 3, similaridade de 0 a 1
+}
+
+interface PaginaAnexaDto {
+  id: string;
+  arquivoId: string;                  // o PDF único
+  paginaInicial: number; paginaFinal: number; // páginas consecutivas sem cartão viram um só grupo
+  status: StatusVinculo;              // Sugerido | SemSugestao | Confirmado | Descartado
+  colaboradorSugerido: ColaboradorRefDto | null; // dono do cartão imediatamente anterior
+  colaborador: ColaboradorRefDto | null;         // depois de confirmado
+  tipoAnexo: TipoAnexo | null;        // informado na confirmação (atestado médico, de comparecimento...)
+}
+```
+
+**Como o vínculo da planilha é feito**, nesta ordem, parando no primeiro que encontrar:
+1. nome normalizado (sem acento, maiúsculas, espaços únicos) idêntico ao nome do cartão de ponto ou a um nome alternativo já confirmado → `Confirmado`;
+2. matrícula idêntica a uma matrícula conhecida do colaborador → `Sugerido` (não confirma sozinho, porque matrícula diverge entre as fontes, D10);
+3. nome parecido (similaridade ≥ 0,85) → `Sugerido`;
+4. nada → `SemSugestao`.
+
+Um colaborador só pode estar ligado a **uma** linha da planilha na competência.
 
 ### 3.6 Processamento
 
@@ -274,15 +339,19 @@ Regras de upload:
 
 No MVP o processamento é **síncrono**. São cerca de 273 cartões, e o processamento deve levar poucos segundos. Se passar de 30 s, migramos para fila e job (`202` + `GET /processamentos/{id}`) sem mudar o DTO.
 
-Passos, na ordem:
-1. Ler a planilha (abas `Postos` e `Ocorrências`). Erros de layout **interrompem** o processamento.
-2. Ler o PDF de ponto com PdfPig. Cartões que não puderem ser lidos geram erro, mas o processamento continua.
-3. Casar os colaboradores por CPF (D10).
-4. Ligar os anexos às ocorrências pelo nome padronizado.
+Passos, na ordem (v0.7):
+1. **Ler o PDF único com PdfPig.**
+   - Páginas de **cartão de ponto**: cabeçalho (com o **CPF**, que identifica o colaborador e cria ou atualiza o cadastro), dias e rodapé. Cartões que não puderem ser lidos geram aviso, e o processamento continua.
+   - Páginas que **não são cartão** (atestados escaneados, sem texto ou com texto fora do layout): viram **páginas anexas**, agrupadas quando consecutivas, com o colaborador **sugerido pelo cartão imediatamente anterior** (seção 3.5-A).
+2. **Ler a planilha atual da Sollo** (D18). Localizar a aba e a linha de cabeçalho **pelos títulos das colunas**. Ler, por linha, o cadastro (nome, matrícula, cargo, admissão, demissão, VT), os lançamentos do mês (falta em dias, horas e minutos, cobertura), as colunas que a Sollo calculou e a observação. Erros de **estrutura** (cabeçalho ou coluna obrigatória ausente) **interrompem** o processamento; problemas de uma linha só geram aviso.
+3. **Vincular as linhas da planilha aos colaboradores** (seção 3.5-A).
+4. Ligar os anexos às ausências.
 5. Conciliar as coberturas (`Cob.:` × `Sub.:`).
-6. Calcular as linhas da medição (C01–C05).
-7. Rodar as regras R01–R18 e gerar ou atualizar as pendências (seção 3.8, *identidade*).
+6. Calcular as linhas da medição (C01–C05), comparando com o que a Sollo calculou (R19).
+7. Rodar as regras R01–R20 e gerar ou atualizar as pendências (seção 3.8, *identidade*).
 8. Calcular o IMR automático (C06).
+
+**Na etapa 2, só os passos 1 a 3 estão implementados.** Os campos de pendências do resultado vêm zerados até a etapa 3.
 
 ```ts
 interface ResultadoProcessamentoDto {
@@ -291,14 +360,19 @@ interface ResultadoProcessamentoDto {
   errosLayout: ErroImportacaoDto[]; // bloqueiam o envio
   avisosImportacao: ErroImportacaoDto[];
   contagens: { colaboradoresPlanilha: number; cartoesLidos: number; diasLidos: number;
-               ocorrencias: number; coberturas: number; anexosVinculados: number; anexosSemVinculo: number };
+               ocorrencias: number; coberturas: number; anexosVinculados: number; anexosSemVinculo: number;
+               // v0.7
+               paginasPdf: number;
+               linhasPlanilhaConfirmadas: number; linhasPlanilhaPendentes: number;     // pendentes = Sugerido + SemSugestao
+               paginasAnexasConfirmadas: number; paginasAnexasPendentes: number;
+               cartoesSemAssinatura: number };
   pendencias: { novas: number; mantidas: number; resolvidasPorReprocessamento: number;
                 porRegra: Record<RegraId, number> };
 }
 
 interface ErroImportacaoDto {
   arquivo: "Planilha" | "Ponto" | "Anexo";
-  local: string;      // "Ocorrências!E12", "Ponto pág. 42", "anexo 0548_20260806_ATESTADO.pdf"
+  local: string;      // "Planilha linha 37, coluna FALTA (DIA)", "Ponto pág. 42", "anexo email-dispensa.pdf"
   codigo: string;     // ver seção 5
   mensagem: string;   // texto em português, pronto para exibir
 }
@@ -508,21 +582,25 @@ Menu lateral: T09 Cadastros · T10 Auditoria (Gestor)
 ### T02: Competências
 - **Perfis:** todos.
 - **Conteúdo:** uma tabela de competências com mês, status (badge colorido), total faturável, glosa (oculta para a Sollo antes de `Fechada`), pendências abertas e respondidas, e data da última atualização.
-- **Ações:** a Sollo tem o botão "Nova competência". Clicar numa linha abre T03 se a competência for da Sollo e estiver em `Rascunho`; nos demais casos, abre T04.
+- **Ações:** o botão "Nova competência" aparece para **S, O, F e G** (v0.7; na Fase 1 quem usa é a fiscalização). Clicar numa linha em `Rascunho` abre T03, para quem tem esses perfis; nos demais casos, abre T04.
 - **API:** `GET /contratos/{id}/competencias`, `POST /contratos/{id}/competencias`.
 
-### T03: Envio (Sollo)
-- **Perfil:** Sollo, em `Rascunho`, `EmSaneamento` ou `Respondida` (para reenviar arquivos corrigidos).
-- **Conteúdo:**
-  1. **Passo 1, Modelo:** link "Baixar modelo da planilha".
-  2. **Passo 2, Arquivos:** três áreas de arrastar e soltar (Planilha, Ponto PDF e Anexos), cada uma com a lista de arquivos enviados (nome, tamanho, versão, hash abreviado). Os anexos cujo nome está fora do padrão aparecem em vermelho, com a mensagem do erro.
-  3. **Passo 3, Pré-checagem:** o botão "Processar" mostra o `ResultadoProcessamentoDto`:
-     - erros de layout (bloqueantes), com o local exato (`Ocorrências!E12`);
+### T03: Envio de arquivos (v0.7)
+- **Perfis:** O, F e G na Fase 1; S a partir da Fase 2. Disponível em `Rascunho`, `EmSaneamento` ou `Respondida` (para reenviar arquivos corrigidos).
+- **Conteúdo, em passos:**
+  1. **Arquivos:** três áreas de arrastar e soltar, cada uma com a lista dos arquivos enviados (nome, tamanho, versão, hash abreviado):
+     - **Planilha de medição** (xlsx, o layout atual da Sollo);
+     - **PDF de ponto e atestados** (o PDF único);
+     - **Outros documentos:** e-mails de dispensa e de compensação, TRCT. Ao soltar cada arquivo, a tela pede o **tipo** (obrigatório), o **colaborador** (busca por nome) e a **data** (opcionais).
+  2. **Processar:** o botão "Processar" mostra o `ResultadoProcessamentoDto`:
+     - erros de estrutura (bloqueantes), com o local exato;
      - avisos;
-     - **pendências que a fiscalização vai ver**, agrupadas por regra, com um link para cada uma.
-  4. **Passo 4, Enviar:** o botão fica habilitado só se `acoesPermitidas` contém `"enviar"`. Antes de enviar, um diálogo de confirmação mostra quantas pendências continuam abertas.
-- **API:** `GET /modelos/planilha-medicao`, `POST /competencias/{id}/arquivos/*`, `POST /competencias/{id}/processar`, `GET /competencias/{id}/pendencias`, `POST /competencias/{id}/enviar`.
-- **Por que importa:** é aqui que a Sollo corrige **antes** de existir um ofício. É o maior ganho para os dois lados.
+     - contagens (páginas, cartões, dias, linhas da planilha, páginas anexas).
+  3. **Nomes da planilha:** a lista de `VinculoLinhaPlanilhaDto` com status `Sugerido` ou `SemSugestao`. Para cada linha: o nome como está na planilha, a linha do Excel e as sugestões com o percentual de semelhança. A fiscalização **confirma** a sugestão ou **escolhe outro** colaborador. Um contador mostra quantas faltam.
+  4. **Atestados encontrados no PDF:** a lista de `PaginaAnexaDto`, agrupável por colaborador sugerido. Ao selecionar um item, um **visualizador** abre o PDF na página certa. Ações: **confirmar** (escolhendo o tipo de anexo), **trocar o colaborador** ou **descartar** (não é atestado).
+  5. **Seguir:** botões vindos de `acoesPermitidas` (por exemplo, "Enviar" e, em seguida, "Iniciar conferência"). Antes de enviar, um diálogo mostra quantos nomes e páginas continuam sem confirmação; isso **não bloqueia** o envio.
+- **API:** `POST /competencias/{id}/arquivos/*`, `GET /competencias/{id}/arquivos`, `GET /arquivos/{id}/download`, `POST /competencias/{id}/processar`, `GET/PUT /competencias/{id}/planilha/vinculos`, `GET/PUT /competencias/{id}/paginas-anexas`, `GET /contratos/{id}/colaboradores?q=` (busca), `POST` de transição.
+- **Por que importa:** é onde as três fontes (planilha, ponto e documentos) passam a falar do **mesmo colaborador**. Na Fase 2, a Sollo usa esta mesma tela como pré-checagem, antes de existir um ofício.
 
 ### T04: Painel da competência
 - **Perfis:** todos.
@@ -607,22 +685,24 @@ Menu lateral: T09 Cadastros · T10 Auditoria (Gestor)
 
 | Código | Arquivo | Bloqueia? | Exemplo de mensagem |
 |---|---|---|---|
-| `PLAN_ABA_AUSENTE` | Planilha | Sim | "A aba 'Ocorrências' não foi encontrada. Use o modelo atual." |
-| `PLAN_COLUNA_AUSENTE` | Planilha | Sim | "Coluna 'Tratamento' ausente na aba Ocorrências." |
-| `PLAN_CPF_INVALIDO` | Planilha | Sim | "Postos!A15: CPF inválido." |
-| `PLAN_CPF_DUPLICADO` | Planilha | Sim | "Postos!A15 e A88: o mesmo CPF aparece duas vezes." |
-| `PLAN_CARGO_DESCONHECIDO` | Planilha | Sim | "Postos!D20: o cargo 'ASS. ADM' não está na lista." |
-| `PLAN_ENUM_INVALIDO` | Planilha | Sim | "Ocorrências!E12: o tipo 'ALTESTADO' não é válido." |
-| `PLAN_DATA_FORA_COMPETENCIA` | Planilha | Sim | "Ocorrências!B30: 05/09/2026 está fora de 08/2026." |
-| `PLAN_SUBSTITUTO_OBRIGATORIO` | Planilha | Sim | "Ocorrências!H7: o tratamento 'Cobertura' exige o CPF do substituto." |
-| `PLAN_OCORRENCIA_CPF_SEM_POSTO` | Planilha | Sim | "Ocorrências!A9: o CPF não consta na aba Postos." |
-| `PONTO_NAO_PDF_TEXTO` | Ponto | Sim | "O PDF não tem texto extraível. Envie o arquivo original emitido pelo sistema de ponto, não um scan." |
+Refeita na v0.7 para a planilha atual (D18) e o PDF único.
+
+| Código | Arquivo | Bloqueia? | Exemplo de mensagem |
+|---|---|---|---|
+| `PLAN_CABECALHO_NAO_ENCONTRADO` | Planilha | Sim | "Não encontrei a linha de cabeçalho (com 'NOME' e 'FALTA (DIA)') em nenhuma aba." |
+| `PLAN_COLUNA_AUSENTE` | Planilha | Sim | "Coluna obrigatória 'COBERTURA' não encontrada no cabeçalho da linha 3." |
+| `PLAN_VALOR_INVALIDO` | Planilha | Não | "Linha 37, coluna FALTA (DIA): 'um' não é número. A linha foi lida sem esse valor." |
+| `PLAN_NOME_DUPLICADO` | Planilha | Não | "Linhas 37 e 112 têm o mesmo nome. Confira o vínculo das duas." |
+| `PLAN_NOME_SEM_VINCULO` | Planilha | Não | "Linha 37: 'MARIA S. LIMA' sem colaborador correspondente no ponto. Confirme na T03." |
+| `PLAN_CARGO_DESCONHECIDO` | Planilha | Não | "Linha 20: o cargo 'ASS. ADM' não corresponde a nenhum cargo nem alias. A linha fica fora do cálculo até ser corrigida." |
+| `PLAN_DATA_FORA_COMPETENCIA` | Planilha | Não | "Linha 30: demissão em 05/09/2026, fora de 08/2026." |
+| `PONTO_NAO_PDF_TEXTO` | Ponto | Sim | "Nenhuma página do PDF tem texto extraível. Envie o arquivo original emitido pelo sistema de ponto, não um scan." |
 | `PONTO_PERIODO_DIVERGENTE` | Ponto | Sim | "O cartão da pág. 12 é de 01/07 a 31/07/2026." |
 | `PONTO_CARTAO_ILEGIVEL` | Ponto | Não | "Pág. 42: não foi possível ler a grade do cartão." |
-| `PONTO_CPF_SEM_POSTO` | Ponto | Não | "Pág. 118: cartão MCID de CPF que não consta na planilha." (vira R14) |
-| `ANEXO_NOME_FORA_PADRAO` | Anexo | Não | "'atestado joana.pdf' fora do padrão CPF_AAAAMMDD_TIPO." |
-| `ANEXO_CPF_DESCONHECIDO` | Anexo | Não | "O anexo cita um CPF que não consta na competência." |
-| `ANEXO_SEM_OCORRENCIA` | Anexo | Não | "Anexo sem ocorrência correspondente na data." |
+| `PONTO_SEM_ASSINATURA` | Ponto | Não | "Pág. 57: cartão sem a linha 'Arquivo assinado digitalmente'." (vira R13 na etapa 3) |
+| `PONTO_PAGINA_SEM_DONO` | Ponto | Não | "Págs. 1–2: páginas sem cartão antes delas; escolha o colaborador na T03." |
+| `PONTO_CPF_SEM_POSTO` | Ponto | Não | "Pág. 118: cartão MCID de colaborador sem linha na planilha." (vira R14) |
+| `ANEXO_SEM_OCORRENCIA` | Anexo | Não | "Anexo sem ocorrência correspondente na data." (etapa 3) |
 
 ---
 
@@ -630,7 +710,8 @@ Menu lateral: T09 Cadastros · T10 Auditoria (Gestor)
 
 | Ação | S | O | F | G | L |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Criar competência, enviar arquivos, processar no rascunho, enviar | ✅ | | | | |
+| Criar competência, enviar arquivos, processar no rascunho, enviar (v0.7) | ✅ | ✅ | ✅ | ✅ | |
+| Confirmar vínculos da planilha e páginas anexas (v0.7) | Fase 2 | ✅ | ✅ | ✅ | |
 | Responder pendência, enviar NF | ✅ | | | | |
 | Processar fora do rascunho | ✅ | ✅ | ✅ | ✅ | |
 | Iniciar conferência, enviar para saneamento, reabrir saneamento | | ✅ | ✅ | ✅ | |
@@ -648,9 +729,11 @@ A matriz é aplicada no **backend**, por policies de autorização. O front só 
 
 - **Usuários:** um por perfil, com e-mails `sollo@teste.local`, `operador@teste.local`, `fiscal@teste.local`, `gestor@teste.local` e `leitura@teste.local`, e senha definida em variável de ambiente.
 - **Contrato:** CA 22/2025, com os 8 cargos, os valores da seção 9 do escopo, os requisitos do Anexo I e os parâmetros padrão.
-- **Competência 08/2026 anonimizada:**
-  - a planilha no modelo fixo, gerada a partir da planilha FINAL de agosto;
-  - um PDF de ponto anonimizado ou, se não for viável anonimizar o PDF, um conjunto de cartões sintéticos no mesmo layout.
+- **Dados reais de agosto (v0.7):** os originais (planilha FINAL e PDF único) ficam **só** em `dados-locais/`, fora do Git. Testes que usam os originais rodam apenas onde a pasta existe e são ignorados com mensagem nos outros lugares, como os de integração sem `TESTS_DB`.
+- **Fixtures versionadas:** geradas por uma ferramenta local a partir dos originais, com **nomes e CPFs fictícios** (troca consistente: a mesma pessoa vira sempre o mesmo nome fictício, nas duas fontes) e o restante preservado:
+  - a planilha no layout atual, como xlsx;
+  - cartões de ponto representados como **palavras com posição** (JSON: página, texto, x, y), que é exatamente o que o PdfPig entrega ao leitor. Assim o leitor é testado com o layout real, sem PDF com dados pessoais no repositório.
+- Antes de qualquer fixture entrar num commit, o dono do projeto confere uma amostra.
 - **Gabarito:** os itens do Ofício 33 servem de **casos de teste** das regras. Cada item vira um teste que verifica se a regra correspondente gera a pendência.
 
 ---
@@ -660,8 +743,8 @@ A matriz é aplicada no **backend**, por policies de autorização. O front só 
 | Etapa | Backend | Frontend |
 |---|---|---|
 | 1 | Solução, EF Core, entidades, migrations, seed, auth JWT, `LogAcesso` | Projeto Vite, roteamento, login, layout, cliente HTTP, T02 com mock |
-| 2 | Parser do PDF de ponto (PdfPig) e importador da planilha, com testes | T03 (upload e pré-checagem) usando mock do `ResultadoProcessamentoDto` |
-| 3 | Cálculos C01–C06 e regras R01–R18, com testes usando o gabarito | T05 e T06 |
+| 2 | Leitor do PDF único (cartões e páginas anexas), importador da planilha atual, vínculos (seção 3.5-A), armazenamento de arquivos e processamento dos passos 1 a 3 (seção 3.6), com testes | Teste contra o backend real; T03 (envio, processamento, vínculos e páginas anexas) com mock |
+| 3 | Cálculos C01–C06 e regras R01–R20, com testes usando o gabarito | T05 e T06 |
 | 4 | Pendências, interações, decisões, ajustes, transições de status | T07 e T04 |
 | 5 | Saídas (docx/xlsx) e IMR | T08, T09 e T10 |
 | 6 | Deploy no Railway e no Supabase | Deploy na Vercel, apontando para a API |

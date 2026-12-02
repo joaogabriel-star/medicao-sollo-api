@@ -91,9 +91,12 @@ O `sincronizar-docs.ps1` copia `docs\*.md` para os dois repositórios. Edite sem
 
 **Atualização de 01/12/2026:**
 - Os repositórios ficam em **`C:\dev\medicao-sollo-api`** e **`C:\dev\medicao-sollo-web`**. As cópias que estavam dentro da pasta de coordenação, no OneDrive, são **antigas e não devem ser usadas**.
-- **Frontend:** 13 commits, até o `05a395d`. O `docs/02` v0.5 foi aplicado (`valoresRestritos`, "Contrato nº", `TotaisMedicaoDto`). Resultado: 57 testes, lint e build ok. O `npm run dev` sobe em `http://localhost:5173`.
-- **Backend:** commit inicial `6e4f032`, feito na cópia antiga e trazido para `C:\dev`. Os passos 3 a 7 do fechamento estão em andamento.
-- **Banco de desenvolvimento:** Supabase. A rede do órgão libera as portas 5432 e 6543.
+- **Frontend: etapa 1 fechada.** Último commit `4321aca`. O `docs/02` v0.6 está aplicado (`valoresRestritos`, "Contrato nº", `TotaisMedicaoDto`). Resultado: 57 testes, lint e build ok. O `npm run dev` sobe em `http://localhost:5173`. Restam 3 vulnerabilidades do npm, só no Vitest (ambiente de testes); corrigir exige subir para o Vitest 5 e fica para depois. Falta o teste contra o backend real.
+- **Backend: etapa 1 fechada (02/12/2026).** Último commit `d6e23e6`. Migrations `Inicial` e `AdicionaRestringirValoresSollo`. `dotnet test` com 590 de 590 (516 de domínio e os de integração no Neon); sem pacotes vulneráveis. Login e `GET /contratos` testados por HTTP contra o Supabase. Os testes de integração usam `TESTS_DB` com os atributos `[FactSkipSemBanco]` e `[TheorySkipSemBanco]`, sem Docker. Pendências registradas no `CLAUDE.md` do backend: auditar login falho e 403, `ForwardedHeaders` antes do deploy, concorrência (`xmin`) em `Competencia` e `Pendencia`.
+- **GitHub (privado):** `joaogabriel-star/medicao-sollo-api` e `joaogabriel-star/medicao-sollo-web`.
+- **Falta testar** o frontend contra o backend real: `VITE_USE_MOCKS=false`, `VITE_API_URL=http://localhost:5080/api/v1` e CORS liberando `http://localhost:5173`.
+- **Banco de desenvolvimento:** Supabase, projeto `medicao-sollo-dev`, região `us-west-2`, conexão pelo **Session pooler** na porta 5432 (a rede do órgão libera). A exposição pela Data API está **desligada** e o RLS automático está ligado. A conta tem **outro projeto em produção**, que **não pode ser tocado**: antes de copiar uma conexão, confira se o usuário `postgres.<código>` é o do `medicao-sollo-dev`.
+- **Banco de testes (`TESTS_DB`):** **Neon**, projeto `medicao-sollo-testes`, conexão direta (sem pooling). Fica num serviço separado porque o plano gratuito do Supabase só tem 2 projetos e os testes apagam o schema a cada execução.
 
 Abaixo, o estado registrado em **23/10/2026**, mantido como histórico:
 
@@ -163,14 +166,14 @@ As **etapas** abaixo são técnicas e formam a **Fase 1** (MVP). As fases 2 a 4 
 | Etapa | Backend | Frontend | Modelo |
 |---|---|---|---|
 | 1 | Fundação (código escrito, falta fechar) | Login e Competências (feito, falta atualizar) | Opus / Sonnet |
-| 2 | **Leitor do PDF de ponto** (PdfPig) e importador da **planilha atual** (D18), com testes | **T03**: envio de arquivos, usado **pela fiscalização** na Fase 1 | Opus / Sonnet |
+| 2 | **Leitor do PDF único** (cartões e páginas de atestado, PdfPig), importador da **planilha atual** (D18), vínculos por nome e armazenamento de arquivos, com testes | Teste contra o backend real e **T03**: envio de arquivos, vínculos e atestados, usada **pela fiscalização** na Fase 1 | Opus / Sonnet |
 | 3 | Cálculos C01–C06 e regras R01–R19, com o Ofício 33 como gabarito de testes | T05 Conferência e T06 Colaborador no mês | Opus / Sonnet |
 | 4 | Pendências, interações, decisões, ajustes, transições de status | T07 Pendências e T04 Painel | Opus / Sonnet |
 | 5 | Saídas (ofício, medição, IMR) | T08, T09 e T10 | Sonnet |
 | 6 | Deploy no Railway e no Supabase | Deploy na Vercel | Sonnet |
 
 O frontend avança com a API simulada (MSW), sem esperar o backend.
-Os prompts prontos da etapa 1 estão em `docs/prompts/`, junto com os de **fechamento da etapa 1** na máquina do serviço (`*-etapa-1-fechamento.md`). Os da etapa 2 **ainda não foram escritos**: antes deles, o `docs/02` precisa ser ajustado às fases e à D18 (`01`, seção 14, item 6).
+Os prompts ficam em `docs/prompts/`: etapa 1, fechamento da etapa 1 (`*-etapa-1-fechamento.md`) e **etapa 2** (`backend-etapa-2.md` e `frontend-etapa-2.md`, escritos em 02/12/2026 com o `docs/02` v0.7).
 
 ## 11. Armadilhas já encontradas
 

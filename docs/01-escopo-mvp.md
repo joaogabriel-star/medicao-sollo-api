@@ -354,7 +354,8 @@ Fonte: Anexo I do TR, págs. 2 a 17. No MVP, a R07 compara **escolaridade, regis
 | ArquivoImportado | competência, tipo (planilha/ponto/anexo), nome, SHA-256, tamanho, enviado por, data |
 | LinhaMedicao | competência, colaborador, cargo, K, L, M, N, O, P, VA, Y…AD (calculados) |
 | Ocorrencia | competência, colaborador, data início/fim, tipo, fração, tratamento, substituto, anexo, **origem** (planilha / ponto / fiscalização / Sollo) e **autor**. A origem e o autor permitem trocar quem registra em cada fase sem mudar o modelo (seção 1.1) |
-| LancamentoPlanilha | competência, colaborador, valores **como vieram** na planilha da Sollo (L, M, N, O, cadastro, colunas calculadas por ela) e o texto da observação. Serve à R09 e à R19 (D18) |
+| LancamentoPlanilha | competência, linha do Excel, nome como veio, colaborador vinculado (e status do vínculo), valores **como vieram** na planilha da Sollo (L, M, N, O, cadastro, colunas calculadas por ela) e o texto da observação. Serve à R09 e à R19 (D18). Vínculo descrito no `docs/02`, seção 3.5-A |
+| PaginaAnexa | competência, arquivo (PDF único), página inicial e final, colaborador sugerido (cartão anterior), colaborador confirmado, tipo de anexo, status (Sugerido, SemSugestao, Confirmado, Descartado). A confirmação fica guardada pela chave SHA-256 do PDF + página (Q9, D25) |
 | CartaoPonto | competência, colaborador, layout, lotação, assinado (sim/não), rodapé (saldos, faltas I/J) |
 | DiaPonto | cartão, data, posto do dia, carga, batidas (1–4, flag de ajuste), saldos, observação bruta, tipo interpretado, cobertura (Cob./Sub. + nome) |
 | Cobertura | data, titular, substituto, motivo, posto, origem, status da conciliação entre as duas pontas |
@@ -435,4 +436,4 @@ Princípios:
 3. Gerar o **prompt inicial da sessão backend** (estrutura da solução, entidades, importador do PDF de ponto, regras R01–R18 com testes).
 4. Gerar o **prompt inicial da sessão frontend** (telas, consumo da API, perfis).
 5. Gerar o **dataset anonimizado** de agosto/2026, a partir dos arquivos originais e só localmente. Os originais nunca vão para o repositório.
-6. **(v0.5)** Ajustar o `docs/02` às fases e à D18: o upload da planilha atual, a tela T03 usada pela fiscalização na Fase 1, o vínculo de anexo a colaborador e ausência, e a R19. Fazer isso **antes** dos prompts da etapa 2.
+6. ✅ **(feito no `docs/02` v0.7)** Ajustar o `docs/02` às fases e à D18: o upload da planilha atual, a tela T03 usada pela fiscalização na Fase 1, os vínculos da planilha e das páginas anexas, e a R19.
