@@ -47,7 +47,8 @@ public sealed class CompetenciaTests
     {
         var c = Nova();
 
-        Should.Throw<TransicaoInvalidaException>(() => c.Executar(AcaoCompetencia.Enviar, Perfil.Gestor, Usuario, Agora));
+        // Leitura nunca transiciona (desde a v0.7, o Gestor pode enviar).
+        Should.Throw<TransicaoInvalidaException>(() => c.Executar(AcaoCompetencia.Enviar, Perfil.Leitura, Usuario, Agora));
 
         c.Status.ShouldBe(StatusCompetencia.Rascunho);
         c.Historico.Count.ShouldBe(1);

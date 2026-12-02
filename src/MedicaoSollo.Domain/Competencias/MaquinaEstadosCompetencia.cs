@@ -26,12 +26,13 @@ public static class MaquinaEstadosCompetencia
     // Destino nulo = a ação não muda o status (caso de "processar").
     private static readonly Regra[] Regras =
     [
-        // Processar: no rascunho só a Sollo; em saneamento e respondida, S O F G (matriz da seção 6).
-        new(A.Processar, S.Rascunho, null, Sollo),
+        // Processar: S O F G em rascunho, saneamento e respondida (docs/02 v0.7, seção 6).
+        // Na Fase 1 quem opera o envio é a fiscalização; a Sollo mantém as permissões para a Fase 2.
+        new(A.Processar, S.Rascunho, null, SolloECoseg),
         new(A.Processar, S.EmSaneamento, null, SolloECoseg),
         new(A.Processar, S.Respondida, null, SolloECoseg),
 
-        new(A.Enviar, S.Rascunho, S.Enviada, Sollo),
+        new(A.Enviar, S.Rascunho, S.Enviada, SolloECoseg),
         new(A.IniciarConferencia, S.Enviada, S.EmConferencia, Coseg),
         new(A.EnviarSaneamento, S.EmConferencia, S.EmSaneamento, Coseg),
         new(A.Responder, S.EmSaneamento, S.Respondida, Sollo),

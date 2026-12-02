@@ -43,10 +43,14 @@ public sealed class CompetenciasApiTests(ApiFixture fixture)
         var lista = await sollo.GetFromJsonAsync<List<CompetenciaResumoDto>>($"/api/v1/contratos/{contratoId}/competencias", ApiFixture.Json);
         lista!.ShouldContain(c => c.Id == criada.Id && c.Status == StatusCompetencia.Rascunho);
 
-        // Para o Gestor, a mesma competência em rascunho não tem ações.
+        // v0.7 (Fase 1): o Gestor também processa e envia; a Leitura não tem ações.
         using var gestor = await fixture.CriarClienteAutenticadoAsync("gestor@teste.local");
         var vistaPeloGestor = await gestor.GetFromJsonAsync<CompetenciaDetalheDto>($"/api/v1/competencias/{criada.Id}", ApiFixture.Json);
-        vistaPeloGestor!.AcoesPermitidas.ShouldBeEmpty();
+        vistaPeloGestor!.AcoesPermitidas.ToArray().ShouldBe(new[] { AcaoCompetencia.Processar, AcaoCompetencia.Enviar });
+
+        using var leitura = await fixture.CriarClienteAutenticadoAsync("leitura@teste.local");
+        var vistaPelaLeitura = await leitura.GetFromJsonAsync<CompetenciaDetalheDto>($"/api/v1/competencias/{criada.Id}", ApiFixture.Json);
+        vistaPelaLeitura!.AcoesPermitidas.ShouldBeEmpty();
     }
 
     [FactSkipSemBanco]

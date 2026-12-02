@@ -8,10 +8,13 @@ namespace MedicaoSollo.Api.Autenticacao;
 /// </summary>
 public static class Politicas
 {
-    /// <summary>S: criar competência, enviar arquivos, enviar, responder pendência, enviar NF.</summary>
+    /// <summary>S: responder pendência, enviar NF.</summary>
     public const string SomenteSollo = nameof(SomenteSollo);
 
-    /// <summary>S O F G: processar fora do rascunho, anexos, interações.</summary>
+    /// <summary>
+    /// S O F G: criar competência, enviar arquivos, processar, enviar (v0.7: na Fase 1 a fiscalização opera o envio),
+    /// interações.
+    /// </summary>
     public const string SolloECoseg = nameof(SolloECoseg);
 
     /// <summary>O F G: conferência, saneamento, decisões, ajustes, saídas, qualificações.</summary>

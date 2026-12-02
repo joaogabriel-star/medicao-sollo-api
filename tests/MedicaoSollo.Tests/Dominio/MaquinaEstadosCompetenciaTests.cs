@@ -14,10 +14,11 @@ public sealed class MaquinaEstadosCompetenciaTests
     /// </summary>
     private static readonly (S Origem, A Acao, S Destino, P[] Perfis)[] Especificacao =
     {
-        (S.Rascunho, A.Processar, S.Rascunho, new[] { P.Sollo }),
+        // v0.7 (Fase 1): processar e enviar no rascunho passam a valer para S O F G.
+        (S.Rascunho, A.Processar, S.Rascunho, new[] { P.Sollo, P.Operador, P.Fiscal, P.Gestor }),
         (S.EmSaneamento, A.Processar, S.EmSaneamento, new[] { P.Sollo, P.Operador, P.Fiscal, P.Gestor }),
         (S.Respondida, A.Processar, S.Respondida, new[] { P.Sollo, P.Operador, P.Fiscal, P.Gestor }),
-        (S.Rascunho, A.Enviar, S.Enviada, new[] { P.Sollo }),
+        (S.Rascunho, A.Enviar, S.Enviada, new[] { P.Sollo, P.Operador, P.Fiscal, P.Gestor }),
         (S.Enviada, A.IniciarConferencia, S.EmConferencia, new[] { P.Operador, P.Fiscal, P.Gestor }),
         (S.EmConferencia, A.EnviarSaneamento, S.EmSaneamento, new[] { P.Operador, P.Fiscal, P.Gestor }),
         (S.EmSaneamento, A.Responder, S.Respondida, new[] { P.Sollo }),
@@ -95,8 +96,10 @@ public sealed class MaquinaEstadosCompetenciaTests
 
     [Theory]
     [InlineData(S.Rascunho, P.Sollo, new[] { "processar", "enviar" })]
-    [InlineData(S.Rascunho, P.Operador, new string[0])]
-    [InlineData(S.Rascunho, P.Gestor, new string[0])]
+    [InlineData(S.Rascunho, P.Operador, new[] { "processar", "enviar" })]
+    [InlineData(S.Rascunho, P.Fiscal, new[] { "processar", "enviar" })]
+    [InlineData(S.Rascunho, P.Gestor, new[] { "processar", "enviar" })]
+    [InlineData(S.Rascunho, P.Leitura, new string[0])]
     [InlineData(S.Enviada, P.Sollo, new string[0])]
     [InlineData(S.Enviada, P.Operador, new[] { "iniciar-conferencia" })]
     [InlineData(S.Enviada, P.Fiscal, new[] { "iniciar-conferencia" })]

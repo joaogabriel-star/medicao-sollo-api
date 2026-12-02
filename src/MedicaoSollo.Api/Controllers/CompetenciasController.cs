@@ -47,9 +47,9 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
             .ToList());
     }
 
-    /// <summary>Cria a competência em Rascunho. 409 se o mês já existir no contrato.</summary>
+    /// <summary>Cria a competência em Rascunho (S O F G; na Fase 1, a fiscalização). 409 se o mês já existir no contrato.</summary>
     [HttpPost("api/v1/contratos/{contratoId:guid}/competencias")]
-    [Authorize(Policy = Politicas.SomenteSollo)]
+    [Authorize(Policy = Politicas.SolloECoseg)] // v0.7: S O F G
     [Auditar("Competencia")]
     [ProducesResponseType<CompetenciaDetalheDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]

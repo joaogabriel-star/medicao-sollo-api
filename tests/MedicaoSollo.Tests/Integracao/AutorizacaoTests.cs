@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using MedicaoSollo.Api.Dtos;
+using MedicaoSollo.Domain.Competencias;
 using MedicaoSollo.Domain.Contratos;
 
 namespace MedicaoSollo.Tests.Integracao;
@@ -78,16 +79,31 @@ public sealed class AutorizacaoTests(ApiFixture fixture)
         restaurado.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
+    /// <summary>v0.7 (Fase 1): S O F G criam competência e já recebem "processar" e "enviar". Um mês por perfil.</summary>
     [TheorySkipSemBanco]
-    [InlineData("operador@teste.local")]
-    [InlineData("leitura@teste.local")]
-    [InlineData("gestor@teste.local")]
-    public async Task So_a_sollo_cria_competencia(string email)
+    [InlineData("sollo@teste.local", "2040-01")]
+    [InlineData("operador@teste.local", "2040-02")]
+    [InlineData("fiscal@teste.local", "2040-03")]
+    [InlineData("gestor@teste.local", "2040-04")]
+    public async Task Sollo_e_fiscalizacao_criam_competencia(string email, string mes)
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
         using var cliente = await fixture.CriarClienteAutenticadoAsync(email);
 
-        var resposta = await cliente.PostAsJsonAsync($"/api/v1/contratos/{contratoId}/competencias", new { mes = "2030-01" });
+        var resposta = await cliente.PostAsJsonAsync($"/api/v1/contratos/{contratoId}/competencias", new { mes });
+
+        resposta.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var criada = await resposta.Content.ReadFromJsonAsync<CompetenciaDetalheDto>(ApiFixture.Json);
+        criada!.AcoesPermitidas.ToArray().ShouldBe(new[] { AcaoCompetencia.Processar, AcaoCompetencia.Enviar });
+    }
+
+    [FactSkipSemBanco]
+    public async Task Leitura_nao_cria_competencia()
+    {
+        var contratoId = await fixture.ContratoSeedIdAsync();
+        using var leitura = await fixture.CriarClienteAutenticadoAsync("leitura@teste.local");
+
+        var resposta = await leitura.PostAsJsonAsync($"/api/v1/contratos/{contratoId}/competencias", new { mes = "2040-05" });
 
         resposta.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }

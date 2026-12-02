@@ -165,7 +165,7 @@ docs/                           SOMENTE LEITURA: cópia do escopo e do contrato 
 | PUT | `/api/v1/contratos/{id}/cargos/{cargoId}/requisitos` | G |
 | GET | `/api/v1/contratos/{id}/colaboradores` · `/api/v1/colaboradores/{id}` | O F G L |
 | PUT | `/api/v1/colaboradores/{id}/qualificacoes` | O F G |
-| GET / POST | `/api/v1/contratos/{id}/competencias` | todos / S |
+| GET / POST | `/api/v1/contratos/{id}/competencias` | todos / S O F G (v0.7) |
 | GET | `/api/v1/competencias/{id}` | todos |
 | GET | `/api/v1/competencias/{id}/medicao/totais` | todos (a Sollo recebe 403 antes de `Fechada`, **se** o contrato tiver `restringirValoresSollo = true`) |
 | GET | `/api/v1/auditoria` | G |
