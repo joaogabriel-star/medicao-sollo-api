@@ -282,9 +282,12 @@ interface ArquivoDto {
 ```
 
 Regras de upload:
-- tamanho máximo: **100 MB** para o PDF único (ponto e atestados; o de agosto tem 473 páginas) e 10 MB por anexo;
-- tipos aceitos: `.xlsx` para a planilha, `.pdf` para o ponto, `.pdf/.jpg/.png` para anexos;
-- o mesmo SHA-256 enviado de novo para a mesma competência **não cria nova versão**, só devolve a existente;
+- tamanho máximo: **100 MB** para o PDF único (ponto e atestados; o de agosto tem 473 páginas), **20 MB** para a planilha e 10 MB por anexo;
+- tipos aceitos: `.xlsx` para a planilha, `.pdf` para o ponto, `.pdf/.jpg/.png` para anexos. O backend confere também a **assinatura do conteúdo** (não só a extensão);
+- upload aceito em `Rascunho`, `EmSaneamento` e `Respondida`; fora deles, **409**;
+- respostas: **201** com o `ArquivoDto` quando o arquivo é novo; **200** com o `ArquivoDto` existente quando o SHA-256 já foi enviado para a mesma competência (não cria versão nova). O front trata os dois como sucesso;
+- planilha e ponto têm **uma versão vigente** por competência; enviar um arquivo novo cria a versão N+1 e desativa a anterior. Reenviar o hash de uma versão antiga ou excluída **reativa** essa versão. Excluir a versão vigente **não reativa** outra automaticamente: a competência fica sem aquele arquivo até um novo envio;
+- **download:** `GET /arquivos/{id}/download` exige login, confere o contrato e registra o `LogAcesso`. Devolve `{ url, expiraEm }`. A `url` é temporária (5 minutos) e funciona **sem** o cabeçalho `Authorization`, para abrir num `iframe` ou numa aba nova. Com o armazenamento local, ela aponta para a própria API; no deploy, para o bucket. O front só usa a `url` recebida, sem montá-la;
 - **armazenamento (D23):** o backend grava os arquivos por meio de uma interface. No desenvolvimento, uma pasta local fora do repositório; no deploy (etapa 6), um bucket privado. A URL de download é sempre temporária.
 
 ### 3.5-A Vínculos: linhas da planilha e páginas anexas (v0.7)
