@@ -1,4 +1,6 @@
+using System.Text;
 using MedicaoSollo.Domain.Usuarios;
+using MedicaoSollo.Infrastructure.Armazenamento;
 using MedicaoSollo.Infrastructure.Persistencia;
 using MedicaoSollo.Infrastructure.Seed;
 using Microsoft.AspNetCore.Identity;
@@ -29,6 +31,21 @@ public static class DependencyInjection
 
             options.UseNpgsql(connectionString);
         });
+
+        // Armazenamento de arquivos (D23). Validado na subida da API (não no modo "seed").
+        services.AddOptions<OpcoesArmazenamento>()
+            .BindConfiguration(OpcoesArmazenamento.Secao)
+            .Validate(
+                o => !string.IsNullOrWhiteSpace(o.Pasta),
+                "Armazenamento:Pasta não configurada. Use 'dotnet user-secrets set \"Armazenamento:Pasta\" \"C:\\...\"' " +
+                "(uma pasta fora do repositório) ou a variável Armazenamento__Pasta.")
+            .Validate(
+                o => Encoding.UTF8.GetByteCount(o.ChaveUrl ?? string.Empty) >= OpcoesArmazenamento.TamanhoMinimoChaveBytes,
+                $"Armazenamento:ChaveUrl precisa ter ao menos {OpcoesArmazenamento.TamanhoMinimoChaveBytes} bytes. " +
+                "Configure com 'dotnet user-secrets set \"Armazenamento:ChaveUrl\" \"...\"' ou a variável Armazenamento__ChaveUrl.")
+            .Validate(o => o.ValidadeUrlMinutos is > 0 and <= 60, "Armazenamento:ValidadeUrlMinutos deve estar entre 1 e 60.")
+            .ValidateOnStart();
+        services.AddSingleton<IArmazenamentoArquivos, PastaLocalArmazenamento>();
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IPasswordHasher<Usuario>, PasswordHasher<Usuario>>();

@@ -19,6 +19,11 @@ public sealed record ArquivoDto(
     string EnviadoPor,
     DateTimeOffset EnviadoEm);
 
+/// <summary>
+/// Resposta de GET /arquivos/{id}/download: URL temporária (5 min) que abre o arquivo sem cabeçalho Authorization.
+/// </summary>
+public sealed record UrlDownloadDto(string Url, DateTimeOffset ExpiraEm);
+
 /// <summary>"Planilha" | "Ponto" | "Anexo" em ErroImportacaoDto.arquivo.</summary>
 public enum ArquivoErroImportacao
 {

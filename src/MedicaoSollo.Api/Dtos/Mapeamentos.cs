@@ -2,6 +2,7 @@ using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Domain.Contratos;
 using MedicaoSollo.Domain.Enums;
+using MedicaoSollo.Domain.Importacao;
 using MedicaoSollo.Domain.Usuarios;
 
 namespace MedicaoSollo.Api.Dtos;
@@ -11,6 +12,11 @@ public static class Mapeamentos
 {
     public static UsuarioDto ParaDto(this Usuario u) =>
         new(u.Id, u.Nome, u.Email, u.Perfil, u.Contratos.Select(c => c.ContratoId).ToList());
+
+    /// <summary>ArquivoDto (docs/02 seção 3.5). <paramref name="enviadoPor"/> é o nome de quem enviou.</summary>
+    public static ArquivoDto ParaDto(this ArquivoImportado a, string enviadoPor) => new(
+        a.Id, a.Tipo, a.TipoAnexo, a.NomeOriginal, a.TamanhoBytes, a.Sha256, a.Versao, a.Vigente,
+        a.ColaboradorId, a.Data, enviadoPor, a.EnviadoEm);
 
     public static ContratoDto ParaDto(this Contrato c) =>
         new(c.Id, c.Numero, c.Contratante, c.Contratada, c.CnpjContratada, c.Objeto, c.VigenciaInicio, c.VigenciaFim);

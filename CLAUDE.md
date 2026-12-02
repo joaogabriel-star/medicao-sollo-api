@@ -37,7 +37,14 @@ dotnet ef migrations add NomeDaMigration --project src/MedicaoSollo.Infrastructu
 ```
 
 Segredos via `dotnet user-secrets --project src/MedicaoSollo.Api` (ou variáveis de ambiente):
-`ConnectionStrings:Default`, `Jwt:Chave` (≥ 32 bytes), `SEED_DEFAULT_PASSWORD`. Opcional: `Cors:Origins` (vírgulas).
+`ConnectionStrings:Default`, `Jwt:Chave` (≥ 32 bytes), `SEED_DEFAULT_PASSWORD`, `Armazenamento:Pasta` (pasta local
+dos arquivos, fora do repositório) e `Armazenamento:ChaveUrl` (≥ 32 bytes, assina as URLs temporárias de download).
+Sem os dois últimos a API não sobe (o modo `seed` não precisa deles). Opcional: `Cors:Origins` (vírgulas).
+
+Arquivos (docs/02 seção 3.5): `IArmazenamentoArquivos` (Infrastructure/Armazenamento) com a implementação de pasta local;
+o bucket entra na etapa 6. Caminho `{contratoId}/{competenciaId}/{arquivoId}.{ext}`: o nome original nunca vai para o caminho.
+Download: `GET /arquivos/{id}/download` (autenticado, auditado) devolve uma URL `/arquivos/conteudo?t=` com token HMAC de 5 min,
+anônima de propósito (o navegador abre sem `Authorization`), com `Cache-Control: no-store` e `Referrer-Policy: no-referrer`.
 
 ## Estrutura
 

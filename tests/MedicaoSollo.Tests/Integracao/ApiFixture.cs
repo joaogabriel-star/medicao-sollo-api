@@ -22,8 +22,13 @@ public sealed class ApiFixture : IAsyncLifetime
 {
     public const string SenhaSeed = "Senha-de-teste-123";
     public const string ChaveJwt = "chave-jwt-somente-para-testes-0123456789-abcdef";
+    public const string ChaveUrl = "chave-url-somente-para-testes-0123456789-abcdef";
 
     public static readonly JsonSerializerOptions Json = CriarOpcoesJson();
+
+    /// <summary>Pasta de armazenamento desta execução, em %TEMP%. Apagada no fim.</summary>
+    public string PastaArmazenamento { get; } =
+        Path.Combine(Path.GetTempPath(), "medicao-sollo-testes", Guid.NewGuid().ToString("N"));
 
     private FabricaApi? _fabrica;
 
@@ -40,7 +45,7 @@ public sealed class ApiFixture : IAsyncLifetime
         BancoDeTestes.ExigirDiferenteDoDesenvolvimento(connectionString);
         await BancoDeTestes.RecriarSchemaPublicAsync(connectionString);
 
-        _fabrica = new FabricaApi(connectionString);
+        _fabrica = new FabricaApi(connectionString, PastaArmazenamento);
         await InicializacaoBanco.AplicarMigrationsESeedAsync(_fabrica.Services, SenhaSeed);
     }
 
@@ -49,6 +54,11 @@ public sealed class ApiFixture : IAsyncLifetime
         if (_fabrica is not null)
         {
             await _fabrica.DisposeAsync();
+        }
+
+        if (Directory.Exists(PastaArmazenamento))
+        {
+            Directory.Delete(PastaArmazenamento, recursive: true);
         }
     }
 
@@ -86,7 +96,7 @@ public sealed class ApiFixture : IAsyncLifetime
         return opcoes;
     }
 
-    private sealed class FabricaApi(string connectionString) : WebApplicationFactory<Program>
+    private sealed class FabricaApi(string connectionString, string pastaArmazenamento) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -97,6 +107,8 @@ public sealed class ApiFixture : IAsyncLifetime
                 ["ConnectionStrings:Default"] = connectionString,
                 ["Jwt:Chave"] = ChaveJwt,
                 ["SEED_DEFAULT_PASSWORD"] = SenhaSeed,
+                ["Armazenamento:Pasta"] = pastaArmazenamento,
+                ["Armazenamento:ChaveUrl"] = ChaveUrl,
             }));
         }
     }

@@ -13,11 +13,16 @@ public sealed class ManipuladorExcecoes(IProblemDetailsService problemDetails) :
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
-        var (status, titulo) = exception switch
+        var (status, titulo, detalhe) = exception switch
         {
-            TransicaoInvalidaException => (StatusCodes.Status409Conflict, "Transição de status não permitida"),
-            ExcecaoDominio => (StatusCodes.Status422UnprocessableEntity, "Regra de negócio violada"),
-            _ => (0, string.Empty),
+            TransicaoInvalidaException => (StatusCodes.Status409Conflict, "Transição de status não permitida", exception.Message),
+            ExcecaoDominio => (StatusCodes.Status422UnprocessableEntity, "Regra de negócio violada", exception.Message),
+            // Corpo acima do [RequestSizeLimit] do upload: 413 em vez de 500.
+            BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } => (
+                StatusCodes.Status413PayloadTooLarge,
+                "Arquivo grande demais",
+                "O envio passou do tamanho máximo aceito para este tipo de arquivo."),
+            _ => (0, string.Empty, string.Empty),
         };
 
         if (status == 0)
@@ -34,7 +39,7 @@ public sealed class ManipuladorExcecoes(IProblemDetailsService problemDetails) :
             {
                 Status = status,
                 Title = titulo,
-                Detail = exception.Message,
+                Detail = detalhe,
             },
         });
     }

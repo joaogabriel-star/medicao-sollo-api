@@ -16,7 +16,11 @@ public sealed class ArquivoImportado : EntidadeBase
     public TipoAnexo? TipoAnexo { get; set; }
     public string NomeOriginal { get; set; } = string.Empty;
 
-    /// <summary>Caminho no bucket privado do Supabase Storage.</summary>
+    /// <summary>
+    /// Caminho relativo no armazenamento (pasta local no desenvolvimento; bucket privado no deploy, D23).
+    /// Formato "{contratoId}/{competenciaId}/{arquivoId}.{ext}": o nome original nunca entra no caminho,
+    /// porque nomes de anexo costumam carregar dados pessoais.
+    /// </summary>
     public string CaminhoStorage { get; set; } = string.Empty;
 
     public long TamanhoBytes { get; set; }
@@ -27,14 +31,17 @@ public sealed class ArquivoImportado : EntidadeBase
     public int Versao { get; set; } = 1;
     public bool Vigente { get; set; } = true;
 
-    /// <summary>Extraídos do nome padronizado do anexo (CPF_AAAAMMDD_TIPO.ext).</summary>
+    /// <summary>Informados no envio do anexo (docs/02 v0.7, seção 3.5). Opcionais.</summary>
     public Guid? ColaboradorId { get; set; }
     public DateOnly? Data { get; set; }
 
     public Guid EnviadoPorId { get; set; }
     public DateTimeOffset EnviadoEm { get; set; }
 
-    /// <summary>Exclusão lógica (só em Rascunho).</summary>
+    /// <summary>
+    /// Exclusão lógica (só em Rascunho). Excluir a versão vigente não reativa outra: a competência fica sem
+    /// aquele arquivo até um novo envio. Reenviar o mesmo SHA-256 restaura o registro existente.
+    /// </summary>
     public bool Excluido { get; set; }
     public DateTimeOffset? ExcluidoEm { get; set; }
     public Guid? ExcluidoPorId { get; set; }

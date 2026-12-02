@@ -46,6 +46,16 @@ dotnet user-secrets --project src/MedicaoSollo.Api set "Jwt:Chave" "COLE_AQUI_UM
 dotnet user-secrets --project src/MedicaoSollo.Api set "SEED_DEFAULT_PASSWORD" "UMA_SENHA_PARA_OS_USUARIOS_DE_TESTE"
 ```
 
+Armazenamento de arquivos (planilha, PDF de ponto e anexos), numa pasta **fora do repositório**:
+
+```powershell
+dotnet user-secrets --project src/MedicaoSollo.Api set "Armazenamento:Pasta" "C:\dev\medicao-sollo-arquivos"
+dotnet user-secrets --project src/MedicaoSollo.Api set "Armazenamento:ChaveUrl" "[CHAVE_ALEATORIA]"
+```
+
+A `ChaveUrl` assina as URLs temporárias de download (5 min). Gere-a com o mesmo comando da chave JWT abaixo,
+mas **use outro valor**. Sem esses dois segredos a API não sobe.
+
 Para gerar uma chave JWT aleatória (com no mínimo 32 bytes):
 
 ```powershell
@@ -169,3 +179,13 @@ docs/                           SOMENTE LEITURA: cópia do escopo e do contrato 
 | GET | `/api/v1/competencias/{id}` | todos |
 | GET | `/api/v1/competencias/{id}/medicao/totais` | todos (a Sollo recebe 403 antes de `Fechada`, **se** o contrato tiver `restringirValoresSollo = true`) |
 | GET | `/api/v1/auditoria` | G |
+
+## Endpoints da etapa 2
+
+| Método | Rota | Perfis |
+|---|---|---|
+| POST | `/api/v1/competencias/{id}/arquivos/planilha` · `/ponto` · `/anexos` (multipart, campo `arquivo`) | S O F G |
+| GET | `/api/v1/competencias/{id}/arquivos` (`?tipo=`) | todos |
+| GET | `/api/v1/arquivos/{id}/download` → `{ url, expiraEm }` | todos |
+| GET | `/api/v1/arquivos/conteudo?t=` (URL temporária, sem login) | — |
+| DELETE | `/api/v1/arquivos/{id}` (só em `Rascunho`) | S O F G |

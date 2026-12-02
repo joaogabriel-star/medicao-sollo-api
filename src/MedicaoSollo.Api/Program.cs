@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using MedicaoSollo.Api.Arquivos;
 using MedicaoSollo.Api.Auditoria;
 using MedicaoSollo.Api.Autenticacao;
 using MedicaoSollo.Api.Erros;
@@ -27,6 +28,9 @@ builder.Services.ConfigureHttpJsonOptions(o => ConfigurarEnums(o.SerializerOptio
 
 builder.Services.AddAutenticacaoJwt(builder.Configuration);
 builder.Services.AddPoliticasAutorizacao();
+
+// URLs temporárias de download com a pasta local (docs/02 seção 3.5). O armazenamento vem do AddInfraestrutura.
+builder.Services.AddSingleton<AssinadorUrlDownload>();
 
 // CORS: origens separadas por vírgula em Cors__Origins (padrão: front do Vite).
 var origensCors = (builder.Configuration["Cors:Origins"] ?? "http://localhost:5173")
