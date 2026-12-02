@@ -12,30 +12,36 @@ Backend do sistema que automatiza a conferência da medição mensal do contrato
 ## Stack
 
 .NET 10 · ASP.NET Core Web API (Controllers) · EF Core 10 + Npgsql (PostgreSQL 17) · JWT Bearer ·
-OpenAPI nativo + Scalar (só em Development) · xUnit + Shouldly + Testcontainers.
+OpenAPI nativo + Scalar (só em Development) · xUnit + Shouldly.
 
 ## Pré-requisitos
 
 - [.NET SDK 10](https://dotnet.microsoft.com/download)
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/), para o Postgres local e os testes de integração
+- **Dois bancos PostgreSQL**, separados:
+  - **Desenvolvimento**: projeto Supabase `medicao-sollo-dev`, pelo **Session pooler** (porta 5432).
+  - **Testes**: banco dedicado `medicao-sollo-testes` no Neon, com **conexão direta** (sem pooling).
+    **Ele é apagado e recriado a cada `dotnet test`**, então nunca aponte para um banco com dados que importam.
+- Alternativa local: Docker Desktop com o `docker-compose.yml` (Postgres 17). Veja o fim da seção "Como rodar".
 
 ## Como rodar (primeira vez)
 
 Os comandos abaixo são para PowerShell, na raiz do repositório.
 
-### 1. Subir o Postgres
+### 1. Escolher o banco de desenvolvimento
 
-```powershell
-Copy-Item .env.example .env      # depois edite .env e troque POSTGRES_PASSWORD
-docker compose up -d
-```
+Use a connection string do Supabase (Session pooler) no formato chave=valor do Npgsql, com `SSL Mode=Require`.
+URL `postgresql://...` **não** funciona.
+
+> **Alternativa com Docker** (Postgres 17 local): `Copy-Item .env.example .env`, troque `POSTGRES_PASSWORD` no `.env`,
+> rode `docker compose up -d` e use `Host=localhost;Port=5432;Database=medicao_sollo;Username=medicao;Password=...`.
 
 ### 2. Configurar os segredos (fora do repositório)
 
 Os segredos ficam no `dotnet user-secrets`, guardado no seu perfil de usuário e nunca no Git.
+Troque `[SENHA]` e os demais marcadores pelos valores reais **só no seu terminal**.
 
 ```powershell
-dotnet user-secrets --project src/MedicaoSollo.Api set "ConnectionStrings:Default" "Host=localhost;Port=5432;Database=medicao_sollo;Username=medicao;Password=A_SENHA_DO_SEU_.env"
+dotnet user-secrets --project src/MedicaoSollo.Api set "ConnectionStrings:Default" "Host=[HOST_DO_POOLER];Port=5432;Database=postgres;Username=[USUARIO];Password=[SENHA];SSL Mode=Require"
 dotnet user-secrets --project src/MedicaoSollo.Api set "Jwt:Chave" "COLE_AQUI_UMA_CHAVE_ALEATORIA"
 dotnet user-secrets --project src/MedicaoSollo.Api set "SEED_DEFAULT_PASSWORD" "UMA_SENHA_PARA_OS_USUARIOS_DE_TESTE"
 ```
@@ -112,9 +118,23 @@ Usuários de teste (todos com a senha `SEED_DEFAULT_PASSWORD`):
 dotnet test
 ```
 
+> Pare a API (Ctrl+C) antes de `dotnet test` ou `dotnet build`: o processo em execução trava as DLLs.
+
 - **Domínio** (`tests/.../Dominio`): testes puros, sem banco. Cobrem as 450 combinações status × perfil × ação da máquina de estados.
-- **Integração** (`tests/.../Integracao`): sobem um Postgres 17 descartável com **Testcontainers**, aplicam a migration e o seed, e
-  chamam a API por HTTP (`WebApplicationFactory`). **O Docker precisa estar rodando.** O banco do `docker compose` não é usado.
+- **Integração** (`tests/.../Integracao`): usam o banco dedicado indicado pela variável de ambiente **`TESTS_DB`**. A cada execução
+  a fixture apaga e recria o schema `public`, aplica as migrations e o seed, e chama a API por HTTP (`WebApplicationFactory`).
+
+Para rodar a integração, defina `TESTS_DB` na janela do PowerShell (formato chave=valor do Npgsql, `SSL Mode=Require`):
+
+```powershell
+$env:TESTS_DB = "Host=[HOST_DO_NEON];Port=5432;Database=[BANCO];Username=[USUARIO];Password=[SENHA];SSL Mode=Require"
+dotnet test
+```
+
+- **Sem `TESTS_DB`**, os testes de integração são **ignorados** (aparecem como "ignorado", com a mensagem explicando o motivo)
+  e só os de domínio rodam. Para rodar só o domínio: `dotnet test --filter "FullyQualifiedName!~Integracao"`.
+- **Trava de segurança:** a fixture se recusa a rodar se `TESTS_DB` apontar para o mesmo servidor, porta, banco e usuário da
+  connection string de desenvolvimento.
 
 **Por que Shouldly e não FluentAssertions:** a partir da versão 8, o FluentAssertions exige licença comercial paga para uso
 profissional. O Shouldly é MIT, e para um projeto do setor público isso evita problema de licenciamento. A API também é mais
@@ -128,7 +148,7 @@ src/
   MedicaoSollo.Infrastructure/  DbContext, configurações EF (Fluent API), migrations, seed
   MedicaoSollo.Api/             controllers, DTOs (os do docs/02), auth JWT, auditoria, ProblemDetails
 tests/
-  MedicaoSollo.Tests/           xUnit: Dominio/ (puros) e Integracao/ (Postgres via Testcontainers)
+  MedicaoSollo.Tests/           xUnit: Dominio/ (puros) e Integracao/ (banco dedicado via TESTS_DB)
 docs/                           SOMENTE LEITURA: cópia do escopo e do contrato da API
 ```
 
@@ -139,7 +159,7 @@ docs/                           SOMENTE LEITURA: cópia do escopo e do contrato 
 | POST | `/api/v1/auth/login` | público |
 | GET | `/api/v1/auth/me` | todos |
 | GET | `/api/v1/contratos` · `/api/v1/contratos/{id}` | todos |
-| GET / PUT | `/api/v1/contratos/{id}/parametros` | O F G L / G |
+| GET / PUT | `/api/v1/contratos/{id}/parametros` (inclui `restringirValoresSollo`, padrão `false`) | O F G L / G |
 | GET | `/api/v1/contratos/{id}/cargos` | todos |
 | POST | `/api/v1/contratos/{id}/cargos/{cargoId}/valores` | G |
 | PUT | `/api/v1/contratos/{id}/cargos/{cargoId}/requisitos` | G |
@@ -147,5 +167,5 @@ docs/                           SOMENTE LEITURA: cópia do escopo e do contrato 
 | PUT | `/api/v1/colaboradores/{id}/qualificacoes` | O F G |
 | GET / POST | `/api/v1/contratos/{id}/competencias` | todos / S |
 | GET | `/api/v1/competencias/{id}` | todos |
-| GET | `/api/v1/competencias/{id}/medicao/totais` | todos (a Sollo recebe 403 antes de `Fechada`) |
+| GET | `/api/v1/competencias/{id}/medicao/totais` | todos (a Sollo recebe 403 antes de `Fechada`, **se** o contrato tiver `restringirValoresSollo = true`) |
 | GET | `/api/v1/auditoria` | G |

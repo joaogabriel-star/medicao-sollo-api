@@ -1,4 +1,4 @@
-# Postgres local para desenvolvimento. O Supabase só entra na etapa de deploy.
+# ALTERNATIVA: Postgres local. O fluxo padrão usa Supabase (dev) e Neon (testes, TESTS_DB); veja o README.
 # A senha vem do arquivo .env (copie de .env.example). O .env não é versionado.
 services:
   postgres:

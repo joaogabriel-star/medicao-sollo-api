@@ -14,12 +14,21 @@ faça um commit por passo, no padrão Conventional Commits (`feat:`, `fix:`, `te
 ## Como rodar
 
 ```powershell
-docker compose up -d                                   # Postgres 17 local (senha no .env)
 dotnet tool restore                                    # dotnet-ef fixado em .config/dotnet-tools.json
-dotnet run --project src/MedicaoSollo.Api -- seed      # aplica migrations + seed idempotente, e sai
+dotnet run --project src/MedicaoSollo.Api -- seed      # aplica migrations + seed idempotente no banco de DEV, e sai
 dotnet run --project src/MedicaoSollo.Api              # http://localhost:5080 · Scalar em /scalar
-dotnet test                                            # precisa do Docker (Testcontainers)
+dotnet test                                            # domínio sempre; integração só com $env:TESTS_DB definido
 ```
+
+Bancos (ambos PostgreSQL, connection string chave=valor do Npgsql com `SSL Mode=Require`; URL `postgresql://` não serve):
+
+- **Desenvolvimento:** Supabase `medicao-sollo-dev`, Session pooler, porta 5432, em user-secrets `ConnectionStrings:Default`.
+- **Testes:** banco dedicado no Neon (`medicao-sollo-testes`, conexão direta), na variável de ambiente `TESTS_DB`.
+  A fixture **apaga e recria o schema `public`** a cada execução, aplica migrations e seed, e **se recusa a rodar** se
+  `TESTS_DB` for igual à connection string de desenvolvimento (compara Host, Port, Database e Username).
+  Sem `TESTS_DB`, os testes de integração são ignorados com mensagem (`[FactSkipSemBanco]` / `[TheorySkipSemBanco]`).
+- `docker-compose.yml` (Postgres 17 local) continua como **alternativa** para quem prefere banco local; não é o fluxo padrão.
+- Pare a API (Ctrl+C) antes de `dotnet build`/`dotnet test`, senão as DLLs ficam travadas.
 
 Nova migration:
 
@@ -45,7 +54,7 @@ src/MedicaoSollo.Api/
   Erros/                          ExcecaoDominio → 422, TransicaoInvalidaException → 409 (ProblemDetails)
 tests/MedicaoSollo.Tests/
   Dominio/                        testes puros
-  Integracao/                     ApiFixture: Postgres via Testcontainers + WebApplicationFactory
+  Integracao/                     ApiFixture: banco dedicado (TESTS_DB) + WebApplicationFactory; BancoDeTestes.cs tem a trava
 ```
 
 ## Regras do repositório
@@ -66,12 +75,15 @@ tests/MedicaoSollo.Tests/
 8. **Auditoria (cláusula 11.10)**: toda escrita gera `LogAcesso` automaticamente. Todo GET que devolve dados de
    colaborador precisa de `[Auditar("Colaborador", RegistrarLeitura = true)]`. (O atributo não se chama
    `[Auditoria]` para não colidir com o namespace `MedicaoSollo.Api.Auditoria`.)
-9. **Visibilidade da Sollo (docs/02 seção 3.7)**: antes de `Fechada`, o **backend** envia `null` para a Sollo em
+9. **Visibilidade da Sollo (docs/02 seção 3.7)**: a restrição é **opcional por contrato**, no parâmetro
+   `ParametrosContrato.RestringirValoresSollo` (`restringirValoresSollo` no `ParametrosDto`, D24). **Padrão `false`**: a Sollo vê tudo.
+   Parâmetros antigos gravados sem o campo são lidos como `false`. Com o parâmetro **ligado**, antes de `Fechada` o **backend** envia `null` para a Sollo em
    `CompetenciaResumoDto.totais`, `CompetenciaDetalheDto.imr`, `LinhaMedicaoDto.totalPosto` e `glosa`,
    `PendenciaDto.pontosImr` e `glosaSugerida`; e `GET /competencias/{id}/medicao/totais` responde **403**.
    `CompetenciaResumoDto.valoresRestritos` é `true` exatamente nesse caso (Sollo e status anterior a `Fechada`), para o
-   front mostrar "Restrito" sem adivinhar. Use `Competencia.ValoresVisiveisPara(perfil)` (e `valoresRestritos = !isso`). Todo DTO novo com valor de conferência precisa passar por essa checagem
-   e ganhar um teste em `RestricaoValoresSolloTests`.
+   front mostrar "Restrito" sem adivinhar. Use `Competencia.ValoresVisiveisPara(perfil, restringirValoresSollo)` (e `valoresRestritos = !isso`);
+   o flag vem de `db.RestringeValoresSolloAsync(contratoId, ct)` (`Comum/ConsultasContrato.cs`). Todo DTO novo com valor de conferência
+   precisa passar por essa checagem e ganhar teste em `RestricaoValoresSolloTests`, **cobrindo o parâmetro ligado e desligado**.
 
 ## Convenções de código
 
@@ -94,7 +106,7 @@ tests/MedicaoSollo.Tests/
 
 ## Roadmap (docs/02 seção 8)
 
-1. ✅ Fundação: solução, entidades, migrations, seed, JWT, LogAcesso
+1. ✅ Fundação: solução, entidades, migrations, seed, JWT, LogAcesso, `restringirValoresSollo` (D24)
 2. Parser do PDF de ponto (PdfPig) e importador da planilha
 3. Cálculos C01–C06 e regras R01–R18, com o gabarito do Ofício 33
 4. Pendências, interações, decisões, ajustes, **POST de transição** (a máquina já está pronta e testada)
