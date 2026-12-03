@@ -26,8 +26,14 @@ public sealed class CadastrosApiTests(ApiFixture fixture)
         json.ShouldContain("\"cnpjContratada\"");
         json.ShouldContain("\"vigenciaInicio\":\"2025-12-31\"");
 
+        // Leitura não cria competência: acoesPermitidas vazio (v0.7, revisão de 03/12).
+        c.AcoesPermitidas.ShouldBeEmpty();
+        json.ShouldContain("\"acoesPermitidas\":[]");
+
+        // Record compara listas por referência: compara a lista pelo conteúdo e o resto pelo record.
         var unico = await leitura.GetFromJsonAsync<ContratoDto>($"/api/v1/contratos/{c.Id}", ApiFixture.Json);
-        unico.ShouldBe(c);
+        unico!.AcoesPermitidas.ToArray().ShouldBe(c.AcoesPermitidas.ToArray());
+        (unico with { AcoesPermitidas = c.AcoesPermitidas }).ShouldBe(c);
     }
 
     [FactSkipSemBanco]
