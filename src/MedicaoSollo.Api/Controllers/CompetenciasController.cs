@@ -105,7 +105,12 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
         return Created($"/api/v1/competencias/{competencia.Id}", detalhe);
     }
 
+    /// <summary>
+    /// Detalhe. Auditado também na leitura (cláusula 11.10): desde a v0.7 os arquivos trazem o colaborador
+    /// (nome e CPF mascarado) do anexo.
+    /// </summary>
     [HttpGet("api/v1/competencias/{id:guid}")]
+    [Auditar("Competencia", RegistrarLeitura = true, ParametroId = "id")]
     public async Task<ActionResult<CompetenciaDetalheDto>> Obter(Guid id, CancellationToken ct)
     {
         var detalhe = await MontarDetalheAsync(id, ct);
@@ -187,6 +192,7 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
             .Where(u => usuarioIds.Contains(u.Id))
             .ToDictionaryAsync(u => u.Id, u => u.Nome, ct);
         string Nome(Guid usuarioId) => nomes.GetValueOrDefault(usuarioId, "(usuário removido)");
+        var colaboradores = await db.ColaboradoresRefAsync(arquivos.Select(a => a.ColaboradorId), ct);
 
         var contagens = await ContarPendenciasAsync([id], ct);
 
@@ -204,9 +210,7 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
             competencia.NumeroOficio,
             competencia.NumeroNf,
             competencia.NumeroProcessoSei,
-            arquivos.Select(a => new ArquivoDto(
-                a.Id, a.Tipo, a.TipoAnexo, a.NomeOriginal, a.TamanhoBytes, a.Sha256, a.Versao, a.Vigente,
-                a.ColaboradorId, a.Data, Nome(a.EnviadoPorId), a.EnviadoEm)).ToList(),
+            arquivos.Select(a => a.ParaDto(Nome(a.EnviadoPorId), colaboradores.Ref(a.ColaboradorId))).ToList(),
             UltimoProcessamento: null, // etapa 2
             Imr: await MontarImrAsync(competencia, perfil, restringir, ct),
             competencia.Historico

@@ -123,8 +123,9 @@ public sealed class ArquivosController(
 
         var arquivos = await consulta.OrderBy(a => a.Tipo).ThenBy(a => a.EnviadoEm).ToListAsync(ct);
         var nomes = await NomesUsuariosAsync(arquivos.Select(a => a.EnviadoPorId), ct);
+        var colaboradores = await db.ColaboradoresRefAsync(arquivos.Select(a => a.ColaboradorId), ct);
 
-        return Ok(arquivos.Select(a => a.ParaDto(Nome(nomes, a.EnviadoPorId))).ToList());
+        return Ok(arquivos.Select(a => a.ParaDto(Nome(nomes, a.EnviadoPorId), colaboradores.Ref(a.ColaboradorId))).ToList());
     }
 
     /// <summary>
@@ -389,7 +390,8 @@ public sealed class ArquivosController(
     private async Task<ArquivoDto> ParaDtoAsync(ArquivoImportado arquivo, CancellationToken ct)
     {
         var nomes = await NomesUsuariosAsync([arquivo.EnviadoPorId], ct);
-        return arquivo.ParaDto(Nome(nomes, arquivo.EnviadoPorId));
+        var colaboradores = await db.ColaboradoresRefAsync([arquivo.ColaboradorId], ct);
+        return arquivo.ParaDto(Nome(nomes, arquivo.EnviadoPorId), colaboradores.Ref(arquivo.ColaboradorId));
     }
 
     private async Task<Dictionary<Guid, string>> NomesUsuariosAsync(IEnumerable<Guid> ids, CancellationToken ct)

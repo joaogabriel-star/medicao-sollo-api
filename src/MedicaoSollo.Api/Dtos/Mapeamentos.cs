@@ -13,10 +13,17 @@ public static class Mapeamentos
     public static UsuarioDto ParaDto(this Usuario u) =>
         new(u.Id, u.Nome, u.Email, u.Perfil, u.Contratos.Select(c => c.ContratoId).ToList());
 
-    /// <summary>ArquivoDto (docs/02 seção 3.5). <paramref name="enviadoPor"/> é o nome de quem enviou.</summary>
-    public static ArquivoDto ParaDto(this ArquivoImportado a, string enviadoPor) => new(
+    /// <summary>
+    /// ArquivoDto (docs/02 seção 3.5). <paramref name="enviadoPor"/> é o nome de quem enviou;
+    /// <paramref name="colaborador"/>, a referência ao colaborador de <c>ColaboradorId</c> (null se não houver).
+    /// </summary>
+    public static ArquivoDto ParaDto(this ArquivoImportado a, string enviadoPor, ColaboradorRefDto? colaborador) => new(
         a.Id, a.Tipo, a.TipoAnexo, a.NomeOriginal, a.TamanhoBytes, a.Sha256, a.Versao, a.Vigente,
-        a.ColaboradorId, a.Data, enviadoPor, a.EnviadoEm);
+        a.ColaboradorId, a.Data, colaborador, enviadoPor, a.EnviadoEm);
+
+    /// <summary>ColaboradorRefDto (docs/02 seção 3.5-A): CPF sempre mascarado; matrícula atual ou vazia.</summary>
+    public static ColaboradorRefDto ParaRef(this Colaborador c) =>
+        new(c.Id, c.Nome, Cpf.Mascarar(c.Cpf), c.Matriculas.FirstOrDefault() ?? string.Empty);
 
     /// <param name="perfil">Perfil do usuário do token: define <c>acoesPermitidas</c>.</param>
     public static ContratoDto ParaDto(this Contrato c, Perfil perfil) =>

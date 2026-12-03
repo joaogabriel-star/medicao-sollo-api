@@ -45,6 +45,12 @@ public sealed record ColaboradorDto(
 
 public sealed record CargoResumoDto(Guid Id, string Nome);
 
+/// <summary>
+/// docs/02 seção 3.5-A (v0.7). Referência curta a um colaborador. <c>Matricula</c> é a atual
+/// (string vazia se o colaborador ainda não tiver nenhuma, porque o contrato não a declara anulável).
+/// </summary>
+public sealed record ColaboradorRefDto(Guid Id, string Nome, string CpfMascarado, string Matricula);
+
 public sealed record QualificacoesDto(
     Escolaridade Escolaridade,
     bool RegistroProfissional,

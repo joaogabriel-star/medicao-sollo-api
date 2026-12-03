@@ -16,6 +16,7 @@ public sealed record ArquivoDto(
     bool Vigente,
     Guid? ColaboradorId,
     DateOnly? Data,
+    ColaboradorRefDto? Colaborador, // v0.7 (03/12): o mesmo colaborador de ColaboradorId, com nome, para a lista
     string EnviadoPor,
     DateTimeOffset EnviadoEm);
 

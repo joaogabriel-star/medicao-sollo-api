@@ -58,6 +58,7 @@ public sealed class ArquivosApiTests(ApiFixture fixture)
         dtoAnexo.TipoAnexo.ShouldBe(TipoAnexo.EmailDispensa);
         dtoAnexo.Data.ShouldBe(new DateOnly(2050, 1, 15));
         dtoAnexo.ColaboradorId.ShouldBeNull();
+        dtoAnexo.Colaborador.ShouldBeNull();
 
         (await ListarAsync(fiscal, competenciaId)).Count.ShouldBe(3);
         (await ListarAsync(fiscal, competenciaId, "?tipo=Anexo")).ShouldHaveSingleItem().Id.ShouldBe(dtoAnexo.Id);
@@ -210,6 +211,23 @@ public sealed class ArquivosApiTests(ApiFixture fixture)
         dto!.ColaboradorId.ShouldBe(colaboradorId);
         dto.TipoAnexo.ShouldBe(TipoAnexo.Trct);
         dto.Data.ShouldBe(new DateOnly(2050, 7, 31));
+
+        // v0.7 (03/12): ArquivoDto.colaborador traz o nome e o CPF mascarado, na resposta, na lista e no detalhe.
+        dto.Colaborador.ShouldNotBeNull();
+        dto.Colaborador.Id.ShouldBe(colaboradorId);
+        dto.Colaborador.Nome.ShouldBe("Pessoa Ficticia de Teste A.");
+        dto.Colaborador.Matricula.ShouldBe(string.Empty); // sem matrícula registrada
+
+        (await ListarAsync(fiscal, competenciaId)).Single(a => a.Id == dto.Id).Colaborador!.Id.ShouldBe(colaboradorId);
+
+        var antes = DateTimeOffset.UtcNow.AddSeconds(-1);
+        var detalhe = await fiscal.GetFromJsonAsync<CompetenciaDetalheDto>($"/api/v1/competencias/{competenciaId}", ApiFixture.Json);
+        detalhe!.Arquivos.Single(a => a.Id == dto.Id).Colaborador!.Nome.ShouldBe("Pessoa Ficticia de Teste A.");
+
+        // O detalhe passou a ter dado de colaborador: a leitura é auditada (cláusula 11.10).
+        var auditado = await fixture.NoBancoAsync(db => db.LogsAcesso.AnyAsync(l =>
+            l.Entidade == "Competencia" && l.EntidadeId == competenciaId.ToString() && l.Acao.StartsWith("GET") && l.Em >= antes));
+        auditado.ShouldBeTrue();
     }
 
     [FactSkipSemBanco]
