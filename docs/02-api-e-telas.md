@@ -4,10 +4,10 @@
 **Data:** 02/12/2026
 
 **Mudanças da v0.7** (preparação da etapa 2; `docs/01` v0.7, D18 a D25):
-1. **Fase 1: a fiscalização opera o envio.** Criar competência, enviar arquivos, processar e `enviar` passam a ser permitidos também a O, F e G (seções 3.4, 3.5 e 6). A Sollo continua com as mesmas permissões, para a Fase 2.
+1. **Fase 1: a fiscalização opera o envio.** Criar competência, enviar arquivos, processar e `enviar` passam a ser permitidos a O, F e G (seções 3.4, 3.5 e 6). **Revisão de 03/12:** a Sollo só faz essas ações (e processar, **em qualquer status**) quando o parâmetro do contrato **`solloOperaEnvio`** for `true` (padrão `false`; liga na **Fase 3**, D26). O front não precisa saber a fase: o backend aplica nas policies, no `acoesPermitidas` da competência e no novo **`ContratoDto.acoesPermitidas`** (`"criar-competencia"`).
 2. **Planilha atual da Sollo (D18).** Sai o modelo fixo e o endpoint `GET /modelos/planilha-medicao`. O importador localiza as colunas **pelo título**. Os códigos de erro da planilha foram refeitos (seção 5).
 3. **A planilha não tem CPF (D10).** Novo recurso **vínculos da planilha** (seção 3.5-A): cada linha é ligada a um colaborador pelo nome; a fiscalização confirma os casos duvidosos e o nome fica gravado para os meses seguintes.
-4. **PDF único com ponto e atestados (Q9).** Novo recurso **páginas anexas** (seção 3.5-A): o sistema separa as páginas que não são cartão de ponto e sugere de quem é cada uma, pelo cartão anterior. O PDF original não é dividido nem alterado.
+4. **PDF único com ponto e atestados (Q9).** Novo recurso **páginas anexas** (seção 3.5-A): o sistema separa as páginas que não são cartão de ponto e sugere de quem é cada uma **pelo CPF ou pelo nome no texto da página** (revisão de 03/12: em agosto, os documentos vêm todos depois dos cartões, então a posição não serve). Novo enum `OrigemSugestao` e campo `origemSugestao` no `PaginaAnexaDto`. O PDF original não é dividido nem alterado.
 5. **Anexos avulsos** (e-mails de dispensa e compensação, TRCT) não exigem mais nome padronizado: o colaborador e o tipo são informados no envio.
 6. Novos `RegraId`: `R19` (cálculo da planilha divergente) e `R20` (possível desvio de função). Novo enum `StatusVinculo`.
 7. **Processamento (seção 3.6):** nova ordem (ponto primeiro, depois planilha e vínculos). A etapa 2 implementa só os passos 1 a 3; os demais entram na etapa 3. `ResultadoProcessamentoDto.contagens` ganha campos.
@@ -119,6 +119,13 @@ type StatusVinculo =
   | "SemSugestao"  // nenhum candidato; a fiscalização escolhe
   | "Descartado";  // só páginas anexas: a página não é documento de colaborador (capa, folha em branco)
 
+// v0.7 (revisão de 03/12): de onde veio a sugestão de dono de uma página anexa
+type OrigemSugestao =
+  | "Cpf"       // o texto da página contém o CPF de exatamente um cartão da competência (mais confiável)
+  | "Nome"         // o texto contém o nome normalizado completo de exatamente um colaborador
+  | "NomeParcial"  // o texto contém o primeiro e o último nome de exatamente um colaborador (menos confiável)
+  | "Posicao";     // a página está entre dois cartões; sugere o dono do cartão anterior (último recurso)
+
 type Severidade = "Pendencia" | "Aviso";
 
 type StatusPendencia =
@@ -170,7 +177,11 @@ interface ContratoDto {
   objeto: string;                 // "Apoio administrativo, 280 postos"
   vigenciaInicio: string;         // data. Seed: "2025-12-31" (docs/01, seção 9)
   vigenciaFim: string | null;     // seed: "2026-12-30"
+  acoesPermitidas: AcaoContrato[]; // v0.7 (revisão de 03/12): calculado pelo backend para o usuário do token
 }
+
+// v0.7 (revisão de 03/12). O front mostra o botão "Nova competência" só se vier "criar-competencia".
+type AcaoContrato = "criar-competencia";
 
 interface ParametrosDto {
   divisorHoraDia: number;            // 8,8 (C01)
@@ -182,6 +193,8 @@ interface ParametrosDto {
   cargosSemCoberturaFerias: string[];    // ids dos cargos (R17)
   vigenciaGlosaDispensa: string;         // "2026-09" (D5)
   restringirValoresSollo: boolean;       // false (D24, v0.6). true = Sollo recebe null nos valores antes de Fechada (seção 3.7)
+  solloOperaEnvio: boolean;              // false (v0.7, revisão de 03/12; D26). false = Fases 1 e 2: o perfil Sollo NÃO cria competência,
+                                         // não envia arquivos, não processa (em nenhum status), não envia e não vê a T03. true = Fase 3 em diante
 }
 ```
 
@@ -236,6 +249,7 @@ interface ColaboradorDto {
 ```ts
 interface CompetenciaResumoDto {
   id: string; mes: string; status: StatusCompetencia;
+  acoesPermitidas: AcaoCompetencia[]; // v0.7 (revisão de 03/12): movido do Detalhe para o Resumo, para a T02 decidir o clique sem chamada extra
   valoresRestritos: boolean; // true = restrição aplicada (só se o contrato tiver restringirValoresSollo = true; padrão false, v0.6). Os campos de valor vêm null por RESTRIÇÃO
   totais: { valorCheio: number; totalFaturavel: number; glosa: number } | null; // null também quando ainda não processada
   pendencias: { abertas: number; respondidas: number; total: number };
@@ -249,7 +263,7 @@ interface CompetenciaDetalheDto extends CompetenciaResumoDto {
   ultimoProcessamento: ResultadoProcessamentoDto | null;
   imr: { pontos: number; descontoPercentual: number } | null;
   historico: { de: StatusCompetencia | null; para: StatusCompetencia; por: string; em: string }[];
-  acoesPermitidas: AcaoCompetencia[]; // ex.: ["processar","enviar"]. O front usa para habilitar os botões
+  // acoesPermitidas: herdado do Resumo (v0.7). Ex.: ["processar","enviar"]. O front usa para habilitar os botões
 }
 ```
 
@@ -320,9 +334,10 @@ interface VinculoLinhaPlanilhaDto {
 interface PaginaAnexaDto {
   id: string;
   arquivoId: string;                  // o PDF único
-  paginaInicial: number; paginaFinal: number; // páginas consecutivas sem cartão viram um só grupo
+  paginaInicial: number; paginaFinal: number; // só agrupa páginas consecutivas com o MESMO dono sugerido; sem sugestão = uma página por item
   status: StatusVinculo;              // Sugerido | SemSugestao | Confirmado | Descartado
-  colaboradorSugerido: ColaboradorRefDto | null; // dono do cartão imediatamente anterior
+  colaboradorSugerido: ColaboradorRefDto | null; // ver "Como o dono da página é sugerido", abaixo
+  origemSugestao: OrigemSugestao | null;         // null quando não há sugestão
   colaborador: ColaboradorRefDto | null;         // depois de confirmado
   tipoAnexo: TipoAnexo | null;        // informado na confirmação (atestado médico, de comparecimento...)
 }
@@ -336,6 +351,17 @@ interface PaginaAnexaDto {
 
 Um colaborador só pode estar ligado a **uma** linha da planilha na competência.
 
+**Como o dono de uma página anexa é sugerido** (revisão de 03/12). A inspeção do PDF de agosto mostrou que os 273 cartões vêm **todos primeiro** (págs. 1–273) e as 200 páginas de documentos **todas no fim** (págs. 274–473). A posição, portanto, não indica o dono. A ordem passa a ser, parando no primeiro que der resultado único:
+1. o texto da página contém o **CPF** de exatamente um cartão da competência → `Sugerido`, `origemSugestao: "Cpf"`;
+2. o texto contém o **nome normalizado** (ou um nome alternativo confirmado) de exatamente um colaborador → `Sugerido`, `"Nome"`;
+3. o texto contém o **primeiro e o último nome** de exatamente um colaborador, como palavras inteiras → `Sugerido`, `"NomeParcial"`. Acrescentado em 03/12: em agosto, esse nível cobre mais 23 páginas;
+4. a página está **entre dois cartões** → dono do cartão anterior, `"Posicao"` (em agosto, nunca acontece);
+5. página sem texto (scan), sem candidato ou com **mais de um** candidato → `SemSugestao`, e a fiscalização escolhe.
+
+Medição em agosto/2026 (178 páginas com texto, 22 sem): CPF 15, nome 57, nome parcial cerca de 23, sem sugestão cerca de 83 com texto, mais as 22 sem texto. **A sugestão é ajuda, não decisão:** toda página precisa da confirmação da fiscalização.
+
+A leitura do texto serve **só para a comparação, em memória**. O sistema não guarda o texto dos atestados e não faz OCR das páginas escaneadas.
+
 ### 3.6 Processamento
 
 `POST /competencias/{id}/processar` → `200 ResultadoProcessamentoDto`
@@ -345,7 +371,7 @@ No MVP o processamento é **síncrono**. São cerca de 273 cartões, e o process
 Passos, na ordem (v0.7):
 1. **Ler o PDF único com PdfPig.**
    - Páginas de **cartão de ponto**: cabeçalho (com o **CPF**, que identifica o colaborador e cria ou atualiza o cadastro), dias e rodapé. Cartões que não puderem ser lidos geram aviso, e o processamento continua.
-   - Páginas que **não são cartão** (atestados escaneados, sem texto ou com texto fora do layout): viram **páginas anexas**, agrupadas quando consecutivas, com o colaborador **sugerido pelo cartão imediatamente anterior** (seção 3.5-A).
+   - Páginas que **não são cartão** (atestados e outros documentos, escaneados ou digitais): viram **páginas anexas**, com o colaborador **sugerido pelo CPF ou pelo nome encontrado no texto da página** (seção 3.5-A, revisão de 03/12).
 2. **Ler a planilha atual da Sollo** (D18). Localizar a aba e a linha de cabeçalho **pelos títulos das colunas**. Ler, por linha, o cadastro (nome, matrícula, cargo, admissão, demissão, VT), os lançamentos do mês (falta em dias, horas e minutos, cobertura), as colunas que a Sollo calculou e a observação. Erros de **estrutura** (cabeçalho ou coluna obrigatória ausente) **interrompem** o processamento; problemas de uma linha só geram aviso.
 3. **Vincular as linhas da planilha aos colaboradores** (seção 3.5-A).
 4. Ligar os anexos às ausências.
@@ -585,11 +611,12 @@ Menu lateral: T09 Cadastros · T10 Auditoria (Gestor)
 ### T02: Competências
 - **Perfis:** todos.
 - **Conteúdo:** uma tabela de competências com mês, status (badge colorido), total faturável, glosa (oculta para a Sollo antes de `Fechada`), pendências abertas e respondidas, e data da última atualização.
-- **Ações:** o botão "Nova competência" aparece para **S, O, F e G** (v0.7; na Fase 1 quem usa é a fiscalização). Clicar numa linha em `Rascunho` abre T03, para quem tem esses perfis; nos demais casos, abre T04.
+- **Ações:** o botão "Nova competência" aparece quando o `ContratoDto.acoesPermitidas` contém `"criar-competencia"` (v0.7). Clicar numa linha em `Rascunho` abre T03 quando o `acoesPermitidas` da competência contém `"processar"`; nos demais casos, abre T04. Assim o front não decide por perfil nem por fase.
 - **API:** `GET /contratos/{id}/competencias`, `POST /contratos/{id}/competencias`.
 
 ### T03: Envio de arquivos (v0.7)
-- **Perfis:** O, F e G na Fase 1; S a partir da Fase 2. Disponível em `Rascunho`, `EmSaneamento` ou `Respondida` (para reenviar arquivos corrigidos).
+- **Perfis:** O, F e G. A Sollo só quando o contrato tiver `solloOperaEnvio = true` (**Fase 3** em diante; D26). Quem decide é o backend, pelo `acoesPermitidas`; ao ligar o parâmetro, nada muda no front. Disponível em `Rascunho`, `EmSaneamento` ou `Respondida` (para reenviar arquivos corrigidos).
+- **Na Fase 2**, a preposta não usa a T03: ela anexa documentos direto no colaborador (tela a definir no início da Fase 2, provavelmente a partir da T06).
 - **Conteúdo, em passos:**
   1. **Arquivos:** três áreas de arrastar e soltar, cada uma com a lista dos arquivos enviados (nome, tamanho, versão, hash abreviado):
      - **Planilha de medição** (xlsx, o layout atual da Sollo);
@@ -600,7 +627,7 @@ Menu lateral: T09 Cadastros · T10 Auditoria (Gestor)
      - avisos;
      - contagens (páginas, cartões, dias, linhas da planilha, páginas anexas).
   3. **Nomes da planilha:** a lista de `VinculoLinhaPlanilhaDto` com status `Sugerido` ou `SemSugestao`. Para cada linha: o nome como está na planilha, a linha do Excel e as sugestões com o percentual de semelhança. A fiscalização **confirma** a sugestão ou **escolhe outro** colaborador. Um contador mostra quantas faltam.
-  4. **Atestados encontrados no PDF:** a lista de `PaginaAnexaDto`, agrupável por colaborador sugerido. Ao selecionar um item, um **visualizador** abre o PDF na página certa. Ações: **confirmar** (escolhendo o tipo de anexo), **trocar o colaborador** ou **descartar** (não é atestado).
+  4. **Atestados encontrados no PDF:** a lista de `PaginaAnexaDto`, agrupável por colaborador sugerido, mostrando **de onde veio a sugestão** (CPF, nome ou posição) para a fiscalização saber o quanto confiar. Ao selecionar um item, um **visualizador** abre o PDF na página certa. Ações: **confirmar** (escolhendo o tipo de anexo), **trocar o colaborador** ou **descartar** (não é atestado).
   5. **Seguir:** botões vindos de `acoesPermitidas` (por exemplo, "Enviar" e, em seguida, "Iniciar conferência"). Antes de enviar, um diálogo mostra quantos nomes e páginas continuam sem confirmação; isso **não bloqueia** o envio.
 - **API:** `POST /competencias/{id}/arquivos/*`, `GET /competencias/{id}/arquivos`, `GET /arquivos/{id}/download`, `POST /competencias/{id}/processar`, `GET/PUT /competencias/{id}/planilha/vinculos`, `GET/PUT /competencias/{id}/paginas-anexas`, `GET /contratos/{id}/colaboradores?q=` (busca), `POST` de transição.
 - **Por que importa:** é onde as três fontes (planilha, ponto e documentos) passam a falar do **mesmo colaborador**. Na Fase 2, a Sollo usa esta mesma tela como pré-checagem, antes de existir um ofício.
@@ -703,7 +730,7 @@ Refeita na v0.7 para a planilha atual (D18) e o PDF único.
 | `PONTO_PERIODO_DIVERGENTE` | Ponto | Sim | "O cartão da pág. 12 é de 01/07 a 31/07/2026." |
 | `PONTO_CARTAO_ILEGIVEL` | Ponto | Não | "Pág. 42: não foi possível ler a grade do cartão." |
 | `PONTO_SEM_ASSINATURA` | Ponto | Não | "Pág. 57: cartão sem a linha 'Arquivo assinado digitalmente'." (vira R13 na etapa 3) |
-| `PONTO_PAGINA_SEM_DONO` | Ponto | Não | "Págs. 1–2: páginas sem cartão antes delas; escolha o colaborador na T03." |
+| `PONTO_PAGINA_SEM_DONO` | Ponto | Não | "Pág. 301: página sem dono identificado; escolha o colaborador na T03." |
 | `PONTO_CPF_SEM_POSTO` | Ponto | Não | "Pág. 118: cartão MCID de colaborador sem linha na planilha." (vira R14) |
 | `ANEXO_SEM_OCORRENCIA` | Anexo | Não | "Anexo sem ocorrência correspondente na data." (etapa 3) |
 
@@ -713,10 +740,13 @@ Refeita na v0.7 para a planilha atual (D18) e o PDF único.
 
 | Ação | S | O | F | G | L |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Criar competência, enviar arquivos, processar no rascunho, enviar (v0.7) | ✅ | ✅ | ✅ | ✅ | |
-| Confirmar vínculos da planilha e páginas anexas (v0.7) | Fase 2 | ✅ | ✅ | ✅ | |
+| Criar competência, enviar arquivos, processar no rascunho, enviar, excluir arquivo (v0.7) | ✅ só com `solloOperaEnvio` | ✅ | ✅ | ✅ | |
+| Ver vínculos da planilha e páginas anexas (v0.7) | ✅ só com `solloOperaEnvio` | ✅ | ✅ | ✅ | ✅ |
+| Confirmar vínculos da planilha e páginas anexas (v0.7) | a definir na Fase 3 | ✅ | ✅ | ✅ | |
+
+**Preposta na Fase 2 (D26):** ela só anexa documentos nos colaboradores. A forma de acesso (perfil próprio ou permissão limitada) será definida no início da Fase 2 e entra nesta matriz nessa hora.
 | Responder pendência, enviar NF | ✅ | | | | |
-| Processar fora do rascunho | ✅ | ✅ | ✅ | ✅ | |
+| Processar fora do rascunho | ✅ só com `solloOperaEnvio` | ✅ | ✅ | ✅ | |
 | Iniciar conferência, enviar para saneamento, reabrir saneamento | | ✅ | ✅ | ✅ | |
 | Decidir ou reabrir pendência, criar pendência manual, ajuste manual | | ✅ | ✅ | ✅ | |
 | Ciente do fiscal, IMR manual | | | ✅ | ✅ | |
