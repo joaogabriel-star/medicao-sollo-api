@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Ferramenta LOCAL de inspeção estrutural da planilha e do PDF reais (dados-locais/).
+    Imprime só estrutura: títulos de colunas, números de linha e de página, contagens e tipos de layout.
+    Nunca imprime nomes, CPFs, matrículas ou textos de observação.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>MedicaoSollo.Inspecao</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+  </ItemGroup>
+
+  <!-- O PdfPig entra pelo "dotnet add package PdfPig", que grava aqui a versão exata. -->
+
+</Project>
