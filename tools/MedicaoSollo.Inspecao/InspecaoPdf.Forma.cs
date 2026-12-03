@@ -16,8 +16,12 @@ namespace MedicaoSollo.Inspecao;
 /// </summary>
 internal static partial class InspecaoPdf
 {
-    private const double FracaoVocabularioForma = 0.03;
     private const int MaximoFormasPorColuna = 12;
+    private const int MaximoFormasObservacoes = 45;
+
+    /// <summary>Rótulos e conectivos com menos de 3 letras que podem sair sem máscara (não identificam ninguém).</summary>
+    private static readonly HashSet<string> TokensCurtosSeguros =
+        ["H.E.", "B.H.", "HE.", "COB.", "COB.:", "SUB.", "SUB.:", "DE", "DA", "DO", "DAS", "DOS", "EM", "AS"];
     private const int MaximoFormasPorBloco = 25;
     private const int MaximoLinhasDoExemplo = 90;
     private const double ToleranciaColuna = 3.0;
@@ -35,9 +39,11 @@ internal static partial class InspecaoPdf
             return;
         }
 
+        ImprimirTextoNaoHorizontal(documento, cartoes);
+
         var vocabulario = VocabularioSeguro(cartoes);
         string Mascarar(string token) =>
-            vocabulario.Contains(token) || !token.Any(char.IsLetterOrDigit) ? token
+            vocabulario.Contains(token) || TokensCurtosSeguros.Contains(token) || !token.Any(char.IsLetterOrDigit) ? token
             : RegexTemDigito().IsMatch(token) ? new string(token.Select(c => char.IsDigit(c) ? '9' : char.IsLetter(c) ? 'a' : c).ToArray())
             : "▒";
 
@@ -50,7 +56,7 @@ internal static partial class InspecaoPdf
 
         foreach (var info in cartoes)
         {
-            var linhas = AgruparEmLinhas(documento.GetPage(info.Numero).GetWords().ToList())
+            var linhas = AgruparEmLinhas(Horizontais(documento.GetPage(info.Numero).GetWords()))
                 .Select(l => l.OrderBy(p => p.BoundingBox.Left).ToList())
                 .ToList();
             var iCabecalho = linhas.FindIndex(l => l.Any(p => Norm(p) == "DATA") && l.Any(p => Norm(p) == "DIA"));
@@ -107,9 +113,13 @@ internal static partial class InspecaoPdf
         }
 
         Console.WriteLine("==================== FORMA DOS CARTÕES (passo 4) ====================");
-        Console.WriteLine($"Vocabulário sem máscara (>= {FracaoVocabulario:P0} dos cartões, ou termo de ponto em >= {FracaoVocabularioForma:P0}; " +
+        Console.WriteLine($"Vocabulário sem máscara (>= {FracaoVocabulario:P0} dos cartões, ou termo de ponto da lista fixa; " +
                           $"3+ letras, sem dígito, fora dos nomes): {vocabulario.Count} palavras. Demais palavras: ▒; dígitos: 9; letras junto de dígitos: a.");
-        Console.WriteLine($"Linhas de grade (começam com dd/mm): {diasPorCartao.Sum()} em {diasPorCartao.Count} cartões; " +
+        var termos = TermosDePonto.Where(vocabulario.Contains)
+            .Select(t => (Termo: t, Cartoes: cartoes.Count(c => c.Vocabulario.Contains(t))))
+            .OrderByDescending(x => x.Cartoes);
+        Console.WriteLine($"Termos de ponto achados (cartões): {string.Join(" | ", termos.Select(x => $"{x.Termo} {x.Cartoes}"))}");
+        Console.WriteLine($"Linhas de grade (começam com dd/mm):{diasPorCartao.Sum()} em {diasPorCartao.Count} cartões; " +
                           $"por cartão: {string.Join("; ", diasPorCartao.GroupBy(d => d).OrderBy(g => g.Key).Select(g => $"{g.Key} linhas: {g.Count()}"))}");
 
         foreach (var layout in exemplos.Keys.Order())
@@ -126,11 +136,12 @@ internal static partial class InspecaoPdf
             ImprimirBloco("Formas das linhas ENTRE linhas de data (continuação), por coluna", continuacoes.GetValueOrDefault(layout));
             ImprimirBloco("Formas das linhas ABAIXO da última data (rodapé)", rodapes.GetValueOrDefault(layout));
 
-            Console.WriteLine($"Formas por coluna nas linhas de data (até {MaximoFormasPorColuna} por coluna):");
+            Console.WriteLine($"Formas por coluna nas linhas de data (até {MaximoFormasPorColuna} por coluna; OBSERVACOES até {MaximoFormasObservacoes}):");
             foreach (var ((l, coluna), formas) in porColuna.Where(kv => kv.Key.Layout == layout))
             {
                 Console.WriteLine($"  [{coluna}] {formas.Count} forma(s) distinta(s)");
-                foreach (var (forma, quantidade) in formas.OrderByDescending(kv => kv.Value).Take(MaximoFormasPorColuna))
+                var limite = coluna == "OBSERVACOES" ? MaximoFormasObservacoes : MaximoFormasPorColuna;
+                foreach (var (forma, quantidade) in formas.OrderByDescending(kv => kv.Value).Take(limite))
                 {
                     Console.WriteLine($"    {quantidade,6}  {forma}");
                 }
@@ -153,8 +164,82 @@ internal static partial class InspecaoPdf
         "ENTRADA", "SAIDA", "INTERVALO", "ALMOCO", "NOJO", "GALA", "CASAMENTO", "OBITO", "DOACAO", "SANGUE",
         "ELEITORAL", "JURI", "SUSPENSAO", "ADVERTENCIA", "ADMISSAO", "DEMISSAO", "DESLIGAMENTO", "RESCISAO",
         "AUSENCIA", "ATRASO", "ATRASOS", "PONTO", "JORNADA", "ESCALA", "PLANTAO", "SOBREAVISO", "NOTURNO",
-        "SEG", "TER", "QUA", "QUI", "SEX", "SAB", "DOM",
+        "SEG", "TER", "QUA", "QUI", "SEX", "SAB", "DOM", "COB.:", "SUB.:",
     ];
+
+    /// <summary>
+    /// O texto fora do corpo (girado ou na margem direita, onde fica o carimbo): quantos cartões têm, onde fica, se contém os
+    /// marcadores de assinatura e a forma dele com cada sequência de letras trocada por ▒. Nunca o texto.
+    /// </summary>
+    private static void ImprimirTextoNaoHorizontal(PdfDocument documento, List<InfoPagina> cartoes)
+    {
+        string[] marcadores = ["ASSINADO", "DIGITALMENTE", "ICP", "BRASIL", "HASH", "TIRVU", "SOLLO", "CPF", "VALIDA", "HTTP"];
+        var comTexto = new List<int>();
+        var orientacoes = new Dictionary<string, int>(StringComparer.Ordinal);
+        var formas = new Dictionary<string, int>(StringComparer.Ordinal);
+        var porMarcador = marcadores.ToDictionary(m => m, _ => 0, StringComparer.Ordinal);
+        double xMin = double.MaxValue, xMax = double.MinValue;
+        var palavrasPorCartao = new List<int>();
+
+        foreach (var info in cartoes)
+        {
+            var naoHorizontais = documento.GetPage(info.Numero).GetWords()
+                .Where(p => !DoCorpo(p))
+                .ToList();
+            if (naoHorizontais.Count == 0)
+            {
+                continue;
+            }
+
+            comTexto.Add(info.Numero);
+            palavrasPorCartao.Add(naoHorizontais.Count);
+            foreach (var p in naoHorizontais)
+            {
+                orientacoes[p.TextOrientation.ToString()] = orientacoes.GetValueOrDefault(p.TextOrientation.ToString()) + 1;
+                xMin = Math.Min(xMin, p.BoundingBox.Left);
+                xMax = Math.Max(xMax, p.BoundingBox.Right);
+            }
+
+            // Em memória só: as duas ordens de leitura possíveis do texto girado.
+            var deCimaParaBaixo = string.Concat(naoHorizontais.OrderByDescending(p => p.BoundingBox.Bottom).Select(Norm));
+            var deBaixoParaCima = string.Concat(naoHorizontais.OrderBy(p => p.BoundingBox.Bottom).Select(Norm));
+            foreach (var m in marcadores)
+            {
+                if (deCimaParaBaixo.Contains(m, StringComparison.Ordinal) || deBaixoParaCima.Contains(m, StringComparison.Ordinal))
+                {
+                    porMarcador[m]++;
+                }
+            }
+
+            var forma = RegexSequenciaDeLetras().Replace(RegexDigito().Replace(deBaixoParaCima, "9"), "▒");
+            formas[forma] = formas.GetValueOrDefault(forma) + 1;
+        }
+
+        Console.WriteLine($"==================== TEXTO FORA DO CORPO NOS CARTÕES (girado ou com x >= {MargemDireita}) ====================");
+        var sem = cartoes.Select(c => c.Numero).Except(comTexto).ToList();
+        Console.WriteLine($"Cartões com texto fora do corpo: {comTexto.Count}; sem: {sem.Count} (págs. {Texto.Intervalos(sem)})");
+        if (comTexto.Count == 0)
+        {
+            return;
+        }
+
+        Console.WriteLine($"  Orientação das palavras: {string.Join("; ", orientacoes.Select(kv => $"{kv.Key} {kv.Value}"))}");
+        Console.WriteLine($"  x de {xMin:0} a {xMax:0}; palavras por cartão: mín {palavrasPorCartao.Min()}, máx {palavrasPorCartao.Max()}");
+        Console.WriteLine($"  Cartões cujo texto girado contém (em alguma ordem de leitura): {string.Join(" | ", porMarcador.Select(kv => $"{kv.Key} {kv.Value}"))}");
+        Console.WriteLine($"  Formas (letras seguidas → ▒, dígitos → 9, de baixo para cima), até 8:");
+        foreach (var (forma, quantidade) in formas.OrderByDescending(kv => kv.Value).Take(8))
+        {
+            Console.WriteLine($"    {quantidade,6}  {forma}");
+        }
+
+        Console.WriteLine();
+    }
+
+    [GeneratedRegex(@"\p{L}+")]
+    private static partial Regex RegexSequenciaDeLetras();
+
+    [GeneratedRegex(@"\d")]
+    private static partial Regex RegexDigito();
 
     /// <summary>
     /// Palavras que podem sair sem máscara: com 3+ letras, sem dígito, em pelo menos metade dos cartões ou na lista
@@ -172,7 +257,7 @@ internal static partial class InspecaoPdf
         return cartoes.SelectMany(c => c.Vocabulario)
             .GroupBy(p => p, StringComparer.Ordinal)
             .Where(g => g.Count() >= cartoes.Count * FracaoVocabulario
-                        || (g.Count() >= cartoes.Count * FracaoVocabularioForma && TermosDePonto.Contains(g.Key)))
+                        || TermosDePonto.Contains(g.Key))
             .Select(g => g.Key)
             .Where(p => !RegexTemDigito().IsMatch(p) && p.Count(char.IsLetter) >= 3)
             .Where(p => Texto.Limpar(p).Split(' ', StringSplitOptions.RemoveEmptyEntries).All(w => !pedacosDeNome.Contains(w)))

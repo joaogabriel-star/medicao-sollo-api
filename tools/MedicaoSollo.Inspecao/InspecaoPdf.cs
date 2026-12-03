@@ -86,7 +86,10 @@ internal static partial class InspecaoPdf
         var textoJunto = string.Join(' ', normalizadas);
         var textoSemEspacos = string.Concat(normalizadas);
         var linhas = AgruparEmLinhas(palavras);
-        var linhaGrade = linhas.FirstOrDefault(l =>
+        // A grade e o cabeçalho só com texto horizontal: há um carimbo vertical na margem direita que, letra a letra,
+        // cai nas mesmas linhas y e virava "coluna" falsa.
+        var linhasHorizontais = AgruparEmLinhas(Horizontais(palavras));
+        var linhaGrade = linhasHorizontais.FirstOrDefault(l =>
             l.Any(p => Norm(p) == "DATA") && l.Any(p => Norm(p) == "DIA"));
 
         // Texto em ordem de leitura (linha a linha, da esquerda para a direita), só letras e dígitos: para achar nomes.
@@ -140,7 +143,7 @@ internal static partial class InspecaoPdf
             textoLimpo,
             cpfs,
             tipo == TipoPagina.C ? cpfs.FirstOrDefault() : null,
-            tipo == TipoPagina.C ? ExtrairNome(linhas) : null);
+            tipo == TipoPagina.C ? ExtrairNome(linhasHorizontais) : null);
     }
 
     /// <summary>Palavras à direita do rótulo "NOME", na mesma linha, até o próximo rótulo. Só para contagem.</summary>
@@ -190,11 +193,18 @@ internal static partial class InspecaoPdf
         Console.WriteLine($"  Cartões com CPF lido no texto: {cartoes.Count(c => c.CpfDoCartao is not null)}; CPFs distintos: {cartoes.Select(c => c.CpfDoCartao).Where(c => c is not null).Distinct().Count()}");
         Console.WriteLine($"  Cartões com nome lido após o rótulo NOME (2+ palavras): {cartoes.Count(c => c.NomeDoCartao is not null)}");
 
-        // Marcadores da assinatura, sem espaços (o Tirvu espaça as letras dessa linha).
+        // Marcadores da assinatura, sem espaços. Além do negrito em trincas (já desfeito), alguns cartões vêm com
+        // cada letra DOBRADA ("IICCPP--BBRRAASSIILL"): conta as duas formas.
         foreach (var marcador in new[] { "ASSINADODIGITALMENTE", "ICP-BRASIL", "HASH:" })
         {
-            var sem = cartoes.Where(c => !c.TextoSemEspacos.Contains(marcador, StringComparison.Ordinal)).Select(c => c.Numero).ToList();
-            Console.WriteLine($"  Cartões com '{marcador}': {cartoes.Count - sem.Count}; sem: {sem.Count} (págs. {Texto.Intervalos(sem)})");
+            var dobrado = string.Concat(marcador.Select(c => $"{c}{c}"));
+            var normal = cartoes.Where(c => c.TextoSemEspacos.Contains(marcador, StringComparison.Ordinal)).ToList();
+            var soDobrado = cartoes.Where(c => !c.TextoSemEspacos.Contains(marcador, StringComparison.Ordinal)
+                                               && c.TextoSemEspacos.Contains(dobrado, StringComparison.Ordinal)).Select(c => c.Numero).ToList();
+            var sem = cartoes.Where(c => !c.TextoSemEspacos.Contains(marcador, StringComparison.Ordinal)
+                                         && !c.TextoSemEspacos.Contains(dobrado, StringComparison.Ordinal)).Select(c => c.Numero).ToList();
+            Console.WriteLine($"  Cartões com '{marcador}': {normal.Count}; só com letras dobradas: {soDobrado.Count} (págs. {Texto.Intervalos(soDobrado)}); " +
+                              $"sem nenhum: {sem.Count} (págs. {Texto.Intervalos(sem)})");
         }
 
         Console.WriteLine($"  'Cob.:' {cartoes.Sum(p => p.Cob)} ocorrência(s) em {cartoes.Count(p => p.Cob > 0)} cartão(ões); " +
@@ -485,6 +495,16 @@ internal static partial class InspecaoPdf
     }
 
     private static string Norm(Word palavra) => Texto.Normalizar(Destriplicar(palavra.Text));
+
+    /// <summary>Começo da margem direita: o texto mais à direita do corpo (hora de emissão) começa em x ≈ 547.</summary>
+    private const double MargemDireita = 575;
+
+    /// <summary>Palavras do corpo: horizontais e fora da margem direita (onde fica o carimbo vertical).</summary>
+    private static List<Word> Horizontais(IEnumerable<Word> palavras) =>
+        palavras.Where(DoCorpo).ToList();
+
+    private static bool DoCorpo(Word p) =>
+        p.TextOrientation == TextOrientation.Horizontal && p.BoundingBox.Left < MargemDireita;
 
     private static string SoDigitos(string texto) => new(texto.Where(char.IsDigit).ToArray());
 
