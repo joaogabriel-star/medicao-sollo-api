@@ -64,7 +64,7 @@ Este documento é o **acordo entre backend e frontend**. Se uma das duas sessõe
 | Erros | `application/problem+json` (RFC 7807, `ProblemDetails` do ASP.NET). Validações em `errors: { campo: [mensagens] }` |
 | Enums | Strings em `PascalCase` no JSON (`"EmSaneamento"`), nunca números |
 | Arquivos | Upload em `multipart/form-data`. Download por **URL assinada** do Supabase, com validade de 5 min |
-| Auditoria | Todo `GET` que devolve dados pessoais e toda escrita geram um `LogAcesso` (cláusula 11.10) |
+| Auditoria | Todo `GET` que devolve dados pessoais e toda escrita geram um `LogAcesso` (cláusula 11.10). Desde a v0.7 isso inclui `GET /competencias/{id}`, porque o `ArquivoDto.colaborador` traz nome e CPF mascarado |
 
 ### 1.1 Dados anonimizados (D8)
 
