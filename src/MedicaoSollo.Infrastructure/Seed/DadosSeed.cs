@@ -185,6 +185,7 @@ internal static class DadosSeed
         CargosSemCoberturaFerias = cargosSemCoberturaFerias.ToList(), // R17
         VigenciaGlosaDispensa = "2026-09", // D5
         RestringirValoresSollo = false, // D24: a Sollo vê glosa e medição
+        SolloOperaEnvio = false, // v0.7 (revisão de 03/12): até a Fase 3, a fiscalização opera o envio
     };
 
     /// <param name="experiencia">Experiência total mínima, em meses.</param>

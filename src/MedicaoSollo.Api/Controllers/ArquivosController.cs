@@ -24,6 +24,7 @@ namespace MedicaoSollo.Api.Controllers;
 /// <item>O mesmo SHA-256 de novo não cria versão: devolve o registro existente (200) e o torna vigente outra vez,
 /// mesmo que estivesse desativado ou excluído.</item>
 /// <item>Excluir a versão vigente não reativa outra: a competência fica sem aquele arquivo até um novo envio.</item>
+/// <item>Enviar e excluir: O F G sempre; a Sollo só com <c>solloOperaEnvio</c> (v0.7, revisão de 03/12). Ler e baixar: todos.</item>
 /// </list>
 /// </summary>
 public sealed class ArquivosController(
@@ -41,7 +42,7 @@ public sealed class ArquivosController(
 
     /// <summary>Planilha atual da Sollo (xlsx, até 20 MB). Substitui a versão anterior, que continua guardada.</summary>
     [HttpPost("api/v1/competencias/{id:guid}/arquivos/planilha")]
-    [Authorize(Policy = Politicas.SolloECoseg)]
+    [Authorize(Policy = Politicas.OperarEnvio)]
     [Auditar("Arquivo")]
     [RequestSizeLimit(RegrasUpload.LimitePlanilha + RegrasUpload.FolgaMultipart)]
     [RequestFormLimits(MultipartBodyLengthLimit = RegrasUpload.LimitePlanilha + RegrasUpload.FolgaMultipart)]
@@ -53,7 +54,7 @@ public sealed class ArquivosController(
 
     /// <summary>PDF único de ponto e atestados (até 100 MB), guardado sem alteração.</summary>
     [HttpPost("api/v1/competencias/{id:guid}/arquivos/ponto")]
-    [Authorize(Policy = Politicas.SolloECoseg)]
+    [Authorize(Policy = Politicas.OperarEnvio)]
     [Auditar("Arquivo")]
     [RequestSizeLimit(RegrasUpload.LimitePonto + RegrasUpload.FolgaMultipart)]
     [RequestFormLimits(MultipartBodyLengthLimit = RegrasUpload.LimitePonto + RegrasUpload.FolgaMultipart)]
@@ -68,7 +69,7 @@ public sealed class ArquivosController(
     /// Campos: tipoAnexo (obrigatório), colaboradorId e data (AAAA-MM-DD), opcionais.
     /// </summary>
     [HttpPost("api/v1/competencias/{id:guid}/arquivos/anexos")]
-    [Authorize(Policy = Politicas.SolloECoseg)]
+    [Authorize(Policy = Politicas.OperarEnvio)]
     [Auditar("Arquivo")]
     [RequestSizeLimit(RegrasUpload.LimiteAnexo + RegrasUpload.FolgaMultipart)]
     [RequestFormLimits(MultipartBodyLengthLimit = RegrasUpload.LimiteAnexo + RegrasUpload.FolgaMultipart)]
@@ -183,7 +184,7 @@ public sealed class ArquivosController(
 
     /// <summary>Exclusão lógica, só em Rascunho. Não reativa a versão anterior.</summary>
     [HttpDelete("api/v1/arquivos/{arquivoId:guid}")]
-    [Authorize(Policy = Politicas.SolloECoseg)]
+    [Authorize(Policy = Politicas.OperarEnvio)]
     [Auditar("Arquivo", ParametroId = "arquivoId")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -192,6 +193,11 @@ public sealed class ArquivosController(
         if (await CarregarAcessivelAsync(arquivoId, ct) is not { } acessivel)
         {
             return NaoEncontrado("Arquivo");
+        }
+
+        if (await ExigirOperacaoEnvioAsync(db, acessivel.Competencia.ContratoId, ct) is { } proibido)
+        {
+            return proibido;
         }
 
         if (acessivel.Competencia.Status != StatusCompetencia.Rascunho)
@@ -222,6 +228,11 @@ public sealed class ArquivosController(
         if (competencia is null || !PodeAcessarContrato(competencia.ContratoId))
         {
             return NaoEncontrado("Competência");
+        }
+
+        if (await ExigirOperacaoEnvioAsync(db, competencia.ContratoId, ct) is { } proibido)
+        {
+            return proibido;
         }
 
         if (!StatusQueAceitamEnvio.Contains(competencia.Status))

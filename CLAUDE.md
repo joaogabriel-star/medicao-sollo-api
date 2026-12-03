@@ -91,6 +91,14 @@ tests/MedicaoSollo.Tests/
    front mostrar "Restrito" sem adivinhar. Use `Competencia.ValoresVisiveisPara(perfil, restringirValoresSollo)` (e `valoresRestritos = !isso`);
    o flag vem de `db.RestringeValoresSolloAsync(contratoId, ct)` (`Comum/ConsultasContrato.cs`). Todo DTO novo com valor de conferência
    precisa passar por essa checagem e ganhar teste em `RestricaoValoresSolloTests`, **cobrindo o parâmetro ligado e desligado**.
+10. **Quem opera o envio (docs/02 v0.7, revisão de 03/12)**: parâmetro `ParametrosContrato.SolloOperaEnvio` (`solloOperaEnvio`),
+   **padrão `false`**; liga na Fase 3 (D26). Desligado, só O F G criam competência, enviam e excluem arquivos, processam
+   (em qualquer status) e enviam; a Sollo também não vê vínculos e páginas anexas. Regra única em `Domain/Contratos/OperacaoEnvio.cs`,
+   usada pela máquina de estados (`acoesPermitidas` recebe o flag; vem no `CompetenciaResumoDto` e o Detalhe herda),
+   por `ContratoDto.acoesPermitidas` (`"criar-competencia"`) e pelos controllers: rota com
+   `[Authorize(Policy = Politicas.OperarEnvio)]` + `ExigirOperacaoEnvioAsync` (403 para a Sollo, depois do 404 de contrato).
+   O flag vem de `db.SolloOperaEnvioAsync` ou `db.ParametrosDeFaseAsync`. Testes em `SolloOperaEnvioTests`, **ligado e desligado**
+   (`fixture.LigarSolloOperaEnvioAsync()` com `await using`). Em testes de integração, crie competências como Fiscal/Operador/Gestor.
 
 ## Convenções de código
 

@@ -266,17 +266,20 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
             .Where(c => c.Id == competenciaId)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, status)));
 
-    /// <summary>Cria a competência pela API (como Sollo) e grava 2 ocorrências de cobertura no IMR, direto no banco.</summary>
+    /// <summary>
+    /// Cria a competência pela API (como Fiscal: na Fase 1 a Sollo não cria) e grava 2 ocorrências de cobertura
+    /// no IMR, direto no banco.
+    /// </summary>
     private async Task<Guid> CriarCompetenciaComImrAsync(string mes)
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
-        using var sollo = await fixture.CriarClienteAutenticadoAsync("sollo@teste.local");
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
 
-        var resposta = await sollo.PostAsJsonAsync($"/api/v1/contratos/{contratoId}/competencias", new { mes });
+        var resposta = await fiscal.PostAsJsonAsync($"/api/v1/contratos/{contratoId}/competencias", new { mes });
         if (resposta.StatusCode == HttpStatusCode.Conflict)
         {
             // Já criada por outro teste da mesma execução: reaproveita.
-            var lista = await sollo.GetFromJsonAsync<List<CompetenciaResumoDto>>($"/api/v1/contratos/{contratoId}/competencias", ApiFixture.Json);
+            var lista = await fiscal.GetFromJsonAsync<List<CompetenciaResumoDto>>($"/api/v1/contratos/{contratoId}/competencias", ApiFixture.Json);
             return lista!.Single(c => c.Mes == mes).Id;
         }
 

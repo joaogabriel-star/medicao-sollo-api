@@ -63,7 +63,8 @@ $b = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Create
 ```
 
 Em servidor (Railway), use variáveis de ambiente com `__` no lugar de `:`:
-`ConnectionStrings__Default`, `Jwt__Chave`, `SEED_DEFAULT_PASSWORD`, `Cors__Origins`.
+`ConnectionStrings__Default`, `Jwt__Chave`, `SEED_DEFAULT_PASSWORD`, `Armazenamento__Pasta`, `Armazenamento__ChaveUrl`,
+`Cors__Origins`.
 
 ### 3. Restaurar as ferramentas e compilar
 
@@ -169,13 +170,13 @@ docs/                           SOMENTE LEITURA: cópia do escopo e do contrato 
 | POST | `/api/v1/auth/login` | público |
 | GET | `/api/v1/auth/me` | todos |
 | GET | `/api/v1/contratos` · `/api/v1/contratos/{id}` | todos |
-| GET / PUT | `/api/v1/contratos/{id}/parametros` (inclui `restringirValoresSollo`, padrão `false`) | O F G L / G |
+| GET / PUT | `/api/v1/contratos/{id}/parametros` (inclui `restringirValoresSollo` e `solloOperaEnvio`, ambos padrão `false`) | O F G L / G |
 | GET | `/api/v1/contratos/{id}/cargos` | todos |
 | POST | `/api/v1/contratos/{id}/cargos/{cargoId}/valores` | G |
 | PUT | `/api/v1/contratos/{id}/cargos/{cargoId}/requisitos` | G |
 | GET | `/api/v1/contratos/{id}/colaboradores` · `/api/v1/colaboradores/{id}` | O F G L |
 | PUT | `/api/v1/colaboradores/{id}/qualificacoes` | O F G |
-| GET / POST | `/api/v1/contratos/{id}/competencias` | todos / S O F G (v0.7) |
+| GET / POST | `/api/v1/contratos/{id}/competencias` | todos / O F G (S só com `solloOperaEnvio`) |
 | GET | `/api/v1/competencias/{id}` | todos |
 | GET | `/api/v1/competencias/{id}/medicao/totais` | todos (a Sollo recebe 403 antes de `Fechada`, **se** o contrato tiver `restringirValoresSollo = true`) |
 | GET | `/api/v1/auditoria` | G |
@@ -184,8 +185,12 @@ docs/                           SOMENTE LEITURA: cópia do escopo e do contrato 
 
 | Método | Rota | Perfis |
 |---|---|---|
-| POST | `/api/v1/competencias/{id}/arquivos/planilha` · `/ponto` · `/anexos` (multipart, campo `arquivo`) | S O F G |
+| POST | `/api/v1/competencias/{id}/arquivos/planilha` · `/ponto` · `/anexos` (multipart, campo `arquivo`) | O F G (S só com `solloOperaEnvio`) |
 | GET | `/api/v1/competencias/{id}/arquivos` (`?tipo=`) | todos |
 | GET | `/api/v1/arquivos/{id}/download` → `{ url, expiraEm }` | todos |
 | GET | `/api/v1/arquivos/conteudo?t=` (URL temporária, sem login) | — |
-| DELETE | `/api/v1/arquivos/{id}` (só em `Rascunho`) | S O F G |
+| DELETE | `/api/v1/arquivos/{id}` (só em `Rascunho`) | O F G (S só com `solloOperaEnvio`) |
+
+`solloOperaEnvio` é um parâmetro do contrato (padrão `false`: a fiscalização opera o envio; liga na Fase 3). Desligado,
+a Sollo também não processa em nenhum status. Os botões do front vêm de `acoesPermitidas`: o da competência (na lista
+e no detalhe) e o do contrato (`"criar-competencia"`).

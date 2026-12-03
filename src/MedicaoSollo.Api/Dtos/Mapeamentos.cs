@@ -18,8 +18,10 @@ public static class Mapeamentos
         a.Id, a.Tipo, a.TipoAnexo, a.NomeOriginal, a.TamanhoBytes, a.Sha256, a.Versao, a.Vigente,
         a.ColaboradorId, a.Data, enviadoPor, a.EnviadoEm);
 
-    public static ContratoDto ParaDto(this Contrato c) =>
-        new(c.Id, c.Numero, c.Contratante, c.Contratada, c.CnpjContratada, c.Objeto, c.VigenciaInicio, c.VigenciaFim);
+    /// <param name="perfil">Perfil do usuário do token: define <c>acoesPermitidas</c>.</param>
+    public static ContratoDto ParaDto(this Contrato c, Perfil perfil) =>
+        new(c.Id, c.Numero, c.Contratante, c.Contratada, c.CnpjContratada, c.Objeto, c.VigenciaInicio, c.VigenciaFim,
+            AcaoContratoExtensions.AcoesPermitidas(perfil, c.Parametros.SolloOperaEnvio));
 
     public static ParametrosDto ParaDto(this ParametrosContrato p) => new(
         p.DivisorHoraDia,
@@ -30,7 +32,8 @@ public static class Mapeamentos
         p.ToleranciaChegadaCoberturaMinutos,
         p.CargosSemCoberturaFerias.ToList(),
         p.VigenciaGlosaDispensa,
-        p.RestringirValoresSollo);
+        p.RestringirValoresSollo,
+        p.SolloOperaEnvio);
 
     public static ParametrosContrato ParaDominio(this ParametrosDto d) => new()
     {
@@ -53,6 +56,7 @@ public static class Mapeamentos
         CargosSemCoberturaFerias = (d.CargosSemCoberturaFerias ?? []).Distinct().ToList(),
         VigenciaGlosaDispensa = d.VigenciaGlosaDispensa ?? string.Empty,
         RestringirValoresSollo = d.RestringirValoresSollo,
+        SolloOperaEnvio = d.SolloOperaEnvio,
     };
 
     /// <param name="dataReferencia">Data para escolher o valor vigente (normalmente hoje).</param>

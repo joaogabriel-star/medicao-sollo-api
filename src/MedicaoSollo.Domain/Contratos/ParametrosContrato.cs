@@ -41,6 +41,14 @@ public sealed class ParametrosContrato
     /// </summary>
     public bool RestringirValoresSollo { get; set; }
 
+    /// <summary>
+    /// docs/02 v0.7 (revisão de 03/12): quando <c>true</c> (Fase 3 em diante, D26), a Sollo também cria competência,
+    /// envia e exclui arquivos, processa, envia e vê vínculos e páginas anexas. Padrão <c>false</c> (a fiscalização
+    /// opera o envio). Parâmetros gravados antes deste campo existir são lidos como <c>false</c>.
+    /// Regra em <see cref="OperacaoEnvio"/>.
+    /// </summary>
+    public bool SolloOperaEnvio { get; set; }
+
     /// <summary>Desconto percentual do IMR para uma pontuação, segundo as faixas.</summary>
     public decimal DescontoImrPercentual(int pontos)
     {

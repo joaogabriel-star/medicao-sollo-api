@@ -1,6 +1,8 @@
 using MedicaoSollo.Api.Auditoria;
 using MedicaoSollo.Api.Autenticacao;
+using MedicaoSollo.Domain.Contratos;
 using MedicaoSollo.Domain.Enums;
+using MedicaoSollo.Infrastructure.Persistencia;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -30,6 +32,20 @@ public abstract class ApiControllerBase : ControllerBase
 
     protected ObjectResult Proibido(string detalhe) =>
         Problem(statusCode: StatusCodes.Status403Forbidden, title: "Acesso negado", detail: detalhe);
+
+    /// <summary>
+    /// Segunda camada da policy <see cref="Politicas.OperarEnvio"/>: na Fase 1 (<c>solloOperaEnvio = false</c>), a Sollo
+    /// recebe 403. Devolve <c>null</c> quando pode seguir. Chame DEPOIS de conferir o acesso ao contrato (404 vem antes).
+    /// </summary>
+    protected async Task<ObjectResult?> ExigirOperacaoEnvioAsync(MedicaoSolloDbContext db, Guid contratoId, CancellationToken ct)
+    {
+        if (OperacaoEnvio.Permitida(PerfilUsuario, await db.SolloOperaEnvioAsync(contratoId, ct)))
+        {
+            return null;
+        }
+
+        return Proibido("Neste contrato, o envio da competência é operado pela fiscalização (parâmetro solloOperaEnvio desligado).");
+    }
 
     protected ObjectResult Conflito(string detalhe) =>
         Problem(statusCode: StatusCodes.Status409Conflict, title: "Conflito", detail: detalhe);

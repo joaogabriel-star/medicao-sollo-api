@@ -32,7 +32,7 @@ public sealed class CompetenciaTests
     {
         var c = Nova();
 
-        c.Executar(AcaoCompetencia.Enviar, Perfil.Sollo, Usuario, Agora.AddHours(1));
+        c.Executar(AcaoCompetencia.Enviar, Perfil.Fiscal, solloOperaEnvio: false, Usuario, Agora.AddHours(1));
 
         c.Status.ShouldBe(StatusCompetencia.Enviada);
         c.AtualizadaEm.ShouldBe(Agora.AddHours(1));
@@ -48,11 +48,32 @@ public sealed class CompetenciaTests
         var c = Nova();
 
         // Leitura nunca transiciona (desde a v0.7, o Gestor pode enviar).
-        Should.Throw<TransicaoInvalidaException>(() => c.Executar(AcaoCompetencia.Enviar, Perfil.Leitura, Usuario, Agora));
+        Should.Throw<TransicaoInvalidaException>(() => c.Executar(AcaoCompetencia.Enviar, Perfil.Leitura, solloOperaEnvio: true, Usuario, Agora));
 
         c.Status.ShouldBe(StatusCompetencia.Rascunho);
         c.Historico.Count.ShouldBe(1);
         c.AtualizadaEm.ShouldBe(Agora);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Sollo_so_envia_o_rascunho_com_o_parametro_ligado(bool solloOperaEnvio)
+    {
+        var c = Nova();
+
+        if (solloOperaEnvio)
+        {
+            c.Executar(AcaoCompetencia.Enviar, Perfil.Sollo, solloOperaEnvio, Usuario, Agora.AddHours(1));
+            c.Status.ShouldBe(StatusCompetencia.Enviada);
+        }
+        else
+        {
+            Should.Throw<TransicaoInvalidaException>(() => c.Executar(AcaoCompetencia.Enviar, Perfil.Sollo, solloOperaEnvio, Usuario, Agora));
+            c.Status.ShouldBe(StatusCompetencia.Rascunho);
+        }
+
+        c.AcoesPermitidas(Perfil.Sollo, solloOperaEnvio).ShouldBeEmpty(); // depois de enviada, ou na Fase 1
     }
 
     [Fact]
@@ -60,7 +81,7 @@ public sealed class CompetenciaTests
     {
         var c = Nova();
 
-        c.Executar(AcaoCompetencia.Processar, Perfil.Sollo, Usuario, Agora.AddMinutes(5));
+        c.Executar(AcaoCompetencia.Processar, Perfil.Operador, solloOperaEnvio: false, Usuario, Agora.AddMinutes(5));
 
         c.Status.ShouldBe(StatusCompetencia.Rascunho);
         c.Historico.Count.ShouldBe(1);
@@ -72,16 +93,18 @@ public sealed class CompetenciaTests
         var c = Nova();
         var t = Agora;
 
-        c.Executar(AcaoCompetencia.Enviar, Perfil.Sollo, Usuario, t = t.AddHours(1));
-        c.Executar(AcaoCompetencia.IniciarConferencia, Perfil.Operador, Usuario, t = t.AddHours(1));
-        c.Executar(AcaoCompetencia.EnviarSaneamento, Perfil.Fiscal, Usuario, t = t.AddHours(1));
-        c.Executar(AcaoCompetencia.Responder, Perfil.Sollo, Usuario, t = t.AddHours(1));
-        c.Executar(AcaoCompetencia.ReabrirSaneamento, Perfil.Operador, Usuario, t = t.AddHours(1));
-        c.Executar(AcaoCompetencia.Responder, Perfil.Sollo, Usuario, t = t.AddHours(1));
-        c.Executar(AcaoCompetencia.Fechar, Perfil.Gestor, Usuario, t = t.AddHours(1));
-        c.Executar(AcaoCompetencia.AutorizarNf, Perfil.Gestor, Usuario, t = t.AddHours(1));
-        c.Executar(AcaoCompetencia.RegistrarNotaFiscal, Perfil.Sollo, Usuario, t = t.AddHours(1));
-        c.Executar(AcaoCompetencia.EncaminharSei, Perfil.Fiscal, Usuario, t.AddHours(1));
+        // Fase 1 (solloOperaEnvio = false): a fiscalização envia; a Sollo responde e registra a NF.
+        const bool fase1 = false;
+        c.Executar(AcaoCompetencia.Enviar, Perfil.Operador, fase1, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.IniciarConferencia, Perfil.Operador, fase1, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.EnviarSaneamento, Perfil.Fiscal, fase1, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.Responder, Perfil.Sollo, fase1, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.ReabrirSaneamento, Perfil.Operador, fase1, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.Responder, Perfil.Sollo, fase1, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.Fechar, Perfil.Gestor, fase1, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.AutorizarNf, Perfil.Gestor, fase1, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.RegistrarNotaFiscal, Perfil.Sollo, fase1, Usuario, t = t.AddHours(1));
+        c.Executar(AcaoCompetencia.EncaminharSei, Perfil.Fiscal, fase1, Usuario, t.AddHours(1));
 
         c.Status.ShouldBe(StatusCompetencia.EncaminhadaSei);
         c.Historico.Select(h => h.Para).ShouldBe(new[]
@@ -134,5 +157,11 @@ public sealed class CompetenciaTests
     public void Parametros_novos_nao_restringem_a_sollo()
     {
         new MedicaoSollo.Domain.Contratos.ParametrosContrato().RestringirValoresSollo.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Parametros_novos_comecam_na_fase_1_sem_a_sollo_operar_o_envio()
+    {
+        new MedicaoSollo.Domain.Contratos.ParametrosContrato().SolloOperaEnvio.ShouldBeFalse();
     }
 }

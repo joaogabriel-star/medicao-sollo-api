@@ -89,6 +89,32 @@ public sealed class ApiFixture : IAsyncLifetime
         return contratos!.Single(c => c.Numero == "22/2025").Id;
     }
 
+    /// <summary>
+    /// Liga <c>solloOperaEnvio</c> no contrato do seed (pela API, como o Gestor) e devolve algo que o desliga no fim
+    /// do teste: o padrão é desligado (Fase 1) e o banco é compartilhado pela coleção. Use com <c>await using</c>.
+    /// </summary>
+    public async Task<IAsyncDisposable> LigarSolloOperaEnvioAsync()
+    {
+        await DefinirSolloOperaEnvioAsync(true);
+        return new Restauracao(() => DefinirSolloOperaEnvioAsync(false));
+    }
+
+    private async Task DefinirSolloOperaEnvioAsync(bool valor)
+    {
+        var contratoId = await ContratoSeedIdAsync();
+        var url = $"/api/v1/contratos/{contratoId}/parametros";
+        using var gestor = await CriarClienteAutenticadoAsync("gestor@teste.local");
+
+        var atuais = await gestor.GetFromJsonAsync<ParametrosDto>(url, Json);
+        var resposta = await gestor.PutAsJsonAsync(url, atuais! with { SolloOperaEnvio = valor }, Json);
+        resposta.EnsureSuccessStatusCode();
+    }
+
+    private sealed class Restauracao(Func<Task> restaurar) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => new(restaurar());
+    }
+
     private static JsonSerializerOptions CriarOpcoesJson()
     {
         var opcoes = new JsonSerializerOptions(JsonSerializerDefaults.Web);

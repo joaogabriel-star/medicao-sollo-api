@@ -24,7 +24,7 @@ public sealed class ContratosController(MedicaoSolloDbContext db) : ApiControlle
             .OrderBy(c => c.Numero)
             .ToListAsync(ct);
 
-        return Ok(contratos.Select(c => c.ParaDto()).ToList());
+        return Ok(contratos.Select(c => c.ParaDto(PerfilUsuario)).ToList());
     }
 
     [HttpGet("{contratoId:guid}")]
@@ -36,7 +36,7 @@ public sealed class ContratosController(MedicaoSolloDbContext db) : ApiControlle
         }
 
         var contrato = await db.Contratos.AsNoTracking().SingleOrDefaultAsync(c => c.Id == contratoId, ct);
-        return contrato is null ? NaoEncontrado("Contrato") : Ok(contrato.ParaDto());
+        return contrato is null ? NaoEncontrado("Contrato") : Ok(contrato.ParaDto(PerfilUsuario));
     }
 
     [HttpGet("{contratoId:guid}/parametros")]

@@ -74,10 +74,11 @@ app.Run();
 // Permite que os testes de integração usem WebApplicationFactory<Program>.
 public partial class Program
 {
-    /// <summary>Enums como string; AcaoCompetencia no formato kebab-case do contrato.</summary>
+    /// <summary>Enums como string; AcaoCompetencia e AcaoContrato no formato kebab-case do contrato.</summary>
     public static void ConfigurarEnums(System.Text.Json.JsonSerializerOptions opcoes)
     {
         opcoes.Converters.Add(new AcaoCompetenciaJsonConverter());
+        opcoes.Converters.Add(new MedicaoSollo.Domain.Contratos.AcaoContratoJsonConverter());
         opcoes.Converters.Add(new JsonStringEnumConverter());
     }
 }

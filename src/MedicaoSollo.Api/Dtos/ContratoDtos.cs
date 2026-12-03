@@ -1,9 +1,11 @@
+using MedicaoSollo.Domain.Contratos;
 using MedicaoSollo.Domain.Enums;
 
 namespace MedicaoSollo.Api.Dtos;
 
 // docs/02 seção 3.2
 
+/// <param name="AcoesPermitidas">v0.7 (revisão de 03/12): calculado pelo backend para o usuário do token.</param>
 public sealed record ContratoDto(
     Guid Id,
     string Numero,
@@ -12,7 +14,8 @@ public sealed record ContratoDto(
     string CnpjContratada,
     string Objeto,
     DateOnly VigenciaInicio,
-    DateOnly? VigenciaFim);
+    DateOnly? VigenciaFim,
+    IReadOnlyList<AcaoContrato> AcoesPermitidas);
 
 public sealed record ParametrosDto(
     decimal DivisorHoraDia,
@@ -23,7 +26,8 @@ public sealed record ParametrosDto(
     int ToleranciaChegadaCoberturaMinutos,
     IReadOnlyList<Guid> CargosSemCoberturaFerias,
     string VigenciaGlosaDispensa,
-    bool RestringirValoresSollo);
+    bool RestringirValoresSollo,
+    bool SolloOperaEnvio);
 
 public sealed record PercentuaisProvisaoDto(decimal DecimoTerceiro, decimal Ferias, decimal FgtsRescisao, decimal GrupoA);
 

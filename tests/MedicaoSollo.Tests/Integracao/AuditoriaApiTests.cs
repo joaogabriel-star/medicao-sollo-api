@@ -48,9 +48,9 @@ public sealed class AuditoriaApiTests(ApiFixture fixture)
     public async Task Escrita_gera_log_com_entidade_e_id()
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
-        using var sollo = await fixture.CriarClienteAutenticadoAsync("sollo@teste.local");
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
 
-        var resposta = await sollo.PostAsJsonAsync($"/api/v1/contratos/{contratoId}/competencias", new { mes = "2026-11" });
+        var resposta = await fiscal.PostAsJsonAsync($"/api/v1/contratos/{contratoId}/competencias", new { mes = "2026-11" });
         resposta.StatusCode.ShouldBe(HttpStatusCode.Created);
         var criada = await resposta.Content.ReadFromJsonAsync<CompetenciaDetalheDto>(ApiFixture.Json);
 
@@ -58,7 +58,7 @@ public sealed class AuditoriaApiTests(ApiFixture fixture)
         var log = await fixture.NoBancoAsync(db => db.LogsAcesso.SingleOrDefaultAsync(l => l.EntidadeId == id));
         log.ShouldNotBeNull();
         log.Entidade.ShouldBe("Competencia");
-        log.Perfil.ShouldBe(Perfil.Sollo);
+        log.Perfil.ShouldBe(Perfil.Fiscal);
         log.Acao.ShouldStartWith("POST ");
         log.StatusHttp.ShouldBe(201);
     }

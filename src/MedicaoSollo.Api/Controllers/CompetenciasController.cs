@@ -33,13 +33,14 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
             .ToListAsync(ct);
 
         var contagens = await ContarPendenciasAsync(competencias.Select(c => c.Id).ToList(), ct);
-        var restringir = await db.RestringeValoresSolloAsync(contratoId, ct);
+        var (restringir, solloOperaEnvio) = await db.ParametrosDeFaseAsync(contratoId, ct);
 
         return Ok(competencias
             .Select(c => new CompetenciaResumoDto(
                 c.Id,
                 c.Mes,
                 c.Status,
+                c.AcoesPermitidas(PerfilUsuario, solloOperaEnvio),
                 Totais(c, restringir),
                 contagens.GetValueOrDefault(c.Id, SemPendencias),
                 c.AtualizadaEm,
@@ -47,17 +48,26 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
             .ToList());
     }
 
-    /// <summary>Cria a competência em Rascunho (S O F G; na Fase 1, a fiscalização). 409 se o mês já existir no contrato.</summary>
+    /// <summary>
+    /// Cria a competência em Rascunho. O F G sempre; a Sollo só com solloOperaEnvio (v0.7, revisão de 03/12).
+    /// 409 se o mês já existir no contrato.
+    /// </summary>
     [HttpPost("api/v1/contratos/{contratoId:guid}/competencias")]
-    [Authorize(Policy = Politicas.SolloECoseg)] // v0.7: S O F G
+    [Authorize(Policy = Politicas.OperarEnvio)]
     [Auditar("Competencia")]
     [ProducesResponseType<CompetenciaDetalheDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<CompetenciaDetalheDto>> Criar(Guid contratoId, CriarCompetenciaRequest requisicao, CancellationToken ct)
     {
         if (!PodeAcessarContrato(contratoId) || !await db.Contratos.AnyAsync(c => c.Id == contratoId, ct))
         {
             return NaoEncontrado("Contrato");
+        }
+
+        if (await ExigirOperacaoEnvioAsync(db, contratoId, ct) is { } proibido)
+        {
+            return proibido;
         }
 
         if (!MesCompetencia.TryParse(requisicao.Mes, out var mes))
@@ -160,7 +170,7 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
         }
 
         var perfil = PerfilUsuario;
-        var restringir = await db.RestringeValoresSolloAsync(competencia.ContratoId, ct);
+        var (restringir, solloOperaEnvio) = await db.ParametrosDeFaseAsync(competencia.ContratoId, ct);
 
         var arquivos = await db.ArquivosImportados
             .AsNoTracking()
@@ -184,6 +194,7 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
             competencia.Id,
             competencia.Mes,
             competencia.Status,
+            competencia.AcoesPermitidas(perfil, solloOperaEnvio),
             Totais(competencia, restringir),
             contagens.GetValueOrDefault(id, SemPendencias),
             competencia.AtualizadaEm,
@@ -201,8 +212,7 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
             competencia.Historico
                 .OrderBy(h => h.Em)
                 .Select(h => new HistoricoStatusDto(h.De, h.Para, Nome(h.UsuarioId), h.Em))
-                .ToList(),
-            MaquinaEstadosCompetencia.AcoesPermitidas(competencia.Status, perfil));
+                .ToList());
     }
 
     /// <summary>Resumo do IMR. Oculto para a Sollo antes de Fechada, se o contrato restringir (docs/02 seção 3.7).</summary>

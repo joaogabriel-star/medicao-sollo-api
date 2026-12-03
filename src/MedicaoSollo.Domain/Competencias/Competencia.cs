@@ -49,8 +49,9 @@ public sealed class Competencia : EntidadeBase
 
     public IReadOnlyCollection<HistoricoStatusCompetencia> Historico => _historico;
 
-    public IReadOnlyList<AcaoCompetencia> AcoesPermitidas(Perfil perfil) =>
-        MaquinaEstadosCompetencia.AcoesPermitidas(Status, perfil);
+    /// <param name="solloOperaEnvio">Parâmetro do contrato (docs/02 v0.7, revisão de 03/12).</param>
+    public IReadOnlyList<AcaoCompetencia> AcoesPermitidas(Perfil perfil, bool solloOperaEnvio) =>
+        MaquinaEstadosCompetencia.AcoesPermitidas(Status, perfil, solloOperaEnvio);
 
     /// <summary>
     /// Visibilidade de valores (docs/02 seção 3.7, v0.6). Só a Sollo pode ser restringida, e apenas quando o contrato
@@ -66,9 +67,10 @@ public sealed class Competencia : EntidadeBase
         StatusCompetencia.NfRecebida or StatusCompetencia.EncaminhadaSei;
 
     /// <summary>Executa uma ação. Lança <see cref="TransicaoInvalidaException"/> se não for permitida.</summary>
-    public void Executar(AcaoCompetencia acao, Perfil perfil, Guid usuarioId, DateTimeOffset agora)
+    /// <param name="solloOperaEnvio">Parâmetro do contrato (docs/02 v0.7, revisão de 03/12).</param>
+    public void Executar(AcaoCompetencia acao, Perfil perfil, bool solloOperaEnvio, Guid usuarioId, DateTimeOffset agora)
     {
-        var destino = MaquinaEstadosCompetencia.ProximoStatus(Status, perfil, acao);
+        var destino = MaquinaEstadosCompetencia.ProximoStatus(Status, perfil, acao, solloOperaEnvio);
         AtualizadaEm = agora;
 
         if (destino == Status)

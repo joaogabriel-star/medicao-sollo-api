@@ -11,23 +11,28 @@ public sealed record TotaisCompetenciaDto(decimal ValorCheio, decimal TotalFatur
 
 public sealed record ContagemPendenciasDto(int Abertas, int Respondidas, int Total);
 
+/// <param name="AcoesPermitidas">
+/// v0.7 (revisão de 03/12): movido do Detalhe para o Resumo, para a T02 decidir o clique sem chamada extra.
+/// </param>
 public sealed record CompetenciaResumoDto(
     Guid Id,
     string Mes,
     StatusCompetencia Status,
+    IReadOnlyList<AcaoCompetencia> AcoesPermitidas,
     TotaisCompetenciaDto? Totais,
     ContagemPendenciasDto Pendencias,
     DateTimeOffset AtualizadaEm,
     bool ValoresRestritos);
 
 /// <summary>
-/// "extends CompetenciaResumoDto" no docs/02: os campos do resumo vêm primeiro, depois os do detalhe.
-/// Em C# é um record plano (o JSON é o mesmo).
+/// "extends CompetenciaResumoDto" no docs/02: os campos do resumo vêm primeiro (inclusive acoesPermitidas, herdado
+/// desde a v0.7), depois os do detalhe. Em C# é um record plano (o JSON é o mesmo).
 /// </summary>
 public sealed record CompetenciaDetalheDto(
     Guid Id,
     string Mes,
     StatusCompetencia Status,
+    IReadOnlyList<AcaoCompetencia> AcoesPermitidas,
     TotaisCompetenciaDto? Totais,
     ContagemPendenciasDto Pendencias,
     DateTimeOffset AtualizadaEm,
@@ -40,8 +45,7 @@ public sealed record CompetenciaDetalheDto(
     IReadOnlyList<ArquivoDto> Arquivos,
     ResultadoProcessamentoDto? UltimoProcessamento,
     ImrResumoDto? Imr,
-    IReadOnlyList<HistoricoStatusDto> Historico,
-    IReadOnlyList<AcaoCompetencia> AcoesPermitidas);
+    IReadOnlyList<HistoricoStatusDto> Historico);
 
 /// <summary>
 /// Resposta de GET /competencias/{id}/medicao/totais. O docs/02 diz só "Totais e contagens por cargo"

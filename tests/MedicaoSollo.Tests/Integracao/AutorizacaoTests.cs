@@ -79,13 +79,15 @@ public sealed class AutorizacaoTests(ApiFixture fixture)
         restaurado.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    /// <summary>v0.7 (Fase 1): S O F G criam competência e já recebem "processar" e "enviar". Um mês por perfil.</summary>
+    /// <summary>
+    /// v0.7 (Fase 1): O F G criam competência e já recebem "processar" e "enviar". Um mês por perfil.
+    /// A Sollo depende de solloOperaEnvio: ver SolloOperaEnvioTests.
+    /// </summary>
     [TheorySkipSemBanco]
-    [InlineData("sollo@teste.local", "2040-01")]
     [InlineData("operador@teste.local", "2040-02")]
     [InlineData("fiscal@teste.local", "2040-03")]
     [InlineData("gestor@teste.local", "2040-04")]
-    public async Task Sollo_e_fiscalizacao_criam_competencia(string email, string mes)
+    public async Task Fiscalizacao_cria_competencia(string email, string mes)
     {
         var contratoId = await fixture.ContratoSeedIdAsync();
         using var cliente = await fixture.CriarClienteAutenticadoAsync(email);
