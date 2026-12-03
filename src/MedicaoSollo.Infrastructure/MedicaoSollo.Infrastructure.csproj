@@ -11,6 +11,13 @@
 
   <ItemGroup>
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <!-- Leitura do PDF de ponto (licença Apache 2.0). Mesma versão da ferramenta de inspeção. -->
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Os testes usam os tipos internos do interpretador (TextoPdf). -->
+    <InternalsVisibleTo Include="MedicaoSollo.Tests" />
   </ItemGroup>
 
   <ItemGroup>

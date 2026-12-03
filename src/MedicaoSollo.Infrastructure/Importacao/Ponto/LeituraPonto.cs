@@ -1,0 +1,86 @@
+using MedicaoSollo.Domain.Enums;
+
+namespace MedicaoSollo.Infrastructure.Importacao.Ponto;
+
+// Saída da camada 2 (InterpretadorPonto). O passo 6 (POST /processar) transforma isto em CartaoPonto/DiaPonto
+// e em avisos ErroImportacaoDto (docs/02 seção 3.6).
+
+public sealed record ResultadoLeituraPonto(
+    int TotalPaginas,
+    IReadOnlyList<CartaoLido> Cartoes,
+    IReadOnlyList<PaginaNaoCartao> PaginasNaoCartao,
+    IReadOnlyList<AvisoPonto> Avisos)
+{
+    public int DiasLidos => Cartoes.Sum(c => c.Dias.Count);
+    public int CartoesSemAssinatura => Cartoes.Count(c => !c.Assinado);
+}
+
+/// <summary>Cartão de ponto como lido (docs/01 seção 5.2). Textos do cabeçalho exatamente como no PDF.</summary>
+public sealed record CartaoLido(
+    int Pagina,
+    LayoutCartao Layout,
+    string? Nome,
+    string? Matricula,
+    string? Cargo,
+    string? Cpf,
+    DateOnly? Admissao,
+    string? Lotacao,
+    string? Jornada,
+    DateOnly? PeriodoInicio,
+    DateOnly? PeriodoFim,
+    bool Assinado,
+    RodapeLido Rodape,
+    IReadOnlyList<DiaLido> Dias);
+
+/// <summary>Rodapé. "FALTAS : n ( I = n / J = n )": I = injustificadas, J = justificadas.</summary>
+public sealed record RodapeLido(
+    int? DiasTrabalhados,
+    int? SaldoMesMinutos,
+    int? Faltas,
+    int? FaltasInjustificadas,
+    int? FaltasJustificadas);
+
+public sealed record BatidaLida(TimeOnly Hora, bool Ajustada);
+
+/// <summary>
+/// Um dia da grade. <see cref="Linha"/> é a posição na grade (1 = primeiro dia), usada nas mensagens.
+/// A observação é guardada bruta e separada em motivo, cobertura ("COB.:" no titular, "SUB.:" no ferista) e nome.
+/// </summary>
+public sealed record DiaLido(
+    int Linha,
+    DateOnly Data,
+    string DiaSemana,
+    string? Posto,
+    int? CargaMinutos,
+    IReadOnlyList<BatidaLida> Batidas,
+    int? SaldoNegativoMinutos,
+    int? SaldoPositivoMinutos,
+    int? HoraExtraMinutos,
+    int? BancoHorasMinutos,
+    int? BancoSaldoMinutos,
+    string? ObservacaoBruta,
+    string? Motivo,
+    TipoCoberturaPonto? CoberturaTipo,
+    string? CoberturaNome,
+    TipoDiaPonto TipoDia,
+    TipoOcorrencia? TipoOcorrencia);
+
+/// <summary>
+/// Página que não é cartão (atestados e outros documentos). <see cref="TextoLimpo"/> serve só para sugerir o dono
+/// (seção 3.5-A), em memória: nunca vai para banco, log ou mensagem.
+/// </summary>
+public sealed record PaginaNaoCartao(int Pagina, bool TemTexto, IReadOnlyList<string> Cpfs, string TextoLimpo);
+
+/// <summary>Aviso da leitura. A mensagem cita só página, linha e data, nunca nome, CPF ou texto do PDF.</summary>
+public sealed record AvisoPonto(string Codigo, int? Pagina, int? Linha, string Mensagem);
+
+/// <summary>Códigos da docs/02 seção 5.</summary>
+public static class CodigosAvisoPonto
+{
+    public const string NaoPdfTexto = "PONTO_NAO_PDF_TEXTO";
+    public const string CartaoIlegivel = "PONTO_CARTAO_ILEGIVEL";
+    public const string SemAssinatura = "PONTO_SEM_ASSINATURA";
+
+    /// <summary>Motivo de observação fora da lista conhecida. PROPOSTO à coordenação; ainda não está na seção 5.</summary>
+    public const string OcorrenciaDesconhecida = "PONTO_OCORRENCIA_DESCONHECIDA";
+}
