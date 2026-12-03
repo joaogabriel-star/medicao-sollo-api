@@ -29,13 +29,16 @@ public sealed class LeitorPontoArquivoRealTests(ITestOutputHelper saida)
         saida.WriteLine($"Ocorrências por tipo: {string.Join("; ", dias.Where(d => d.TipoOcorrencia is not null).GroupBy(d => d.TipoOcorrencia).Select(g => $"{g.Key} {g.Count()}"))}");
         saida.WriteLine($"Batidas por dia: {string.Join("; ", dias.GroupBy(d => d.Batidas.Count).OrderBy(g => g.Key).Select(g => $"{g.Key}: {g.Count()}"))}");
         saida.WriteLine($"Batidas ajustadas (*): {dias.Sum(d => d.Batidas.Count(b => b.Ajustada))}");
-        saida.WriteLine("Motivos não reconhecidos (palavra fora da lista fixa → ▒):");
-        foreach (var grupo in dias
-                     .Where(d => d.TipoOcorrencia is null && !string.IsNullOrWhiteSpace(d.Motivo) && !OcorrenciasPonto.EhFolgaEscala(d.Motivo))
-                     .GroupBy(d => Mascarar(d.Motivo!))
+        // Para conferir no PDF: só número da página e dia do mês, nunca o texto livre.
+        saida.WriteLine("Motivos não reconhecidos (palavra fora da lista fixa → ▒), com página e dia:");
+        foreach (var grupo in cartoes
+                     .SelectMany(c => c.Dias.Select(d => (c.Pagina, Dia: d)))
+                     .Where(x => x.Dia.TipoOcorrencia is null && !string.IsNullOrWhiteSpace(x.Dia.Motivo) && !OcorrenciasPonto.EhFolgaEscala(x.Dia.Motivo))
+                     .GroupBy(x => Mascarar(x.Dia.Motivo!))
                      .OrderByDescending(g => g.Count()))
         {
-            saida.WriteLine($"  {grupo.Count(),4}  {grupo.Key}");
+            var onde = string.Join(", ", grupo.Select(x => $"pág. {x.Pagina} dia {x.Dia.Data.Day:00}"));
+            saida.WriteLine($"  {grupo.Count(),4}  {grupo.Key}  [{onde}]");
         }
 
         resultado.TotalPaginas.ShouldBe(473);

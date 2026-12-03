@@ -37,6 +37,7 @@ public static class OcorrenciasPonto
         // Formas curtas vistas no PDF de agosto (ferramenta de inspeção, 03/12).
         ["DECLARACAO COMP"] = TipoOcorrencia.DeclaracaoComparecimento,
         ["INSS"] = TipoOcorrencia.AfastamentoInss,
+        ["FALTA"] = TipoOcorrencia.FaltaInjustificada, // confirmado pela coordenação em 03/12
     };
 
     /// <summary>Abreviações do Tirvu, palavra a palavra (o ponto final já virou espaço na chave).</summary>
