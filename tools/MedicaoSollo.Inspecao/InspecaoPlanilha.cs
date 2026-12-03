@@ -30,7 +30,8 @@ internal static partial class InspecaoPlanilha
 
     private enum TipoCelula { Vazia, Texto, Numero, Data, Booleano, Erro }
 
-    private sealed record Celula(int Linha, string Coluna, TipoCelula Tipo, bool Formula, string? Texto);
+    /// <param name="TextoFormula">Texto da fórmula (sem o "="). Só referências e funções; literais entre aspas são ocultados ao imprimir.</param>
+    private sealed record Celula(int Linha, string Coluna, TipoCelula Tipo, bool Formula, string? Texto, string? TextoFormula = null);
 
     public static void Executar(string caminho)
     {
@@ -73,9 +74,9 @@ internal static partial class InspecaoPlanilha
     private static bool InspecionarAba(string nome, XDocument xml, IReadOnlyList<string> compartilhadas, HashSet<int> estilosData)
     {
         var celulas = xml.Descendants(Ns + "c")
-            .Select(c => LerCelula(c, compartilhadas, estilosData))
-            .Where(c => c is not null)
-            .Select(c => c!)
+            .Select(c => (Celula: LerCelula(c, compartilhadas, estilosData), Formula: c.Element(Ns + "f")))
+            .Where(x => x.Celula is not null)
+            .Select(x => x.Celula! with { TextoFormula = DescreverFormula(x.Formula) })
             .ToList();
 
         var porLinha = celulas.GroupBy(c => c.Linha).ToDictionary(g => g.Key, g => g.ToList());
@@ -176,6 +177,10 @@ internal static partial class InspecaoPlanilha
 
         ImprimirColunas(porLinha, colaboradores, titulos);
         ImprimirValoresDeDominio(porLinha, colaboradores, titulos);
+        if (colaboradores.Count > 0)
+        {
+            ImprimirFormulas(porLinha[colaboradores.Min()], titulos);
+        }
 
         if (colunaNome is not null)
         {
@@ -220,6 +225,37 @@ internal static partial class InspecaoPlanilha
                 Console.WriteLine($"    {g.Count(),4}  {exibido}  → normalizado: {(exibido.StartsWith('"') ? Texto.Normalizar(g.Key) : "-")}");
             }
         }
+    }
+
+    /// <summary>
+    /// Fórmulas da primeira linha de colaborador (P, T e Y a AD em agosto), a pedido da coordenação, para saber
+    /// como a Sollo calcula (ex.: se o VT é por dia ou por mês). Fórmula só tem referências e funções; um literal
+    /// de texto entre aspas, se houver, sai como "…".
+    /// </summary>
+    private static void ImprimirFormulas(List<Celula> linha, Dictionary<string, string> titulos)
+    {
+        var comFormula = linha.Where(c => c.TextoFormula is not null).OrderBy(c => IndiceColuna(c.Coluna)).ToList();
+        Console.WriteLine($"  Fórmulas da linha {linha[0].Linha} (primeira de colaborador): {comFormula.Count}");
+        foreach (var c in comFormula)
+        {
+            Console.WriteLine($"    {c.Coluna,-3} ={c.TextoFormula}   [{titulos.GetValueOrDefault(c.Coluna, "(sem título)")}]");
+        }
+    }
+
+    private static string? DescreverFormula(XElement? formula)
+    {
+        if (formula is null)
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(formula.Value))
+        {
+            return RegexLiteralTexto().Replace(formula.Value, "\"…\"");
+        }
+
+        // Fórmula compartilhada: só a célula "mestre" tem o texto; as outras apontam para ela pelo índice si.
+        return $"(fórmula compartilhada, si={(string?)formula.Attribute("si") ?? "?"})";
     }
 
     private static void ImprimirColunas(Dictionary<int, List<Celula>> porLinha, List<int> colaboradores, Dictionary<string, string> titulos)
@@ -402,4 +438,7 @@ internal static partial class InspecaoPlanilha
 
     [GeneratedRegex(@"\d")]
     private static partial Regex RegexTemDigito();
+
+    [GeneratedRegex("\"[^\"]*\"")]
+    private static partial Regex RegexLiteralTexto();
 }

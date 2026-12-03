@@ -69,6 +69,7 @@ internal static partial class InspecaoPdf
         ImprimirSequencia(paginas);
         ImprimirCabecalhoDaGrade(paginas);
         ImprimirVocabulario(paginas);
+        ImprimirFormaDosCartoes(documento, paginas);
     }
 
     private static InfoPagina Classificar(Page pagina)
