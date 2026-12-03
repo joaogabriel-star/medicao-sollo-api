@@ -265,6 +265,11 @@ public sealed class InterpretadorPontoTests
     [InlineData("DECLARACAO DE COMPARECIMENTO", TipoOcorrencia.DeclaracaoComparecimento)]
     [InlineData("TRABALHO EXTERNO", TipoOcorrencia.TrabalhoExterno)]
     [InlineData("Afastamento INSS", TipoOcorrencia.AfastamentoInss)]
+    [InlineData("ATEST. ACOMP.", TipoOcorrencia.AtestadoAcompanhamento)]
+    [InlineData("TRAB. EXTERNO", TipoOcorrencia.TrabalhoExterno)]
+    [InlineData("LIC. CASAMENTO", TipoOcorrencia.LicencaCasamento)]
+    [InlineData("DECLARACAO COMP.", TipoOcorrencia.DeclaracaoComparecimento)]
+    [InlineData("INSS", TipoOcorrencia.AfastamentoInss)]
     public void Reconhece_os_tipos_do_docs_01(string motivo, TipoOcorrencia esperado) =>
         OcorrenciasPonto.Reconhecer(motivo).ShouldBe(esperado);
 

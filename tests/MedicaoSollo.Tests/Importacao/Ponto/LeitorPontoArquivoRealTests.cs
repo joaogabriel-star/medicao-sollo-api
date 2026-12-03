@@ -29,6 +29,14 @@ public sealed class LeitorPontoArquivoRealTests(ITestOutputHelper saida)
         saida.WriteLine($"Ocorrências por tipo: {string.Join("; ", dias.Where(d => d.TipoOcorrencia is not null).GroupBy(d => d.TipoOcorrencia).Select(g => $"{g.Key} {g.Count()}"))}");
         saida.WriteLine($"Batidas por dia: {string.Join("; ", dias.GroupBy(d => d.Batidas.Count).OrderBy(g => g.Key).Select(g => $"{g.Key}: {g.Count()}"))}");
         saida.WriteLine($"Batidas ajustadas (*): {dias.Sum(d => d.Batidas.Count(b => b.Ajustada))}");
+        saida.WriteLine("Motivos não reconhecidos (palavra fora da lista fixa → ▒):");
+        foreach (var grupo in dias
+                     .Where(d => d.TipoOcorrencia is null && !string.IsNullOrWhiteSpace(d.Motivo) && !OcorrenciasPonto.EhFolgaEscala(d.Motivo))
+                     .GroupBy(d => Mascarar(d.Motivo!))
+                     .OrderByDescending(g => g.Count()))
+        {
+            saida.WriteLine($"  {grupo.Count(),4}  {grupo.Key}");
+        }
 
         resultado.TotalPaginas.ShouldBe(473);
         cartoes.Count.ShouldBe(273);
@@ -51,4 +59,20 @@ public sealed class LeitorPontoArquivoRealTests(ITestOutputHelper saida)
 
         cronometro.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(30));
     }
+
+    /// <summary>
+    /// Palavras de motivo já reveladas pela ferramenta de inspeção (03/12), sem nome de pessoa.
+    /// Qualquer outra palavra sai como ▒, para a saída do teste nunca mostrar texto livre do PDF.
+    /// </summary>
+    private static readonly HashSet<string> PalavrasDeMotivo =
+    [
+        "FOLGA", "ESCALA", "ATESTADO", "COMPARECIMENTO", "MEDICO", "COMPENSACAO", "ATEST", "ACOMP", "DESLIGAMENTO",
+        "INSS", "TRAB", "EXTERNO", "DECLARACAO", "COMP", "DE", "DA", "DO", "OBITO", "FALTA", "ABONO", "LIC", "CASAMENTO",
+        "DP", "SUSPENSAO", "FERIAS", "RESSALVA", "JUDICIAL", "SEM", "JUSTIFICADA", "INJUSTIFICADA", "AFASTAMENTO",
+    ];
+
+    private static string Mascarar(string motivo) =>
+        string.Join(' ', TextoPdf.Norm(motivo.Replace('.', ' ').Replace('-', ' '))
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => PalavrasDeMotivo.Contains(p) ? p : "▒"));
 }

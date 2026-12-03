@@ -33,6 +33,19 @@ public static class OcorrenciasPonto
         ["TRABALHO EXTERNO"] = TipoOcorrencia.TrabalhoExterno,
         ["DESLIGAMENTO"] = TipoOcorrencia.Desligamento,
         ["RESSALVA JUDICIAL"] = TipoOcorrencia.RessalvaJudicial,
+
+        // Formas curtas vistas no PDF de agosto (ferramenta de inspeção, 03/12).
+        ["DECLARACAO COMP"] = TipoOcorrencia.DeclaracaoComparecimento,
+        ["INSS"] = TipoOcorrencia.AfastamentoInss,
+    };
+
+    /// <summary>Abreviações do Tirvu, palavra a palavra (o ponto final já virou espaço na chave).</summary>
+    private static readonly Dictionary<string, string> Abreviacoes = new(StringComparer.Ordinal)
+    {
+        ["ATEST"] = "ATESTADO",
+        ["ACOMP"] = "ACOMPANHAMENTO",
+        ["TRAB"] = "TRABALHO",
+        ["LIC"] = "LICENCA",
     };
 
     public static bool EhFolgaEscala(string? motivo) => Chave(motivo) == FolgaEscala;
@@ -43,6 +56,8 @@ public static class OcorrenciasPonto
     internal static string Chave(string? motivo)
     {
         var normalizado = TextoPdf.Norm((motivo ?? string.Empty).Replace('-', ' ').Replace('.', ' '));
-        return string.Join(' ', normalizado.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(p => !Conectivos.Contains(p)));
+        return string.Join(' ', normalizado.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => !Conectivos.Contains(p))
+            .Select(p => Abreviacoes.GetValueOrDefault(p, p)));
     }
 }
