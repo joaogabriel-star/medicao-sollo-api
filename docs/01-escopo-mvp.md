@@ -429,7 +429,7 @@ Princípios:
 | Q19 | Férias de Assistente Administrativo I e II e de Assistente Técnico Especializado **não exigem cobertura** (R17) | ⏳ Mayra vai verificar |
 | Q20 | **Fórmula do valor do posto e da glosa** (C01, C02) | ⏳ Mayra vai verificar |
 | Q22 | **Cartões sem assinatura em agosto:** a ferramenta da etapa 2 acha **5** (págs. 2, 3, 18, 42 e 119, sem os marcadores `ICP-BRASIL` e `HASH:`), e não 6. Conferir com o Ofício 33 na etapa 3 (R13) | ⏳ Etapa 3 |
-| Q23 | **Valor do VT na planilha:** a coluna `VALOR DO VT GO` (V) vem vazia, e a coluna `OPTANTE DE VT` (Q) tem 23 linhas com dígitos (provavelmente o valor do VT escrito no texto, como "OPTANTE R$ 99,99"). Entender o formato antes do cálculo do VT (C01) | ⏳ Etapa 2 (formato) e 3 (cálculo) |
+| Q23 | **Valor do VT na planilha:** a coluna `VALOR DO VT GO` (V) vem vazia. A coluna `OPTANTE DE VT` (Q) tem só dois formatos: 240 × "NÃO OPTANTE" e 23 × um número no formato "99,99" (o **valor do VT**, escrito na própria coluna). **Decidido para a importação (03/12):** número pt-BR = optante, com o valor; "NÃO OPTANTE" = não optante; outra coisa = aviso `PLAN_VALOR_INVALIDO`. **Falta saber** se o valor é por dia ou por mês: vem da fórmula da coluna P (TOTAL DO POSTO) | ✅ Importação · ⏳ Etapa 3 (cálculo) |
 | Q21 | Sem comentário da Mayra (tratados como aceitos até ela dizer o contrário): valores repactuados de agosto (D15); indicadores de IMR automáticos × manuais; ajuste manual com justificativa (6.1); registro de todo acesso (LGPD) | ⏳ Silêncio ≠ confirmação: perguntar de novo, de forma rápida |
 | Q11 | A Sollo aceita a grade da Fase 3 no lugar da planilha? | ⏳ Só na Fase 3 |
 | Q12 | O Tirvu oferece API e a Sollo autoriza o acesso? | ⏳ Só na Fase 4 |

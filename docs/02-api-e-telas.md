@@ -291,9 +291,17 @@ interface ArquivoDto {
   id: string; tipo: TipoArquivo; tipoAnexo: TipoAnexo | null; nomeOriginal: string;
   tamanhoBytes: number; sha256: string; versao: number; vigente: boolean;
   colaboradorId: string | null; data: string | null; // informados no envio do anexo (v0.7)
+  colaborador: ColaboradorRefDto | null;             // v0.7 (03/12): o mesmo colaborador, com nome, para a lista mostrar de quem é
   enviadoPor: string; enviadoEm: string;
 }
 ```
+
+**Detalhes do upload e do processamento** (v0.7, 03/12):
+- no `multipart/form-data`, o arquivo vai no campo **`arquivo`**; os demais campos do anexo vão como `tipoAnexo`, `colaboradorId` e `data`;
+- `POST /competencias/{id}/processar` sem planilha vigente **ou** sem PDF vigente responde **422** (`ProblemDetails` com a mensagem do que falta);
+- os dois `PUT` da seção 3.5-A respondem **200** com o item atualizado (`VinculoLinhaPlanilhaDto` ou `PaginaAnexaDto`);
+- `GET /contratos/{id}/colaboradores?q=` segue a paginação padrão (`{ items, page, pageSize, total }`);
+- a T03 mostra as áreas de envio quando o `acoesPermitidas` da competência contém `"processar"`: é a mesma permissão de enviar arquivos.
 
 Regras de upload:
 - tamanho máximo: **100 MB** para o PDF único (ponto e atestados; o de agosto tem 473 páginas), **20 MB** para a planilha e 10 MB por anexo;
