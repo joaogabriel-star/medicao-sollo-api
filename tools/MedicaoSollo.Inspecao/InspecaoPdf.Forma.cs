@@ -53,6 +53,10 @@ internal static partial class InspecaoPdf
         var continuacoes = new Dictionary<string, Dictionary<string, int>>();
         var diasPorCartao = new List<int>();
         var exemplos = new Dictionary<string, List<string>>();
+        var pedacosDeNome = PedacosDeNome(cartoes);
+        // Palavra → páginas onde apareceu (uma entrada por ocorrência). Só palavras fora dos nomes são impressas.
+        var motivos = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        var rotulosRodape = new Dictionary<string, List<int>>(StringComparer.Ordinal);
 
         foreach (var info in cartoes)
         {
@@ -82,6 +86,7 @@ internal static partial class InspecaoPdf
                 else if (i > ultimaData)
                 {
                     Contar(rodapes, layout, forma);
+                    ColetarRotulosDoRodape(linhas[i].Select(Norm).ToList(), info.Numero, rotulosRodape);
                 }
                 else if (i > iCabecalho && !datas.Contains(i))
                 {
@@ -100,6 +105,16 @@ internal static partial class InspecaoPdf
 
                         var texto = conteudo.Count == 0 ? "(vazio)" : string.Join(' ', conteudo);
                         formas[texto] = formas.GetValueOrDefault(texto) + 1;
+                    }
+
+                    // Motivo da observação: as palavras antes de ">>", "COB.:" ou "SUB.:" (depois vem um nome).
+                    var observacao = linhas[i].Where(p => Coluna(p, info.CabecalhoGrade) == "OBSERVACOES").Select(Norm);
+                    foreach (var t in observacao.TakeWhile(t => t != ">>" && !t.StartsWith("COB.", StringComparison.Ordinal) && !t.StartsWith("SUB.", StringComparison.Ordinal)))
+                    {
+                        if (!RegexTemDigito().IsMatch(t) && t.Count(char.IsLetter) >= 2)
+                        {
+                            Registrar(motivos, t, info.Numero);
+                        }
                     }
                 }
             }
@@ -121,6 +136,9 @@ internal static partial class InspecaoPdf
         Console.WriteLine($"Termos de ponto achados (cartões): {string.Join(" | ", termos.Select(x => $"{x.Termo} {x.Cartoes}"))}");
         Console.WriteLine($"Linhas de grade (começam com dd/mm):{diasPorCartao.Sum()} em {diasPorCartao.Count} cartões; " +
                           $"por cartão: {string.Join("; ", diasPorCartao.GroupBy(d => d).OrderBy(g => g.Key).Select(g => $"{g.Key} linhas: {g.Count()}"))}");
+
+        ImprimirPalavras("Palavras de MOTIVO nas observações (antes de >> / COB.: / SUB.:)", motivos, pedacosDeNome);
+        ImprimirPalavras("Palavras de RÓTULO no rodapé (fora das linhas de assinatura e do bloco ICP); (X) = letra entre parênteses", rotulosRodape, pedacosDeNome);
 
         foreach (var layout in exemplos.Keys.Order())
         {
@@ -180,6 +198,7 @@ internal static partial class InspecaoPdf
         var porMarcador = marcadores.ToDictionary(m => m, _ => 0, StringComparer.Ordinal);
         double xMin = double.MaxValue, xMax = double.MinValue;
         var palavrasPorCartao = new List<int>();
+        int cpfIgual = 0, cpfOutro = 0, cpfSem = 0;
 
         foreach (var info in cartoes)
         {
@@ -213,6 +232,13 @@ internal static partial class InspecaoPdf
 
             var forma = RegexSequenciaDeLetras().Replace(RegexDigito().Replace(deBaixoParaCima, "9"), "▒");
             formas[forma] = formas.GetValueOrDefault(forma) + 1;
+
+            // O CPF do carimbo é o do dono do cartão? Comparação só em memória.
+            var cpfCarimbo = RegexCpfColado().Matches(deBaixoParaCima).Concat(RegexCpfColado().Matches(deCimaParaBaixo))
+                .Select(m => SoDigitos(m.Value)).Distinct().ToList();
+            if (cpfCarimbo.Count == 0) cpfSem++;
+            else if (info.CpfDoCartao is not null && cpfCarimbo.Contains(info.CpfDoCartao)) cpfIgual++;
+            else cpfOutro++;
         }
 
         Console.WriteLine($"==================== TEXTO FORA DO CORPO NOS CARTÕES (girado ou com x >= {MargemDireita}) ====================");
@@ -226,6 +252,7 @@ internal static partial class InspecaoPdf
         Console.WriteLine($"  Orientação das palavras: {string.Join("; ", orientacoes.Select(kv => $"{kv.Key} {kv.Value}"))}");
         Console.WriteLine($"  x de {xMin:0} a {xMax:0}; palavras por cartão: mín {palavrasPorCartao.Min()}, máx {palavrasPorCartao.Max()}");
         Console.WriteLine($"  Cartões cujo texto girado contém (em alguma ordem de leitura): {string.Join(" | ", porMarcador.Select(kv => $"{kv.Key} {kv.Value}"))}");
+        Console.WriteLine($"  CPF do carimbo: igual ao do cartão {cpfIgual}; outro CPF {cpfOutro}; sem CPF {cpfSem}");
         Console.WriteLine($"  Formas (letras seguidas → ▒, dígitos → 9, de baixo para cima), até 8:");
         foreach (var (forma, quantidade) in formas.OrderByDescending(kv => kv.Value).Take(8))
         {
@@ -246,13 +273,78 @@ internal static partial class InspecaoPdf
     /// <see cref="TermosDePonto"/>, e que não sejam pedaço de nenhum nome (dos cartões ou da planilha).
     /// Letras soltas ficam de fora de propósito: a linha de assinatura espaça as letras do nome.
     /// </summary>
-    private static HashSet<string> VocabularioSeguro(List<InfoPagina> cartoes)
-    {
-        var pedacosDeNome = cartoes.Select(c => c.NomeDoCartao ?? string.Empty)
+    private static HashSet<string> PedacosDeNome(List<InfoPagina> cartoes) =>
+        cartoes.Select(c => c.NomeDoCartao ?? string.Empty)
             .Concat(InspecaoPlanilha.NomesEmMemoria)
             .SelectMany(n => n.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             .Where(p => !Conectivos.Contains(p))
             .ToHashSet(StringComparer.Ordinal);
+
+    private static bool EhPedacoDeNome(string palavra, HashSet<string> pedacosDeNome) =>
+        Texto.Limpar(palavra).Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(pedacosDeNome.Contains);
+
+    /// <summary>
+    /// Palavras sem dígito das linhas do rodapé com rótulos. Pula as linhas de assinatura (com SOLLO, o nome vem
+    /// junto) e o bloco ICP. Letra solta logo depois de "(" ou "/" sai como "(X)": é o I/J das faltas.
+    /// </summary>
+    private static void ColetarRotulosDoRodape(List<string> tokens, int pagina, Dictionary<string, List<int>> rotulos)
+    {
+        if (tokens.Any(t => t is "SOLLO" or "SERVICOS" or "TIRVU" or "ICP-BRASIL" or "HASH:" or "CNPJ:" or "-*-"
+                            || t.Contains("TIRVU", StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        for (var k = 0; k < tokens.Count; k++)
+        {
+            var t = tokens[k];
+            if (RegexTemDigito().IsMatch(t))
+            {
+                continue;
+            }
+
+            var letras = t.Count(char.IsLetter);
+            if (letras >= 2)
+            {
+                Registrar(rotulos, t, pagina);
+            }
+            else if (letras == 1 && t.Length == 1 && k > 0 && tokens[k - 1] is "(" or "/")
+            {
+                Registrar(rotulos, $"({t})", pagina);
+            }
+        }
+    }
+
+    private static void Registrar(Dictionary<string, List<int>> palavras, string palavra, int pagina)
+    {
+        if (!palavras.TryGetValue(palavra, out var paginas))
+        {
+            palavras[palavra] = paginas = [];
+        }
+
+        paginas.Add(pagina);
+    }
+
+    /// <summary>
+    /// Palavra, ocorrências e cartões. Omite (só conta) pedaço de nome e palavra de um cartão só que não seja
+    /// termo de ponto conhecido: texto livre raro pode citar alguém que não está na lista de nomes.
+    /// </summary>
+    private static void ImprimirPalavras(string titulo, Dictionary<string, List<int>> palavras, HashSet<string> pedacosDeNome)
+    {
+        var deNome = palavras.Where(kv => EhPedacoDeNome(kv.Key, pedacosDeNome)).ToList();
+        var raras = palavras.Where(kv => !EhPedacoDeNome(kv.Key, pedacosDeNome)
+                                         && kv.Value.Distinct().Count() < 2 && !TermosDePonto.Contains(kv.Key)).ToList();
+        Console.WriteLine($"{titulo}: {palavras.Count} palavra(s) distinta(s); omitidas: {deNome.Count} pedaço(s) de nome " +
+                          $"({deNome.Sum(kv => kv.Value.Count)} ocorr.) e {raras.Count} de um cartão só ({raras.Sum(kv => kv.Value.Count)} ocorr.)");
+        foreach (var (palavra, paginas) in palavras.Except(deNome).Except(raras).OrderByDescending(kv => kv.Value.Count))
+        {
+            Console.WriteLine($"  {paginas.Count,6} ocorr. em {paginas.Distinct().Count(),3} cartão(ões)  {palavra}");
+        }
+    }
+
+    private static HashSet<string> VocabularioSeguro(List<InfoPagina> cartoes)
+    {
+        var pedacosDeNome = PedacosDeNome(cartoes);
 
         return cartoes.SelectMany(c => c.Vocabulario)
             .GroupBy(p => p, StringComparer.Ordinal)
