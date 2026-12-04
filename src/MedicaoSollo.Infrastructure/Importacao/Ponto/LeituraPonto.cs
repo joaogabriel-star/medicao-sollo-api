@@ -95,7 +95,7 @@ public static class CodigosAvisoPonto
 
     /// <summary>
     /// Colaborador novo criado sem admissão, porque o cartão não a trouxe legível (D2 de 04/12). Não bloqueia.
-    /// PROVISÓRIO: o código ainda não está na seção 5 do docs/02 desta cópia.
+    /// Código definido pela coordenação na seção 5 do docs/02 (aviso, sem nome nem CPF na mensagem).
     /// </summary>
     public const string AdmissaoAusente = "PONTO_ADMISSAO_AUSENTE";
 

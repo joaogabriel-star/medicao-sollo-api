@@ -13,8 +13,8 @@ using Microsoft.EntityFrameworkCore;
 namespace MedicaoSollo.Api.Controllers;
 
 /// <summary>
-/// docs/02 seção 3.4. Nesta etapa: lista, criação e detalhe.
-/// Os POST de transição chegam na etapa 4; a máquina de estados já está no domínio.
+/// docs/02 seção 3.4. Lista, criação, detalhe e as transições enviar e iniciar-conferencia (etapa 2).
+/// As demais transições chegam na etapa 4; a máquina de estados já está no domínio.
 /// </summary>
 public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvider tempo) : ApiControllerBase
 {
@@ -115,6 +115,104 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
     {
         var detalhe = await MontarDetalheAsync(id, ct);
         return detalhe is null ? NaoEncontrado("Competência") : Ok(detalhe);
+    }
+
+    /// <summary>
+    /// Rascunho → Enviada (docs/02 seção 3.4). Ordem das respostas: 404 → 403 → 409 (status) → 422 → 200.
+    /// 422 quando não há processamento, o último teve erro de layout (D9) ou os arquivos vigentes mudaram depois dele.
+    /// Vínculos ainda sem confirmação NÃO bloqueiam o envio (decisão de 04/12).
+    /// </summary>
+    [HttpPost("api/v1/competencias/{id:guid}/enviar")]
+    [Authorize(Policy = Politicas.OperarEnvio)]
+    [Auditar("Competencia", ParametroId = "id")]
+    [ProducesResponseType<CompetenciaDetalheDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<CompetenciaDetalheDto>> Enviar(Guid id, CancellationToken ct)
+    {
+        var competencia = await db.Competencias.SingleOrDefaultAsync(c => c.Id == id, ct);
+        if (competencia is null || !PodeAcessarContrato(competencia.ContratoId))
+        {
+            return NaoEncontrado("Competência");
+        }
+
+        if (await ExigirOperacaoEnvioAsync(db, competencia.ContratoId, ct) is { } proibido)
+        {
+            return proibido;
+        }
+
+        var solloOperaEnvio = await db.SolloOperaEnvioAsync(competencia.ContratoId, ct);
+        if (!MaquinaEstadosCompetencia.PodeExecutar(competencia.Status, PerfilUsuario, AcaoCompetencia.Enviar, solloOperaEnvio))
+        {
+            return Conflito($"A competência está em {competencia.Status}. Só é possível enviar em Rascunho.");
+        }
+
+        if (await MotivoParaNaoEnviarAsync(id, ct) is { } motivo)
+        {
+            return Problem(statusCode: StatusCodes.Status422UnprocessableEntity, title: "Regra de negócio violada", detail: motivo);
+        }
+
+        competencia.Executar(AcaoCompetencia.Enviar, PerfilUsuario, solloOperaEnvio, UsuarioId, tempo.GetUtcNow());
+        await db.SaveChangesAsync(ct);
+        return Ok(await MontarDetalheAsync(id, ct));
+    }
+
+    /// <summary>Enviada → EmConferencia. Só O F G (a Sollo e a Leitura recebem 403 pela policy). 409 fora de Enviada.</summary>
+    [HttpPost("api/v1/competencias/{id:guid}/iniciar-conferencia")]
+    [Authorize(Policy = Politicas.Coseg)]
+    [Auditar("Competencia", ParametroId = "id")]
+    [ProducesResponseType<CompetenciaDetalheDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<CompetenciaDetalheDto>> IniciarConferencia(Guid id, CancellationToken ct)
+    {
+        var competencia = await db.Competencias.SingleOrDefaultAsync(c => c.Id == id, ct);
+        if (competencia is null || !PodeAcessarContrato(competencia.ContratoId))
+        {
+            return NaoEncontrado("Competência");
+        }
+
+        var solloOperaEnvio = await db.SolloOperaEnvioAsync(competencia.ContratoId, ct);
+        if (!MaquinaEstadosCompetencia.PodeExecutar(competencia.Status, PerfilUsuario, AcaoCompetencia.IniciarConferencia, solloOperaEnvio))
+        {
+            return Conflito($"A competência está em {competencia.Status}. Só é possível iniciar a conferência em Enviada.");
+        }
+
+        competencia.Executar(AcaoCompetencia.IniciarConferencia, PerfilUsuario, solloOperaEnvio, UsuarioId, tempo.GetUtcNow());
+        await db.SaveChangesAsync(ct);
+        return Ok(await MontarDetalheAsync(id, ct));
+    }
+
+    /// <summary>Texto do 422 do "enviar", ou null se o envio pode seguir.</summary>
+    private async Task<string?> MotivoParaNaoEnviarAsync(Guid competenciaId, CancellationToken ct)
+    {
+        var ultimo = await db.Processamentos.AsNoTracking()
+            .Where(p => p.CompetenciaId == competenciaId)
+            .OrderByDescending(p => p.ExecutadoEm)
+            .FirstOrDefaultAsync(ct);
+        if (ultimo is null)
+        {
+            return "Processe a planilha e o PDF de ponto antes de enviar.";
+        }
+
+        if (!ultimo.Sucesso)
+        {
+            return "O último processamento teve erro de layout. Corrija os arquivos e processe de novo antes de enviar.";
+        }
+
+        var vigentes = await db.ArquivosImportados.AsNoTracking()
+            .Where(a => a.CompetenciaId == competenciaId && a.Vigente && !a.Excluido &&
+                        (a.Tipo == TipoArquivo.PlanilhaMedicao || a.Tipo == TipoArquivo.PontoPdf))
+            .Select(a => new { a.Id, a.Tipo })
+            .ToListAsync(ct);
+        var planilha = vigentes.SingleOrDefault(a => a.Tipo == TipoArquivo.PlanilhaMedicao)?.Id;
+        var pdf = vigentes.SingleOrDefault(a => a.Tipo == TipoArquivo.PontoPdf)?.Id;
+        return planilha != ultimo.ArquivoPlanilhaId || pdf != ultimo.ArquivoPontoId
+            ? "Os arquivos mudaram depois do último processamento. Processe de novo."
+            : null;
     }
 
     private static readonly ContagemPendenciasDto SemPendencias = new(0, 0, 0);
