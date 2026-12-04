@@ -29,6 +29,7 @@ public static class Repositorio
 public static class DadosLocais
 {
     public const string PontoAgosto = "2026-08/ponto.pdf";
+    public const string PlanilhaAgosto = "2026-08/planilha.xlsx";
 
     public static string Caminho(string relativo) =>
         Path.Combine(Repositorio.Raiz, "dados-locais", relativo.Replace('/', Path.DirectorySeparatorChar));
