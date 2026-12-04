@@ -83,7 +83,7 @@ internal sealed class LancamentoPlanilhaConfiguracao : IEntityTypeConfiguration<
         b.HasIndex(x => new { x.ArquivoId, x.ColaboradorId })
             .IsUnique()
             .HasFilter("status_vinculo = 'Confirmado'")
-            .HasDatabaseName("ix_lancamento_planilha_colaborador_confirmado");
+            .HasDatabaseName(IndicesUnicos.ColaboradorConfirmadoNaPlanilha);
     }
 }
 

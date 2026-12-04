@@ -110,7 +110,15 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
         var anterior = new { status = linha.StatusVinculo, colaboradorId = linha.ColaboradorId };
         linha.Confirmar(colaboradorId, UsuarioId, tempo.GetUtcNow());
         colaborador.RegistrarNomeAlternativo(linha.NomeNaPlanilha);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException erro) when (IndicesUnicos.Violou(erro, IndicesUnicos.ColaboradorConfirmadoNaPlanilha))
+        {
+            // Outra confirmação do mesmo colaborador passou pela checagem acima ao mesmo tempo: o índice barrou esta.
+            return Regra("Este colaborador acabou de ser confirmado em outra linha da mesma planilha.");
+        }
 
         AuditarDetalhes(new { anterior, novo = new { status = linha.StatusVinculo, colaboradorId = linha.ColaboradorId } });
         var colaboradores = await db.ColaboradoresRefAsync(

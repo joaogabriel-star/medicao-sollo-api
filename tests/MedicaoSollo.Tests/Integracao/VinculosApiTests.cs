@@ -10,7 +10,7 @@ namespace MedicaoSollo.Tests.Integracao;
 
 /// <summary>
 /// Passo 5d: rotas de vínculos da planilha e de páginas anexas (docs/02 seção 3.5-A). Dados fictícios.
-/// Meses 2070-xx e CPFs 100.000.7xx-XX, só desta classe. Cobre a Sollo com solloOperaEnvio ligado e desligado.
+/// Meses 2070-xx e CPFs 100.000.7xx-XX e 100.000.8xx-XX, só desta classe. Cobre a Sollo com solloOperaEnvio ligado e desligado.
 /// </summary>
 [Collection(ColecaoApi.Nome)]
 public sealed class VinculosApiTests(ApiFixture fixture)
@@ -116,6 +116,29 @@ public sealed class VinculosApiTests(ApiFixture fixture)
         // Reconfirmar a própria linha é permitido (idempotente).
         (await fiscal.PutAsJsonAsync($"/api/v1/competencias/{b.CompetenciaId}/planilha/vinculos/{b.LinhaA}",
             new { colaboradorId = b.AlfaId })).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    /// <summary>
+    /// Duas confirmações simultâneas do mesmo colaborador em linhas diferentes: uma vence (200) e a outra recebe 422,
+    /// seja pela checagem prévia, seja pelo índice único (corrida). Nunca 500.
+    /// </summary>
+    [FactSkipSemBanco]
+    public async Task Confirmacoes_simultaneas_do_mesmo_colaborador_dao_200_e_422()
+    {
+        var b = await PrepararAsync("2070-10", 10);
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+        using var operador = await fixture.CriarClienteAutenticadoAsync("operador@teste.local");
+
+        var respostas = await Task.WhenAll(
+            fiscal.PutAsJsonAsync($"/api/v1/competencias/{b.CompetenciaId}/planilha/vinculos/{b.LinhaB}", new { colaboradorId = b.BetaId }),
+            operador.PutAsJsonAsync($"/api/v1/competencias/{b.CompetenciaId}/planilha/vinculos/{b.LinhaC}", new { colaboradorId = b.BetaId }));
+
+        respostas.Select(r => r.StatusCode).OrderBy(s => (int)s).ToArray()
+            .ShouldBe(new[] { HttpStatusCode.OK, HttpStatusCode.UnprocessableEntity });
+
+        var confirmadas = await fixture.NoBancoAsync(db => db.LancamentosPlanilha.AsNoTracking()
+            .CountAsync(l => l.CompetenciaId == b.CompetenciaId && l.ColaboradorId == b.BetaId && l.StatusVinculo == StatusVinculo.Confirmado));
+        confirmadas.ShouldBe(1);
     }
 
     [FactSkipSemBanco]

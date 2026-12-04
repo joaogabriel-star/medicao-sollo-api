@@ -1,0 +1,19 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace MedicaoSollo.Infrastructure.Persistencia;
+
+/// <summary>
+/// Índices únicos que a API traduz em resposta de negócio quando dois pedidos simultâneos passam pela mesma
+/// checagem e só o banco percebe o conflito (docs/02 seção 3.5-A: 422 também na disputa simultânea).
+/// </summary>
+public static class IndicesUnicos
+{
+    /// <summary>Um colaborador só fica Confirmado em uma linha da mesma planilha.</summary>
+    public const string ColaboradorConfirmadoNaPlanilha = "ix_lancamento_planilha_colaborador_confirmado";
+
+    /// <summary>O <see cref="DbUpdateException"/> veio da violação do índice único <paramref name="indice"/>.</summary>
+    public static bool Violou(DbUpdateException erro, string indice) =>
+        erro.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg &&
+        string.Equals(pg.ConstraintName, indice, StringComparison.Ordinal);
+}
