@@ -71,8 +71,27 @@ public sealed class VinculosArquivoRealTests(ITestOutputHelper saida)
                         $"{Contar(vPaginas.Itens.GroupBy(i => $"{i.PaginaFinal - i.PaginaInicial + 1} pág."))}");
         saida.WriteLine($"Avisos: {Contar(vPlanilha.Avisos.Select(a => a.Codigo).Concat(vPaginas.Avisos.Select(a => a.Codigo)).GroupBy(c => c))}");
 
-        // Invariantes. As contagens por status e origem ficam fixadas depois que a coordenação vir os números.
+        // Contagens fixadas em 04/12 (arquivos reais de agosto, corte 0,85). Se mudarem, é regressão ou arquivo novo.
         vinculos.Count.ShouldBe(263);
+        candidatos.Count.ShouldBe(273);
+        vinculos.Count(v => v.Status == StatusVinculo.Confirmado).ShouldBe(229);
+        vinculos.Count(v => v.Status == StatusVinculo.Sugerido).ShouldBe(33);
+        vinculos.Count(v => v.Status == StatusVinculo.SemSugestao).ShouldBe(1);
+        vinculos.Count(v => v.Criterio == CriterioVinculo.NomeIdentico).ShouldBe(229);
+        vinculos.Count(v => v.Criterio == CriterioVinculo.Matricula).ShouldBe(33);
+        vinculos.Count(v => v.Criterio == CriterioVinculo.Similaridade).ShouldBe(0);
+        vinculos.Count(v => v.Sugestoes.Count > 1).ShouldBe(0);
+        candidatos.Count(c => vinculos.All(v => v.Status != StatusVinculo.Confirmado || v.ColaboradorId != c.Id)).ShouldBe(44);
+        vPlanilha.Avisos.Count(a => a.Codigo == CodigosAvisoPlanilha.NomeSemVinculo).ShouldBe(34);
+        paginas.Count(p => p.TemTexto).ShouldBe(178);
+        paginas.Count(p => p.Origem == OrigemSugestao.Nome).ShouldBe(55);
+        paginas.Count(p => p.Origem == OrigemSugestao.NomeParcial).ShouldBe(23);
+        paginas.Count(p => p.Origem == OrigemSugestao.Cpf).ShouldBe(15);
+        paginas.Count(p => p.Origem is null).ShouldBe(107);
+        paginas.Count(p => p.TemTexto && p.ColaboradorId is null).ShouldBe(85);
+        paginas.Count(p => p.Ambigua && p.ColaboradorId is null).ShouldBe(2);
+        vPaginas.Itens.Count.ShouldBe(171);
+        vPaginas.Avisos.Count(a => a.Codigo == CodigosAvisoPonto.PaginaSemDono).ShouldBe(107);
         vinculos.Count(v => !v.CargoReconhecido).ShouldBe(0); // as 9 grafias casam com o seed (04/12)
         vinculos.Where(v => v.Status == StatusVinculo.Confirmado).GroupBy(v => v.ColaboradorId).ShouldAllBe(g => g.Count() == 1);
         paginas.Count.ShouldBe(200);
