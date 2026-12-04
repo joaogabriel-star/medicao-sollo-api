@@ -181,6 +181,13 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("nome_normalizado");
 
+                    b.PrimitiveCollection<List<string>>("NomesAlternativos")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("nomes_alternativos")
+                        .HasDefaultValueSql("'{}'");
+
                     b.Property<string>("Qualificacoes")
                         .IsRequired()
                         .HasColumnType("jsonb")
@@ -603,6 +610,64 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.ToTable("cartao_ponto");
                 });
 
+            modelBuilder.Entity("MedicaoSollo.Domain.Importacao.DecisaoPaginaAnexa", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ColaboradorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("colaborador_id");
+
+                    b.Property<Guid>("ContratoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contrato_id");
+
+                    b.Property<DateTimeOffset>("DecididoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decidido_em");
+
+                    b.Property<Guid>("DecididoPorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decidido_por_id");
+
+                    b.Property<bool>("Descartada")
+                        .HasColumnType("boolean")
+                        .HasColumnName("descartada");
+
+                    b.Property<int>("Pagina")
+                        .HasColumnType("integer")
+                        .HasColumnName("pagina");
+
+                    b.Property<string>("Sha256Pdf")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("sha256_pdf")
+                        .IsFixedLength();
+
+                    b.Property<string>("TipoAnexo")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("tipo_anexo");
+
+                    b.HasKey("Id")
+                        .HasName("pk_decisao_pagina_anexa");
+
+                    b.HasIndex("ColaboradorId")
+                        .HasDatabaseName("ix_decisao_pagina_anexa_colaborador_id");
+
+                    b.HasIndex("DecididoPorId")
+                        .HasDatabaseName("ix_decisao_pagina_anexa_decidido_por_id");
+
+                    b.HasIndex("ContratoId", "Sha256Pdf", "Pagina")
+                        .IsUnique()
+                        .HasDatabaseName("ix_decisao_pagina_anexa_contrato_id_sha256_pdf_pagina");
+
+                    b.ToTable("decisao_pagina_anexa");
+                });
+
             modelBuilder.Entity("MedicaoSollo.Domain.Importacao.DiaPonto", b =>
                 {
                     b.Property<Guid>("Id")
@@ -697,6 +762,225 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasDatabaseName("ix_dia_ponto_cartao_ponto_id_data");
 
                     b.ToTable("dia_ponto");
+                });
+
+            modelBuilder.Entity("MedicaoSollo.Domain.Importacao.LancamentoPlanilha", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly?>("Admissao")
+                        .HasColumnType("date")
+                        .HasColumnName("admissao");
+
+                    b.Property<Guid>("ArquivoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("arquivo_id");
+
+                    b.Property<string>("Calculados")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("calculados");
+
+                    b.Property<string>("CargoNaPlanilha")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("cargo_na_planilha");
+
+                    b.Property<decimal?>("Cobertura")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("cobertura");
+
+                    b.Property<Guid?>("ColaboradorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("colaborador_id");
+
+                    b.Property<Guid>("CompetenciaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("competencia_id");
+
+                    b.Property<DateTimeOffset?>("ConfirmadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmado_em");
+
+                    b.Property<Guid?>("ConfirmadoPorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("confirmado_por_id");
+
+                    b.Property<DateOnly?>("Demissao")
+                        .HasColumnType("date")
+                        .HasColumnName("demissao");
+
+                    b.Property<decimal?>("FaltaDias")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("falta_dias");
+
+                    b.Property<decimal?>("FaltaHoras")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("falta_horas");
+
+                    b.Property<decimal?>("FaltaMinutos")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("falta_minutos");
+
+                    b.Property<int>("LinhaPlanilha")
+                        .HasColumnType("integer")
+                        .HasColumnName("linha_planilha");
+
+                    b.Property<string>("MatriculaNaPlanilha")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("matricula_na_planilha");
+
+                    b.Property<DateOnly?>("MesReferencia")
+                        .HasColumnType("date")
+                        .HasColumnName("mes_referencia");
+
+                    b.Property<string>("NomeNaPlanilha")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nome_na_planilha");
+
+                    b.Property<string>("NomeNormalizado")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nome_normalizado");
+
+                    b.Property<string>("Observacao")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("observacao");
+
+                    b.Property<bool?>("OptanteVt")
+                        .HasColumnType("boolean")
+                        .HasColumnName("optante_vt");
+
+                    b.Property<string>("PostoNaPlanilha")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("posto_na_planilha");
+
+                    b.Property<string>("StatusVinculo")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("status_vinculo");
+
+                    b.Property<string>("Sugestoes")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("sugestoes");
+
+                    b.Property<decimal?>("ValorVtDia")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("valor_vt_dia");
+
+                    b.HasKey("Id")
+                        .HasName("pk_lancamento_planilha");
+
+                    b.HasIndex("ColaboradorId")
+                        .HasDatabaseName("ix_lancamento_planilha_colaborador_id");
+
+                    b.HasIndex("CompetenciaId")
+                        .HasDatabaseName("ix_lancamento_planilha_competencia_id");
+
+                    b.HasIndex("ConfirmadoPorId")
+                        .HasDatabaseName("ix_lancamento_planilha_confirmado_por_id");
+
+                    b.HasIndex("ArquivoId", "ColaboradorId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_lancamento_planilha_colaborador_confirmado")
+                        .HasFilter("status_vinculo = 'Confirmado'");
+
+                    b.HasIndex("ArquivoId", "LinhaPlanilha")
+                        .IsUnique()
+                        .HasDatabaseName("ix_lancamento_planilha_arquivo_id_linha_planilha");
+
+                    b.ToTable("lancamento_planilha");
+                });
+
+            modelBuilder.Entity("MedicaoSollo.Domain.Importacao.PaginaAnexa", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ArquivoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("arquivo_id");
+
+                    b.Property<Guid?>("ColaboradorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("colaborador_id");
+
+                    b.Property<Guid?>("ColaboradorSugeridoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("colaborador_sugerido_id");
+
+                    b.Property<Guid>("CompetenciaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("competencia_id");
+
+                    b.Property<DateTimeOffset?>("DecididoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decidido_em");
+
+                    b.Property<Guid?>("DecididoPorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decidido_por_id");
+
+                    b.Property<string>("OrigemSugestao")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("origem_sugestao");
+
+                    b.Property<int>("PaginaFinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("pagina_final");
+
+                    b.Property<int>("PaginaInicial")
+                        .HasColumnType("integer")
+                        .HasColumnName("pagina_inicial");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("TipoAnexo")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("tipo_anexo");
+
+                    b.HasKey("Id")
+                        .HasName("pk_pagina_anexa");
+
+                    b.HasIndex("ColaboradorId")
+                        .HasDatabaseName("ix_pagina_anexa_colaborador_id");
+
+                    b.HasIndex("ColaboradorSugeridoId")
+                        .HasDatabaseName("ix_pagina_anexa_colaborador_sugerido_id");
+
+                    b.HasIndex("CompetenciaId")
+                        .HasDatabaseName("ix_pagina_anexa_competencia_id");
+
+                    b.HasIndex("DecididoPorId")
+                        .HasDatabaseName("ix_pagina_anexa_decidido_por_id");
+
+                    b.HasIndex("ArquivoId", "PaginaInicial")
+                        .IsUnique()
+                        .HasDatabaseName("ix_pagina_anexa_arquivo_id_pagina_inicial");
+
+                    b.ToTable("pagina_anexa");
                 });
 
             modelBuilder.Entity("MedicaoSollo.Domain.Medicao.AjusteManual", b =>
@@ -1454,6 +1738,29 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasConstraintName("fk_cartao_ponto_competencia_competencia_id");
                 });
 
+            modelBuilder.Entity("MedicaoSollo.Domain.Importacao.DecisaoPaginaAnexa", b =>
+                {
+                    b.HasOne("MedicaoSollo.Domain.Cadastros.Colaborador", null)
+                        .WithMany()
+                        .HasForeignKey("ColaboradorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_decisao_pagina_anexa_colaborador_colaborador_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Contratos.Contrato", null)
+                        .WithMany()
+                        .HasForeignKey("ContratoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_decisao_pagina_anexa_contrato_contrato_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("DecididoPorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_decisao_pagina_anexa_usuario_decidido_por_id");
+                });
+
             modelBuilder.Entity("MedicaoSollo.Domain.Importacao.DiaPonto", b =>
                 {
                     b.HasOne("MedicaoSollo.Domain.Importacao.CartaoPonto", null)
@@ -1468,6 +1775,70 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasForeignKey("CoberturaColaboradorId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_dia_ponto_colaborador_cobertura_colaborador_id");
+                });
+
+            modelBuilder.Entity("MedicaoSollo.Domain.Importacao.LancamentoPlanilha", b =>
+                {
+                    b.HasOne("MedicaoSollo.Domain.Importacao.ArquivoImportado", null)
+                        .WithMany()
+                        .HasForeignKey("ArquivoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lancamento_planilha_arquivo_importado_arquivo_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Cadastros.Colaborador", null)
+                        .WithMany()
+                        .HasForeignKey("ColaboradorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_lancamento_planilha_colaborador_colaborador_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Competencias.Competencia", null)
+                        .WithMany()
+                        .HasForeignKey("CompetenciaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lancamento_planilha_competencia_competencia_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("ConfirmadoPorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_lancamento_planilha_usuario_confirmado_por_id");
+                });
+
+            modelBuilder.Entity("MedicaoSollo.Domain.Importacao.PaginaAnexa", b =>
+                {
+                    b.HasOne("MedicaoSollo.Domain.Importacao.ArquivoImportado", null)
+                        .WithMany()
+                        .HasForeignKey("ArquivoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_pagina_anexa_arquivo_importado_arquivo_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Cadastros.Colaborador", null)
+                        .WithMany()
+                        .HasForeignKey("ColaboradorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_pagina_anexa_colaborador_colaborador_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Cadastros.Colaborador", null)
+                        .WithMany()
+                        .HasForeignKey("ColaboradorSugeridoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_pagina_anexa_colaborador_colaborador_sugerido_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Competencias.Competencia", null)
+                        .WithMany()
+                        .HasForeignKey("CompetenciaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_pagina_anexa_competencia_competencia_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("DecididoPorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_pagina_anexa_usuario_decidido_por_id");
                 });
 
             modelBuilder.Entity("MedicaoSollo.Domain.Medicao.AjusteManual", b =>

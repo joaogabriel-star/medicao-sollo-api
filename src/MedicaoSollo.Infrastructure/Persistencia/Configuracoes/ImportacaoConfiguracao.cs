@@ -1,5 +1,6 @@
 using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Competencias;
+using MedicaoSollo.Domain.Contratos;
 using MedicaoSollo.Domain.Importacao;
 using MedicaoSollo.Domain.Usuarios;
 using Microsoft.EntityFrameworkCore;
@@ -44,6 +45,78 @@ internal sealed class CartaoPontoConfiguracao : IEntityTypeConfiguration<CartaoP
 
         b.HasMany(x => x.Dias).WithOne().HasForeignKey(d => d.CartaoPontoId).OnDelete(DeleteBehavior.Cascade);
         b.HasIndex(x => new { x.CompetenciaId, x.ColaboradorId });
+    }
+}
+
+internal sealed class LancamentoPlanilhaConfiguracao : IEntityTypeConfiguration<LancamentoPlanilha>
+{
+    public void Configure(EntityTypeBuilder<LancamentoPlanilha> b)
+    {
+        b.HasKey(x => x.Id);
+        b.HasOne<Competencia>().WithMany().HasForeignKey(x => x.CompetenciaId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<ArquivoImportado>().WithMany().HasForeignKey(x => x.ArquivoId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Colaborador>().WithMany().HasForeignKey(x => x.ColaboradorId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.ConfirmadoPorId).OnDelete(DeleteBehavior.Restrict);
+
+        b.Property(x => x.NomeNaPlanilha).HasMaxLength(200).IsRequired();
+        b.Property(x => x.NomeNormalizado).HasMaxLength(200).IsRequired();
+        b.Property(x => x.MatriculaNaPlanilha).HasMaxLength(40);
+        b.Property(x => x.CargoNaPlanilha).HasMaxLength(100);
+        b.Property(x => x.PostoNaPlanilha).HasMaxLength(100);
+        b.Property(x => x.Observacao).HasMaxLength(2000);
+
+        // Lançamentos podem ter fração (meio dia, por exemplo): precisão de intermediário, não de dinheiro.
+        b.Property(x => x.FaltaDias).HasPrecision(18, 6);
+        b.Property(x => x.FaltaHoras).HasPrecision(18, 6);
+        b.Property(x => x.FaltaMinutos).HasPrecision(18, 6);
+        b.Property(x => x.Cobertura).HasPrecision(18, 6);
+        // ValorVtDia: decimal(18,2) pela convenção global (é dinheiro).
+
+        b.Property(x => x.Calculados).ComoJsonb().IsRequired();
+        b.Property(x => x.Sugestoes).ComoJsonb().IsRequired();
+
+        b.HasIndex(x => new { x.ArquivoId, x.LinhaPlanilha }).IsUnique();
+        b.HasIndex(x => x.CompetenciaId);
+
+        // Um colaborador só pode estar CONFIRMADO em uma linha da mesma planilha (docs/02 seção 3.5-A).
+        // O PUT confere antes e responde 422; o índice é a garantia no banco. Nomes em snake_case (ConvencoesModelo).
+        b.HasIndex(x => new { x.ArquivoId, x.ColaboradorId })
+            .IsUnique()
+            .HasFilter("status_vinculo = 'Confirmado'")
+            .HasDatabaseName("ix_lancamento_planilha_colaborador_confirmado");
+    }
+}
+
+internal sealed class PaginaAnexaConfiguracao : IEntityTypeConfiguration<PaginaAnexa>
+{
+    public void Configure(EntityTypeBuilder<PaginaAnexa> b)
+    {
+        b.HasKey(x => x.Id);
+        b.HasOne<Competencia>().WithMany().HasForeignKey(x => x.CompetenciaId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<ArquivoImportado>().WithMany().HasForeignKey(x => x.ArquivoId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Colaborador>().WithMany().HasForeignKey(x => x.ColaboradorSugeridoId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Colaborador>().WithMany().HasForeignKey(x => x.ColaboradorId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.DecididoPorId).OnDelete(DeleteBehavior.Restrict);
+
+        b.Ignore(x => x.Paginas);
+        b.HasIndex(x => new { x.ArquivoId, x.PaginaInicial }).IsUnique();
+        b.HasIndex(x => x.CompetenciaId);
+    }
+}
+
+internal sealed class DecisaoPaginaAnexaConfiguracao : IEntityTypeConfiguration<DecisaoPaginaAnexa>
+{
+    public void Configure(EntityTypeBuilder<DecisaoPaginaAnexa> b)
+    {
+        b.HasKey(x => x.Id);
+        b.HasOne<Contrato>().WithMany().HasForeignKey(x => x.ContratoId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Colaborador>().WithMany().HasForeignKey(x => x.ColaboradorId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.DecididoPorId).OnDelete(DeleteBehavior.Restrict);
+
+        b.Property(x => x.Sha256Pdf).HasMaxLength(64).IsFixedLength().IsRequired();
+
+        // A chave da seção 3.5-A: SHA-256 do PDF + página (no contrato).
+        b.HasIndex(x => new { x.ContratoId, x.Sha256Pdf, x.Pagina }).IsUnique();
     }
 }
 

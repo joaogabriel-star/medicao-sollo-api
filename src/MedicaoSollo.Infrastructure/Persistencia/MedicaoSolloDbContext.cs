@@ -21,6 +21,9 @@ public sealed class MedicaoSolloDbContext(DbContextOptions<MedicaoSolloDbContext
     public DbSet<ArquivoImportado> ArquivosImportados => Set<ArquivoImportado>();
     public DbSet<CartaoPonto> CartoesPonto => Set<CartaoPonto>();
     public DbSet<DiaPonto> DiasPonto => Set<DiaPonto>();
+    public DbSet<LancamentoPlanilha> LancamentosPlanilha => Set<LancamentoPlanilha>();
+    public DbSet<PaginaAnexa> PaginasAnexas => Set<PaginaAnexa>();
+    public DbSet<DecisaoPaginaAnexa> DecisoesPaginasAnexas => Set<DecisaoPaginaAnexa>();
     public DbSet<LinhaMedicao> LinhasMedicao => Set<LinhaMedicao>();
     public DbSet<Ocorrencia> Ocorrencias => Set<Ocorrencia>();
     public DbSet<Cobertura> Coberturas => Set<Cobertura>();

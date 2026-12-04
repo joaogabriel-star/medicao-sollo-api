@@ -36,6 +36,12 @@ public sealed class Colaborador : EntidadeBase
     /// <summary>Matrícula atual primeiro, depois as alternativas já vistas.</summary>
     public List<string> Matriculas { get; private set; } = new();
 
+    /// <summary>
+    /// Nomes (já normalizados) com que o colaborador aparece na planilha da Sollo e que a fiscalização confirmou
+    /// (docs/02 seção 3.5-A). No mês seguinte, o mesmo nome é ligado sozinho.
+    /// </summary>
+    public List<string> NomesAlternativos { get; private set; } = new();
+
     public Guid? CargoAtualId { get; private set; }
     public DateOnly Admissao { get; private set; }
     public DateOnly? Demissao { get; private set; }
@@ -62,6 +68,25 @@ public sealed class Colaborador : EntidadeBase
         }
 
         Matriculas.Insert(0, limpa);
+    }
+
+    /// <summary>Grava um nome alternativo, normalizado. Ignora vazio, o próprio nome e repetidos.</summary>
+    public void RegistrarNomeAlternativo(string nome)
+    {
+        var normalizado = TextoNormalizado.Normalizar(nome);
+        if (normalizado.Length == 0 || normalizado == NomeNormalizado || NomesAlternativos.Contains(normalizado))
+        {
+            return;
+        }
+
+        NomesAlternativos.Add(normalizado);
+    }
+
+    /// <summary>O nome (normalizado) é o do cadastro ou um alternativo confirmado.</summary>
+    public bool TemNome(string nome)
+    {
+        var normalizado = TextoNormalizado.Normalizar(nome);
+        return normalizado.Length > 0 && (normalizado == NomeNormalizado || NomesAlternativos.Contains(normalizado));
     }
 
     public void DefinirCargo(Guid? cargoId) => CargoAtualId = cargoId;

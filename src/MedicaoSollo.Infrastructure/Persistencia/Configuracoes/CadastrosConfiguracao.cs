@@ -62,6 +62,8 @@ internal sealed class ColaboradorConfiguracao : IEntityTypeConfiguration<Colabor
         b.Property(x => x.NomeNormalizado).HasMaxLength(200).IsRequired();
         b.HasIndex(x => x.NomeNormalizado);
         b.Property(x => x.Matriculas).IsRequired();
+        // text[], como Matriculas. O default '{}' preenche os colaboradores que já existem quando a coluna é criada.
+        b.Property(x => x.NomesAlternativos).IsRequired().HasDefaultValueSql("'{}'");
         b.Property(x => x.Qualificacoes).ComoJsonb().IsRequired();
     }
 }
