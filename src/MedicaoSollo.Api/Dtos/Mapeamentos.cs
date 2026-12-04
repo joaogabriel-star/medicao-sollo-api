@@ -1,3 +1,4 @@
+using MedicaoSollo.Api.Comum;
 using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Domain.Contratos;
@@ -24,6 +25,28 @@ public static class Mapeamentos
     /// <summary>ColaboradorRefDto (docs/02 seção 3.5-A): CPF sempre mascarado; matrícula atual ou vazia.</summary>
     public static ColaboradorRefDto ParaRef(this Colaborador c) =>
         new(c.Id, c.Nome, Cpf.Mascarar(c.Cpf), c.Matriculas.FirstOrDefault() ?? string.Empty);
+
+    /// <summary>
+    /// VinculoLinhaPlanilhaDto (docs/02 seção 3.5-A). <paramref name="colaboradores"/> traz os colaboradores da linha
+    /// e das sugestões; sugestão de colaborador que não existe mais é omitida.
+    /// </summary>
+    public static VinculoLinhaPlanilhaDto ParaDto(this LancamentoPlanilha l, Dictionary<Guid, ColaboradorRefDto> colaboradores) => new(
+        l.Id, l.LinhaPlanilha, l.NomeNaPlanilha, l.MatriculaNaPlanilha, l.CargoNaPlanilha, l.StatusVinculo,
+        l.ColaboradorId is { } id ? colaboradores.GetValueOrDefault(id) : null,
+        l.Sugestoes
+            .Where(s => colaboradores.ContainsKey(s.ColaboradorId))
+            .Select(s =>
+            {
+                var c = colaboradores[s.ColaboradorId];
+                return new SugestaoColaboradorDto(c.Id, c.Nome, c.CpfMascarado, c.Matricula, s.Similaridade);
+            })
+            .ToList());
+
+    /// <summary>PaginaAnexaDto (docs/02 seção 3.5-A).</summary>
+    public static PaginaAnexaDto ParaDto(this PaginaAnexa p, Dictionary<Guid, ColaboradorRefDto> colaboradores) => new(
+        p.Id, p.ArquivoId, p.PaginaInicial, p.PaginaFinal, p.Status,
+        colaboradores.Ref(p.ColaboradorSugeridoId), p.OrigemSugestao,
+        colaboradores.Ref(p.ColaboradorId), p.TipoAnexo);
 
     /// <param name="perfil">Perfil do usuário do token: define <c>acoesPermitidas</c>.</param>
     public static ContratoDto ParaDto(this Contrato c, Perfil perfil) =>
