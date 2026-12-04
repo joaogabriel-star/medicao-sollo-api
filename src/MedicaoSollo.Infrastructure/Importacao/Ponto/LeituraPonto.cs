@@ -81,6 +81,6 @@ public static class CodigosAvisoPonto
     public const string CartaoIlegivel = "PONTO_CARTAO_ILEGIVEL";
     public const string SemAssinatura = "PONTO_SEM_ASSINATURA";
 
-    /// <summary>Motivo de observação fora da lista conhecida. PROPOSTO à coordenação; ainda não está na seção 5.</summary>
+    /// <summary>Motivo de observação fora da lista conhecida. Não bloqueia (aprovado pela coordenação em 03/12, seção 5).</summary>
     public const string OcorrenciaDesconhecida = "PONTO_OCORRENCIA_DESCONHECIDA";
 }
