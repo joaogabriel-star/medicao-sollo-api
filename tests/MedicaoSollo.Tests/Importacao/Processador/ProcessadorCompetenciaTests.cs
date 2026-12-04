@@ -179,8 +179,12 @@ public sealed class ProcessadorCompetenciaTests(ApiFixture fixture, ITestOutputH
         var r = await ProcessarAsync(b, pontoDeAgosto, DadosProcessamento.Planilha(DadosProcessamento.Linha(2, DadosProcessamento.NomeAlfa)));
 
         r.Sucesso.ShouldBeFalse();
-        r.ErrosLayout.Select(e => e.Codigo).Distinct().ToArray().ShouldBe(new[] { CodigosAvisoPonto.PeriodoDivergente });
-        r.ErrosLayout.Select(e => e.Mensagem).ShouldContain("O cartão da pág. 1 é de 01/08 a 31/08/2090.");
+        // Um único erro para o arquivo, com a contagem e até 3 páginas de exemplo (docs/02 seção 5).
+        var erro = r.ErrosLayout.Single();
+        erro.Codigo.ShouldBe(CodigosAvisoPonto.PeriodoDivergente);
+        erro.Local.ShouldBe("Ponto");
+        erro.Mensagem.ShouldBe("2 cartões têm período diferente de 07/2090 " +
+            "(por exemplo, o da pág. 1 é de 01/08 a 31/08/2090; o da pág. 2 é de 01/08 a 31/08/2090).");
         (await fixture.NoBancoAsync(db => db.CartoesPonto.CountAsync(c => c.CompetenciaId == b.CompetenciaId))).ShouldBe(0);
     }
 

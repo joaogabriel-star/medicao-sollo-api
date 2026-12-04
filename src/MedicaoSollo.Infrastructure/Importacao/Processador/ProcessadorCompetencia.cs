@@ -157,11 +157,24 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
     }
 
     /// <summary>PONTO_PERIODO_DIVERGENTE (bloqueia): o período do cartão precisa ser o mês da competência.</summary>
-    private static IEnumerable<ErroImportacao> PeriodosDivergentes(ResultadoLeituraPonto ponto, MesCompetencia mes) =>
-        ponto.Cartoes
+    private static IEnumerable<ErroImportacao> PeriodosDivergentes(ResultadoLeituraPonto ponto, MesCompetencia mes)
+    {
+        var divergentes = ponto.Cartoes
             .Where(c => c.PeriodoInicio is { } i && c.PeriodoFim is { } f && (i != mes.PrimeiroDia || f != mes.UltimoDia))
-            .Select(c => DoPonto(new AvisoPonto(CodigosAvisoPonto.PeriodoDivergente, c.Pagina, null,
-                $"O cartão da pág. {c.Pagina} é de {Data(c.PeriodoInicio!.Value, "dd/MM")} a {Data(c.PeriodoFim!.Value, "dd/MM/yyyy")}.")));
+            .OrderBy(c => c.Pagina)
+            .ToList();
+        if (divergentes.Count == 0)
+        {
+            yield break;
+        }
+
+        // Um único erro para o arquivo (docs/02 seção 5): a contagem e até 3 páginas de exemplo.
+        var exemplos = string.Join("; ", divergentes.Take(3).Select(c =>
+            $"o da pág. {c.Pagina} é de {Data(c.PeriodoInicio!.Value, "dd/MM")} a {Data(c.PeriodoFim!.Value, "dd/MM/yyyy")}"));
+        var quantidade = divergentes.Count == 1 ? "1 cartão tem" : $"{divergentes.Count} cartões têm";
+        yield return DoPonto(new AvisoPonto(CodigosAvisoPonto.PeriodoDivergente, null, null,
+            $"{quantidade} período diferente de {mes.Mes:00}/{mes.Ano:0000} (por exemplo, {exemplos})."));
+    }
 
     // ------------------------------------------------------------------ cadastro (D2, D3)
 
