@@ -325,7 +325,7 @@ São gerados pelo processamento (seção 3.6) e confirmados pela fiscalização 
 | GET | `/competencias/{id}/planilha/vinculos` | O F G L (S na Fase 2) | `VinculoLinhaPlanilhaDto[]`. Filtro `?status=Sugerido` |
 | PUT | `/competencias/{id}/planilha/vinculos/{vinculoId}` | O F G | Body `{ colaboradorId }`. Confirma o vínculo e grava o nome alternativo. 422 se o colaborador já estiver ligado a outra linha da mesma planilha |
 | GET | `/competencias/{id}/paginas-anexas` | O F G L (S na Fase 2) | `PaginaAnexaDto[]`. Filtro `?status=` e `?colaboradorId=` |
-| PUT | `/competencias/{id}/paginas-anexas/{paginaId}` | O F G | Body `{ colaboradorId: string \| null, tipoAnexo: TipoAnexo \| null, descartar: boolean }`. Confirma (com `colaboradorId`), troca o colaborador ou descarta a página |
+| PUT | `/competencias/{id}/paginas-anexas/{paginaId}` | O F G | Body `{ colaboradorId: string \| null, tipoAnexo: TipoAnexo \| null, descartar: boolean }`. Confirma (com `colaboradorId`), troca o colaborador ou descarta a página. **400** se vier `descartar = true` junto com `colaboradorId`, ou se não vier nenhum dos dois. **409** se a competência não estiver em `Rascunho`, `EmSaneamento` ou `Respondida` (vale também para o `PUT` de vínculos da planilha). **422** se o colaborador já estiver confirmado em outra linha (inclusive quando duas confirmações simultâneas disputam o mesmo colaborador). `?colaboradorId=` casa com o dono confirmado ou, sem confirmação, com o sugerido |
 
 ```ts
 interface ColaboradorRefDto { id: string; nome: string; cpfMascarado: string; matricula: string }
