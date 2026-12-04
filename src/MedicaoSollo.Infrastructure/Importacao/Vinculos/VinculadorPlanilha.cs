@@ -47,7 +47,8 @@ public sealed record ResultadoVinculoPlanilha(IReadOnlyList<VinculoLinha> Vincul
 /// <summary>
 /// Liga cada linha da planilha a um colaborador (docs/02 seção 3.5-A), nesta ordem, parando no primeiro que achar:
 /// <list type="number">
-/// <item>nome normalizado idêntico ao do cadastro (o do cartão) ou a um nome alternativo confirmado → Confirmado;</item>
+/// <item>nome normalizado (sem acento e sem pontuação, <see cref="TextoNormalizado.NormalizarNome"/>) idêntico ao do
+/// cadastro (o do cartão) ou a um nome alternativo confirmado → Confirmado;</item>
 /// <item>matrícula igual a uma matrícula conhecida → Sugerido (matrícula diverge entre as fontes, D10);</item>
 /// <item>Jaro-Winkler ≥ 0,85 sobre o nome normalizado → Sugerido (até 3 candidatos);</item>
 /// <item>nada → SemSugestao.</item>
@@ -58,13 +59,22 @@ public sealed record ResultadoVinculoPlanilha(IReadOnlyList<VinculoLinha> Vincul
 /// </summary>
 public static class VinculadorPlanilha
 {
-    public const double CorteSimilaridade = 0.85;
+    /// <summary>Corte decidido em 04/12. É parâmetro do método para a coordenação poder avaliar outros valores.</summary>
+    public const double CorteSimilaridadePadrao = 0.85;
 
     public static ResultadoVinculoPlanilha Vincular(
-        IReadOnlyList<LinhaPlanilhaLida> linhas, IReadOnlyList<CandidatoColaborador> candidatos, IReadOnlyList<Cargo> cargos)
+        IReadOnlyList<LinhaPlanilhaLida> linhas,
+        IReadOnlyList<CandidatoColaborador> candidatos,
+        IReadOnlyList<Cargo> cargos,
+        double corteSimilaridade = CorteSimilaridadePadrao)
     {
+        if (corteSimilaridade is <= 0 or > 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(corteSimilaridade), "O corte fica entre 0 (exclusive) e 1.");
+        }
+
         var preparados = candidatos.Select(c => new Preparado(c)).ToList();
-        var vinculos = linhas.Select(l => VincularLinha(l, preparados, cargos)).ToList();
+        var vinculos = linhas.Select(l => VincularLinha(l, preparados, cargos, corteSimilaridade)).ToList();
         vinculos = DesfazerConfirmacoesRepetidas(vinculos);
 
         var avisos = new List<AvisoPlanilha>();
@@ -92,10 +102,11 @@ public static class VinculadorPlanilha
         return new ResultadoVinculoPlanilha(vinculos, avisos);
     }
 
-    private static VinculoLinha VincularLinha(LinhaPlanilhaLida linha, List<Preparado> candidatos, IReadOnlyList<Cargo> cargos)
+    private static VinculoLinha VincularLinha(
+        LinhaPlanilhaLida linha, List<Preparado> candidatos, IReadOnlyList<Cargo> cargos, double corteSimilaridade)
     {
         var cargoOk = cargos.Any(c => c.Corresponde(linha.Cargo));
-        var nome = TextoNormalizado.Normalizar(linha.Nome);
+        var nome = TextoNormalizado.NormalizarNome(linha.Nome);
 
         // 1. Nome idêntico (do cadastro ou alternativo).
         var identicos = candidatos.Where(c => c.Nomes.Contains(nome)).ToList();
@@ -122,7 +133,7 @@ public static class VinculadorPlanilha
         // 3. Nome parecido.
         var parecidos = candidatos
             .Select(c => (Candidato: c, Similaridade: c.Similaridade(nome)))
-            .Where(x => x.Similaridade >= CorteSimilaridade)
+            .Where(x => x.Similaridade >= corteSimilaridade)
             .ToList();
         if (parecidos.Count > 0)
         {
@@ -193,8 +204,8 @@ public static class VinculadorPlanilha
         public Preparado(CandidatoColaborador candidato)
         {
             Candidato = candidato;
-            NomeNormalizado = TextoNormalizado.Normalizar(candidato.Nome);
-            Nomes = candidato.NomesAlternativos.Select(TextoNormalizado.Normalizar).Append(NomeNormalizado).ToHashSet(StringComparer.Ordinal);
+            NomeNormalizado = TextoNormalizado.NormalizarNome(candidato.Nome);
+            Nomes = candidato.NomesAlternativos.Select(TextoNormalizado.NormalizarNome).Append(NomeNormalizado).ToHashSet(StringComparer.Ordinal);
             Matriculas = candidato.Matriculas.Select(ChaveMatricula).OfType<string>().ToHashSet(StringComparer.Ordinal);
         }
 

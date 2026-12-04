@@ -100,6 +100,26 @@ public sealed class VinculosTests
         colaborador.TemNome("BETA EXEMPLAR").ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData("Alfa Fictícia-de Teste M.", "ALFA FICTICIA DE TESTE M")]
+    [InlineData("  alfa,  d'ávila  ", "ALFA DAVILA")]
+    [InlineData("ALFA F. DE TESTE", "ALFA F DE TESTE")]
+    [InlineData("", "")]
+    public void Nome_e_normalizado_sem_pontuacao(string nome, string esperado) =>
+        TextoNormalizado.NormalizarNome(nome).ShouldBe(esperado);
+
+    [Fact]
+    public void Nome_alternativo_e_gravado_sem_pontuacao()
+    {
+        var colaborador = new Colaborador(Guid.NewGuid(), "111.222.333-XX", "Alfa Fictícia de Teste M.", new DateOnly(2025, 1, 10));
+
+        colaborador.RegistrarNomeAlternativo("ALFA F. DE TESTE");
+        colaborador.RegistrarNomeAlternativo("ALFA FICTICIA DE TESTE M"); // só difere do nome na pontuação: é o próprio nome
+
+        colaborador.NomesAlternativos.ToArray().ShouldBe(new[] { "ALFA F DE TESTE" });
+        colaborador.TemNome("alfa f de teste").ShouldBeTrue();
+    }
+
     [Fact]
     public void Pagina_anexa_exige_intervalo_valido()
     {

@@ -36,6 +36,39 @@ public sealed class VinculadorPlanilhaTests
         v.Criterio.ShouldBe(CriterioVinculo.NomeIdentico);
     }
 
+    [Theory]
+    [InlineData("ALFA FICTICIA DE TESTE M")]   // sem o ponto da inicial
+    [InlineData("ALFA FICTICIA-DE TESTE M.")]  // hífen
+    [InlineData("ALFA, FICTICIA DE TESTE M")]  // vírgula
+    [InlineData("ALFA FICTICIA DE TES'TE M")]  // apóstrofo
+    public void Pontuacao_e_ignorada_na_comparacao_do_nome(string nome)
+    {
+        var v = Vincular(Linha(2, nome)).Vinculos.Single();
+
+        v.Status.ShouldBe(StatusVinculo.Confirmado);
+        v.ColaboradorId.ShouldBe(Alfa.Id);
+    }
+
+    [Fact]
+    public void Homonimos_que_so_diferem_na_pontuacao_continuam_protegidos()
+    {
+        var outraAlfa = Alfa with { Id = Guid.NewGuid(), Nome = "ALFA FICTICIA DE TESTE M", Cpf = "999.000.111-XX" };
+        var v = VinculadorPlanilha.Vincular([Linha(2, "ALFA FICTICIA DE TESTE M.")], [Alfa, outraAlfa], Cargos).Vinculos.Single();
+
+        v.Status.ShouldBe(StatusVinculo.Sugerido);
+        v.Sugestoes.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void Corte_de_similaridade_e_parametro()
+    {
+        var linha = Linha(2, "ALFA FICTICIA DE T.");
+
+        VinculadorPlanilha.Vincular([linha], [Alfa], Cargos).Vinculos.Single().Status.ShouldBe(StatusVinculo.Sugerido);
+        VinculadorPlanilha.Vincular([linha], [Alfa], Cargos, corteSimilaridade: 0.99).Vinculos.Single().Status
+            .ShouldBe(StatusVinculo.SemSugestao);
+    }
+
     [Fact]
     public void Nome_alternativo_confirmado_confirma_sozinho() =>
         Vincular(Linha(2, "BETA E. DOS TESTES")).Vinculos.Single().ColaboradorId.ShouldBe(Beta.Id);

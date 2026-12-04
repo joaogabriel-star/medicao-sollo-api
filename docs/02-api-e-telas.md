@@ -354,7 +354,7 @@ interface PaginaAnexaDto {
 ```
 
 **Como o vínculo da planilha é feito**, nesta ordem, parando no primeiro que encontrar:
-1. nome normalizado (sem acento, maiúsculas, espaços únicos) idêntico ao nome do cartão de ponto ou a um nome alternativo já confirmado → `Confirmado`;
+1. nome normalizado (sem acento, maiúsculas, **sem pontuação** como ponto, vírgula, hífen e apóstrofo, espaços únicos) idêntico ao nome do cartão de ponto ou a um nome alternativo já confirmado → `Confirmado`;
 2. matrícula idêntica a uma matrícula conhecida do colaborador → `Sugerido` (não confirma sozinho, porque matrícula diverge entre as fontes, D10);
 3. nome parecido (similaridade ≥ 0,85) → `Sugerido`;
 4. nada → `SemSugestao`.

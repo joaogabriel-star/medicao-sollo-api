@@ -70,11 +70,14 @@ public sealed class Colaborador : EntidadeBase
         Matriculas.Insert(0, limpa);
     }
 
-    /// <summary>Grava um nome alternativo, normalizado. Ignora vazio, o próprio nome e repetidos.</summary>
+    /// <summary>
+    /// Grava um nome alternativo, na forma de comparação de nomes (<see cref="TextoNormalizado.NormalizarNome"/>, sem
+    /// pontuação). Ignora vazio, o próprio nome e repetidos.
+    /// </summary>
     public void RegistrarNomeAlternativo(string nome)
     {
-        var normalizado = TextoNormalizado.Normalizar(nome);
-        if (normalizado.Length == 0 || normalizado == NomeNormalizado || NomesAlternativos.Contains(normalizado))
+        var normalizado = TextoNormalizado.NormalizarNome(nome);
+        if (normalizado.Length == 0 || normalizado == TextoNormalizado.NormalizarNome(Nome) || NomesAlternativos.Contains(normalizado))
         {
             return;
         }
@@ -82,11 +85,12 @@ public sealed class Colaborador : EntidadeBase
         NomesAlternativos.Add(normalizado);
     }
 
-    /// <summary>O nome (normalizado) é o do cadastro ou um alternativo confirmado.</summary>
+    /// <summary>O nome é o do cadastro ou um alternativo confirmado (comparados sem acento e sem pontuação).</summary>
     public bool TemNome(string nome)
     {
-        var normalizado = TextoNormalizado.Normalizar(nome);
-        return normalizado.Length > 0 && (normalizado == NomeNormalizado || NomesAlternativos.Contains(normalizado));
+        var normalizado = TextoNormalizado.NormalizarNome(nome);
+        return normalizado.Length > 0 &&
+               (normalizado == TextoNormalizado.NormalizarNome(Nome) || NomesAlternativos.Contains(normalizado));
     }
 
     public void DefinirCargo(Guid? cargoId) => CargoAtualId = cargoId;

@@ -55,7 +55,7 @@ public sealed class PersistenciaVinculosTests(ApiFixture fixture)
         lida.StatusVinculo.ShouldBe(StatusVinculo.Sugerido);
         lida.ColaboradorId.ShouldBe(b.AlfaId);
         lida.Sugestoes.Select(s => s.ColaboradorId).ToArray().ShouldBe(new[] { b.AlfaId, b.BetaId });
-        alternativos.ToArray().ShouldBe(new[] { "ALFA F. DE TESTE" });
+        alternativos.ToArray().ShouldBe(new[] { "ALFA F DE TESTE" }); // gravado sem pontuação (seção 3.5-A, item 1)
     }
 
     [FactSkipSemBanco]
