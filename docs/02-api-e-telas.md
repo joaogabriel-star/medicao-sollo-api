@@ -246,6 +246,8 @@ interface ColaboradorDto {
 | POST | `/competencias/{id}/nota-fiscal` | S | `NfAutorizada → NfRecebida`. `multipart`: arquivo + `{ numero, valor, emitidaEm }`. Responde 422 se o valor for diferente do autorizado |
 | POST | `/competencias/{id}/encaminhar-sei` | O F G | `NfRecebida → EncaminhadaSei`. Body: `{ numeroProcessoSei }` |
 
+**Resposta das transições (todas as rotas POST acima, exceto a criação e `processar`):** **200** com o `CompetenciaDetalheDto` já com o novo `status` e as novas `acoesPermitidas`; **403** se o perfil não pode; **409** se o status atual não permite a transição; **422** se a regra da transição falha (por exemplo, `enviar` sem planilha ou ponto processados, ou com erro de layout), com a mensagem em `detail`. Ordem de implementação: `enviar` e `iniciar-conferencia` logo depois do `processar` (etapa 2); as demais na etapa 4.
+
 ```ts
 interface CompetenciaResumoDto {
   id: string; mes: string; status: StatusCompetencia;
@@ -637,6 +639,15 @@ Menu lateral: T09 Cadastros · T10 Auditoria (Gestor)
   3. **Nomes da planilha:** a lista de `VinculoLinhaPlanilhaDto` com status `Sugerido` ou `SemSugestao`. Para cada linha: o nome como está na planilha, a linha do Excel e as sugestões com o percentual de semelhança. A fiscalização **confirma** a sugestão ou **escolhe outro** colaborador. Um contador mostra quantas faltam.
   4. **Atestados encontrados no PDF:** a lista de `PaginaAnexaDto`, agrupável por colaborador sugerido, mostrando **de onde veio a sugestão** (CPF, nome ou posição) para a fiscalização saber o quanto confiar. Ao selecionar um item, um **visualizador** abre o PDF na página certa. Ações: **confirmar** (escolhendo o tipo de anexo), **trocar o colaborador** ou **descartar** (não é atestado).
   5. **Seguir:** botões vindos de `acoesPermitidas` (por exemplo, "Enviar" e, em seguida, "Iniciar conferência"). Antes de enviar, um diálogo mostra quantos nomes e páginas continuam sem confirmação; isso **não bloqueia** o envio.
+- **Organização na tela (decidida em 04/12):** os cinco passos acima são agrupados em **duas telas com abas**. Só o layout muda; tipos e endpoints são os mesmos.
+  - **Tela 1, "Envio":** aba **Arquivos** (passo 1) e aba **Processar** (passo 2). Ao processar com sucesso, a tela segue para a tela 2.
+  - **Tela 2, "Conferência":**
+    - **Topo fixo** com dois conjuntos de contagens: as do último processamento (páginas, cartões, linhas da planilha, páginas anexas) e as pendências de confirmação ("Faltam N de M" nomes e páginas de atestado). Os avisos e erros do processamento ficam logo abaixo, rolando com a página.
+    - **Abas:** Nomes da planilha (passo 3), Atestados do PDF (passo 4) e **Prévia do ofício**.
+    - **Seguir** (passo 5): barra fixa no rodapé, com os botões de `acoesPermitidas`.
+  - **Acesso à tela 2:** bloqueada enquanto `ultimoProcessamento` for `null`; livre depois, mesmo que novos arquivos sejam enviados (nesse caso a tela mostra o aviso "Há arquivos enviados depois do último processamento").
+  - **Aba ativa na URL** (`?aba=`), para o botão "voltar" do navegador funcionar.
+  - **Prévia do ofício:** nesta etapa a aba mostra "Em construção". A prévia real é a **minuta do ofício** (`POST /competencias/{id}/saidas/oficio`), que depende das regras da etapa 3. Quando existir, o front só exibe o que o backend devolve; o front não monta texto de ofício nem calcula valores.
 - **API:** `POST /competencias/{id}/arquivos/*`, `GET /competencias/{id}/arquivos`, `GET /arquivos/{id}/download`, `POST /competencias/{id}/processar`, `GET/PUT /competencias/{id}/planilha/vinculos`, `GET/PUT /competencias/{id}/paginas-anexas`, `GET /contratos/{id}/colaboradores?q=` (busca), `POST` de transição.
 - **Por que importa:** é onde as três fontes (planilha, ponto e documentos) passam a falar do **mesmo colaborador**. Na Fase 2, a Sollo usa esta mesma tela como pré-checagem, antes de existir um ofício.
 
@@ -737,6 +748,7 @@ Refeita na v0.7 para a planilha atual (D18) e o PDF único.
 | `PONTO_NAO_PDF_TEXTO` | Ponto | Sim | "Nenhuma página do PDF tem texto extraível. Envie o arquivo original emitido pelo sistema de ponto, não um scan." |
 | `PONTO_PERIODO_DIVERGENTE` | Ponto | Sim | "O cartão da pág. 12 é de 01/07 a 31/07/2026." |
 | `PONTO_CARTAO_ILEGIVEL` | Ponto | Não | "Pág. 42: não foi possível ler a grade do cartão." |
+| `PONTO_OCORRENCIA_DESCONHECIDA` | Ponto | Não | "Pág. 24, dia 25: observação 'XXX' não reconhecida; o texto foi guardado como veio." |
 | `PONTO_SEM_ASSINATURA` | Ponto | Não | "Pág. 57: cartão sem a linha 'Arquivo assinado digitalmente'." (vira R13 na etapa 3) |
 | `PONTO_PAGINA_SEM_DONO` | Ponto | Não | "Pág. 301: página sem dono identificado; escolha o colaborador na T03." |
 | `PONTO_CPF_SEM_POSTO` | Ponto | Não | "Pág. 118: cartão MCID de colaborador sem linha na planilha." (vira R14) |
