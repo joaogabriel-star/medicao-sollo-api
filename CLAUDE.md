@@ -100,6 +100,26 @@ tests/MedicaoSollo.Tests/
    O flag vem de `db.SolloOperaEnvioAsync` ou `db.ParametrosDeFaseAsync`. Testes em `SolloOperaEnvioTests`, **ligado e desligado**
    (`fixture.LigarSolloOperaEnvioAsync()` com `await using`). Em testes de integração, crie competências como Fiscal/Operador/Gestor.
 
+## Importação e processamento (etapa 2)
+
+- **Arquivos reais só em `dados-locais/`** (no `.gitignore`). Nunca os abra com ferramentas de leitura; use código que imprime só
+  estrutura (contagens, títulos de colunas, números de página). Testes com arquivo real: `[FactSkipSemDadosLocais]`, só contagens.
+  Fixtures e testes de banco usam dados fictícios (nomes inventados, CPF terminando em `XX`). **Nada de dados reais no banco de dev (D8).**
+- **Mensagens de erro, avisos e logs nunca trazem nome, CPF, matrícula nem texto do arquivo**: só página, linha e coluna.
+- `ProcessadorCompetencia` (Infrastructure/Importacao/Processador): lê tudo em memória; erro de layout grava só o `Processamento`
+  com `Sucesso = false` e **não mexe nos dados anteriores** (D9); senão, uma transação com `SELECT ... FOR UPDATE` na competência
+  (trava o clique duplo). A leitura passa por `ILeitorArquivosProcessamento`, que os testes trocam por `LeitorFixo`.
+- O CPF do cartão cria ou atualiza o colaborador (D3, com `LogAcesso` de cada mudança de nome, cargo ou matrícula). Admissão ilegível
+  fica `null` (D2: nunca inventar) com o aviso `PONTO_ADMISSAO_AUSENTE`; `Colaborador.Admissao` é `DateOnly?`.
+- Reprocessar mantém: confirmação manual de linha (pelo nome alternativo, com autor e data originais, D6) e decisões de página, guardadas
+  por (contrato, SHA-256 do PDF, página). Um item de página é partido quando as decisões das suas páginas divergem (`DecisoesPaginas`).
+- `PONTO_CPF_SEM_POSTO` só para o cartão cujo colaborador não está confirmado nem sugerido em nenhuma linha da planilha.
+- `enviar`: 422 sem processamento, com o último processamento em erro de layout, ou com arquivos vigentes diferentes dos do último
+  processamento. Vínculos sem confirmação **não** bloqueiam. `iniciar-conferencia`: só O F G.
+- Violação de índice único vira 422/409 via `IndicesUnicos.Violou(...)`, nunca 500.
+- Testes de integração usam meses e CPFs próprios por classe (2070 vínculos, 2080 persistência, 2090 processador, 2091 processar,
+  2092 enviar; CPFs 100.*, 9nn.*), porque o banco é compartilhado pela coleção.
+
 ## Convenções de código
 
 - Ids: `Guid.CreateVersion7()` gerado no código; o EF está com `ValueGenerated.Never` (ver `ConvencoesModelo`).
@@ -122,7 +142,7 @@ tests/MedicaoSollo.Tests/
 ## Roadmap (docs/02 seção 8)
 
 1. ✅ Fundação: solução, entidades, migrations, seed, JWT, LogAcesso, `restringirValoresSollo` (D24)
-2. Parser do PDF de ponto (PdfPig) e importador da planilha
+2. ✅ Parser do PDF de ponto (PdfPig), importador da planilha, vínculos, `processar` (passos 1 a 3 da seção 3.6), `enviar` e `iniciar-conferencia`
 3. Cálculos C01–C06 e regras R01–R18, com o gabarito do Ofício 33
 4. Pendências, interações, decisões, ajustes, **POST de transição** (a máquina já está pronta e testada)
 5. Saídas (docx/xlsx) e IMR

@@ -109,9 +109,13 @@ dotnet run --project src/MedicaoSollo.Api
 2. Copie o `token` da resposta e cole em **Authentication → Bearer**.
 3. `GET /api/v1/contratos` → copie o `id` do contrato 22/2025.
 4. `GET /api/v1/contratos/{contratoId}/cargos` → os 8 cargos com valores.
-5. Faça login como `sollo@teste.local` e chame `POST /api/v1/contratos/{contratoId}/competencias` com `{ "mes": "2026-09" }`.
-6. `GET /api/v1/contratos/{contratoId}/competencias` → `status: "Rascunho"`. No detalhe (`GET /api/v1/competencias/{id}`), a Sollo vê
-   `acoesPermitidas: ["processar", "enviar"]` e o Gestor vê `[]`.
+5. Faça login como `fiscal@teste.local` e chame `POST /api/v1/contratos/{contratoId}/competencias` com `{ "mes": "2026-09" }`
+   (com `solloOperaEnvio` desligado, a Sollo recebe 403).
+6. `GET /api/v1/contratos/{contratoId}/competencias` → `status: "Rascunho"`. No detalhe (`GET /api/v1/competencias/{id}`), o Fiscal vê
+   `acoesPermitidas: ["processar", "enviar"]` e a Sollo vê `[]`.
+7. Envie a planilha e o PDF de ponto (`/arquivos/planilha` e `/arquivos/ponto`), chame `POST /api/v1/competencias/{id}/processar`,
+   confirme os vínculos pendentes e então `POST .../enviar` e `POST .../iniciar-conferencia`.
+   **Use só arquivos anonimizados** no banco de desenvolvimento (D8).
 
 Usuários de teste (todos com a senha `SEED_DEFAULT_PASSWORD`):
 
@@ -190,6 +194,17 @@ docs/                           SOMENTE LEITURA: cópia do escopo e do contrato 
 | GET | `/api/v1/arquivos/{id}/download` → `{ url, expiraEm }` | todos |
 | GET | `/api/v1/arquivos/conteudo?t=` (URL temporária, sem login) | — |
 | DELETE | `/api/v1/arquivos/{id}` (só em `Rascunho`) | O F G (S só com `solloOperaEnvio`) |
+
+| POST | `/api/v1/competencias/{id}/processar` → `ResultadoProcessamentoDto` (passos 1 a 3 da seção 3.6; síncrono; erro de layout volta 200 com `sucesso: false`) | O F G (S só com `solloOperaEnvio`) |
+| GET / PUT | `/api/v1/competencias/{id}/planilha/vinculos[/{vinculoId}]` | O F G L (S só com `solloOperaEnvio`) / O F G |
+| GET / PUT | `/api/v1/competencias/{id}/paginas-anexas[/{paginaId}]` | O F G L (S só com `solloOperaEnvio`) / O F G |
+| POST | `/api/v1/competencias/{id}/enviar` (`Rascunho → Enviada`; 422 sem processamento, com erro de layout ou com arquivos trocados depois dele) | O F G (S só com `solloOperaEnvio`) |
+| POST | `/api/v1/competencias/{id}/iniciar-conferencia` (`Enviada → EmConferencia`) | O F G |
+
+O processamento lê o PDF (PdfPig) e a planilha (ClosedXML) em memória, cria ou atualiza colaboradores pelo CPF do cartão
+(com `LogAcesso` de cada mudança; admissão ilegível fica vazia, com o aviso `PONTO_ADMISSAO_AUSENTE`), recria cartões, dias,
+linhas e páginas anexas numa transação e mantém as confirmações e decisões da fiscalização ao reprocessar.
+Os cálculos e as regras (passos 4 a 8) chegam na etapa 3.
 
 `solloOperaEnvio` é um parâmetro do contrato (padrão `false`: a fiscalização opera o envio; liga na Fase 3). Desligado,
 a Sollo também não processa em nenhum status. Os botões do front vêm de `acoesPermitidas`: o da competência (na lista
