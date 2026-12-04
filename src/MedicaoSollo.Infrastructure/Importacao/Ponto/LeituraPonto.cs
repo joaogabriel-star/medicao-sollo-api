@@ -81,6 +81,9 @@ public static class CodigosAvisoPonto
     public const string CartaoIlegivel = "PONTO_CARTAO_ILEGIVEL";
     public const string SemAssinatura = "PONTO_SEM_ASSINATURA";
 
+    /// <summary>Gerado pelo vínculo das páginas anexas (Importacao/Vinculos), não pela leitura.</summary>
+    public const string PaginaSemDono = "PONTO_PAGINA_SEM_DONO";
+
     /// <summary>Motivo de observação fora da lista conhecida. Não bloqueia (aprovado pela coordenação em 03/12, seção 5).</summary>
     public const string OcorrenciaDesconhecida = "PONTO_OCORRENCIA_DESCONHECIDA";
 }

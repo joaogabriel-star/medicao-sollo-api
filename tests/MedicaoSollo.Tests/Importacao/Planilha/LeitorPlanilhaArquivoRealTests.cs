@@ -22,6 +22,12 @@ public sealed class LeitorPlanilhaArquivoRealTests(ITestOutputHelper saida)
         var linhas = r.Linhas;
         saida.WriteLine($"Leitura em {cronometro.ElapsedMilliseconds} ms");
         saida.WriteLine($"Erros: {r.Erros.Count}; avisos por código: {string.Join("; ", r.Avisos.GroupBy(a => a.Codigo).Select(g => $"{g.Key} {g.Count()}"))}");
+        // Esta mensagem só tem número de linha e data (ou contagem), nunca nome.
+        foreach (var aviso in r.Avisos.Where(a => a.Codigo == CodigosAvisoPlanilha.DataForaCompetencia))
+        {
+            saida.WriteLine($"  {aviso.Codigo}: {aviso.Mensagem}");
+        }
+
         saida.WriteLine($"Linhas: {linhas.Count} (da {linhas.Min(l => l.Linha)} à {linhas.Max(l => l.Linha)})");
         saida.WriteLine($"Preenchidos: matrícula {linhas.Count(l => l.Matricula is not null)}; admissão {linhas.Count(l => l.Admissao is not null)}; " +
                         $"demissão {linhas.Count(l => l.Demissao is not null)}; falta (dia) {linhas.Count(l => l.FaltaDias is not null)}; " +

@@ -75,4 +75,8 @@ public static class CodigosAvisoPlanilha
     public const string ValorInvalido = "PLAN_VALOR_INVALIDO";
     public const string NomeDuplicado = "PLAN_NOME_DUPLICADO";
     public const string DataForaCompetencia = "PLAN_DATA_FORA_COMPETENCIA";
+
+    // Gerados pelo vínculo (Importacao/Vinculos), não pela leitura.
+    public const string NomeSemVinculo = "PLAN_NOME_SEM_VINCULO";
+    public const string CargoDesconhecido = "PLAN_CARGO_DESCONHECIDO";
 }
