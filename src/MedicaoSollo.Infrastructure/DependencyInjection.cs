@@ -1,6 +1,7 @@
 using System.Text;
 using MedicaoSollo.Domain.Usuarios;
 using MedicaoSollo.Infrastructure.Armazenamento;
+using MedicaoSollo.Infrastructure.Importacao.Processador;
 using MedicaoSollo.Infrastructure.Persistencia;
 using MedicaoSollo.Infrastructure.Seed;
 using Microsoft.AspNetCore.Identity;
@@ -46,6 +47,10 @@ public static class DependencyInjection
             .Validate(o => o.ValidadeUrlMinutos is > 0 and <= 60, "Armazenamento:ValidadeUrlMinutos deve estar entre 1 e 60.")
             .ValidateOnStart();
         services.AddSingleton<IArmazenamentoArquivos, PastaLocalArmazenamento>();
+
+        // Processamento da competência (docs/02 seção 3.6, passos 1 a 3 na etapa 2).
+        services.AddScoped<ILeitorArquivosProcessamento, LeitorArquivosArmazenados>();
+        services.AddScoped<ProcessadorCompetencia>();
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IPasswordHasher<Usuario>, PasswordHasher<Usuario>>();

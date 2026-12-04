@@ -1,0 +1,486 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using MedicaoSollo.Domain.Auditoria;
+using MedicaoSollo.Domain.Cadastros;
+using MedicaoSollo.Domain.Comum;
+using MedicaoSollo.Domain.Competencias;
+using MedicaoSollo.Domain.Enums;
+using MedicaoSollo.Domain.Importacao;
+using MedicaoSollo.Infrastructure.Importacao.Planilha;
+using MedicaoSollo.Infrastructure.Importacao.Ponto;
+using MedicaoSollo.Infrastructure.Importacao.Vinculos;
+using MedicaoSollo.Infrastructure.Persistencia;
+using Microsoft.EntityFrameworkCore;
+
+namespace MedicaoSollo.Infrastructure.Importacao.Processador;
+
+/// <summary>Quem pediu o processamento: vai no <see cref="Processamento"/> e nos LogAcesso das mudanças de cadastro (D3).</summary>
+public sealed record ExecutorProcessamento(Guid UsuarioId, string UsuarioNome, Perfil Perfil, string Acao, string Ip);
+
+/// <summary>
+/// POST /competencias/{id}/processar, passos 1 a 3 da docs/02 seção 3.6 (etapa 2). Desenho aprovado em 04/12 (D1 a D10):
+/// <list type="number">
+/// <item>Lê o PDF e a planilha em memória. Erro de estrutura (D9): grava só o <see cref="Processamento"/> com
+/// <c>Sucesso = false</c> e NÃO mexe nos dados do processamento anterior.</item>
+/// <item>Numa transação: o CPF de cada cartão cria ou atualiza o colaborador (nome, cargo, matrícula; D3, com
+/// LogAcesso de cada mudança; admissão vazia quando ilegível, D2); recria cartões e dias; vincula e recria as linhas da
+/// planilha (o autor de uma confirmação manual é mantido, D6); recria as páginas anexas e reaplica as decisões
+/// guardadas pela chave SHA-256 + página, partindo o item quando as decisões divergem.</item>
+/// </list>
+/// Avisos e erros citam só página, linha e coluna, nunca nome, CPF ou texto do PDF.
+/// </summary>
+public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArquivosProcessamento leitor, TimeProvider tempo)
+{
+    private static readonly JsonSerializerOptions OpcoesJson = CriarOpcoesJson();
+
+    public async Task<Processamento> ProcessarAsync(
+        Competencia competencia, ArquivoImportado planilha, ArquivoImportado pdf, ExecutorProcessamento quem, CancellationToken ct)
+    {
+        var inicio = tempo.GetTimestamp();
+        var mes = MesCompetencia.Parse(competencia.Mes);
+        var processamento = new Processamento
+        {
+            CompetenciaId = competencia.Id,
+            ArquivoPlanilhaId = planilha.Id,
+            ArquivoPontoId = pdf.Id,
+            ExecutadoPorId = quem.UsuarioId,
+            ExecutadoEm = tempo.GetUtcNow(),
+        };
+
+        // ---------- Passos 1 e 2: leitura, só em memória ----------
+        var erros = new List<ErroImportacao>();
+        var avisosPlanilha = new List<ErroImportacao>();
+        var avisosPonto = new List<ErroImportacao>();
+
+        var ponto = await LerAsync(() => leitor.LerPontoAsync(pdf, ct), erros,
+            ArquivoErroImportacao.Ponto, CodigosAvisoPonto.NaoPdfTexto, "Não foi possível abrir o PDF de ponto. Envie o arquivo de novo.");
+        var lida = await LerAsync(() => leitor.LerPlanilhaAsync(planilha, mes, ct), erros,
+            ArquivoErroImportacao.Planilha, CodigosAvisoPlanilha.CabecalhoNaoEncontrado, "Não foi possível abrir a planilha. Envie o arquivo de novo.");
+
+        if (ponto is not null)
+        {
+            foreach (var aviso in ponto.Avisos)
+            {
+                (aviso.Codigo == CodigosAvisoPonto.NaoPdfTexto ? erros : avisosPonto).Add(DoPonto(aviso));
+            }
+
+            erros.AddRange(PeriodosDivergentes(ponto, mes));
+        }
+
+        if (lida is not null)
+        {
+            erros.AddRange(lida.Erros.Select(DaPlanilha));
+            avisosPlanilha.AddRange(lida.Avisos.Select(DaPlanilha));
+        }
+
+        if (ponto is null || lida is null || erros.Count > 0)
+        {
+            processamento.Sucesso = false;
+            processamento.ErrosLayout = erros;
+            processamento.Avisos = [.. avisosPlanilha, .. avisosPonto];
+            processamento.DuracaoMs = Duracao(inicio);
+            db.Processamentos.Add(processamento);
+            await db.SaveChangesAsync(ct);
+            return processamento;
+        }
+
+        // ---------- Gravação, numa transação ----------
+        await using var transacao = await db.Database.BeginTransactionAsync(ct);
+        var agora = processamento.ExecutadoEm;
+
+        var cargos = await db.Cargos.AsNoTracking().Where(c => c.ContratoId == competencia.ContratoId).ToListAsync(ct);
+        var donoPorPagina = await AtualizarCadastroAsync(competencia.ContratoId, ponto, cargos, quem, agora, avisosPonto, ct);
+
+        // Cartões e dias: recriados (os dias saem junto, pela FK em cascata).
+        await db.CartoesPonto.Where(c => c.CompetenciaId == competencia.Id).ExecuteDeleteAsync(ct);
+        db.CartoesPonto.AddRange(ponto.Cartoes.Select(c =>
+            NovoCartao(c, competencia.Id, pdf.Id, donoPorPagina.GetValueOrDefault(c.Pagina)?.Id)));
+
+        // Passo 3: vínculos da planilha. Candidatos = donos dos cartões (D5).
+        var candidatos = donoPorPagina.Values
+            .DistinctBy(c => c.Id)
+            .Select(c => new CandidatoColaborador(c.Id, c.Nome, c.Cpf, c.Matriculas, c.NomesAlternativos))
+            .ToList();
+        var vinculos = VinculadorPlanilha.Vincular(lida.Linhas, candidatos, cargos);
+        avisosPlanilha.AddRange(vinculos.Avisos.Select(DaPlanilha));
+        var linhas = await RecriarLinhasAsync(competencia.Id, planilha.Id, lida, vinculos, ct);
+
+        // Páginas anexas: sugestão + decisões guardadas (mesmo PDF = mesmo SHA-256).
+        await db.PaginasAnexas.Where(p => p.CompetenciaId == competencia.Id).ExecuteDeleteAsync(ct);
+        var sugestoes = VinculadorPaginas.Sugerir(
+            ponto.PaginasNaoCartao,
+            ponto.Cartoes.Where(c => donoPorPagina.ContainsKey(c.Pagina)).Select(c => new CartaoComDono(c.Pagina, donoPorPagina[c.Pagina].Id)).ToList(),
+            candidatos);
+        var decisoes = await db.DecisoesPaginasAnexas.AsNoTracking()
+            .Where(d => d.ContratoId == competencia.ContratoId && d.Sha256Pdf == pdf.Sha256)
+            .ToDictionaryAsync(d => d.Pagina, ct);
+        var itens = DecisoesPaginas.Aplicar(sugestoes.Itens, decisoes);
+        db.PaginasAnexas.AddRange(itens.Select(i => i.Criar(competencia.Id, pdf.Id)));
+        avisosPonto.AddRange(itens.Where(DecisoesPaginas.PrecisaDeDono).Select(i => DoPonto(new AvisoPonto(
+            CodigosAvisoPonto.PaginaSemDono, i.Item.PaginaInicial, null,
+            $"Pág. {i.Item.PaginaInicial}: página sem dono identificado; escolha o colaborador na T03."))));
+
+        avisosPonto.AddRange(CartoesSemPosto(ponto, donoPorPagina, vinculos));
+
+        await db.SaveChangesAsync(ct);
+
+        processamento.Sucesso = true;
+        processamento.Avisos = [.. avisosPlanilha, .. avisosPonto];
+        processamento.Contagens = Contar(ponto, lida, linhas, itens);
+        processamento.DuracaoMs = Duracao(inicio);
+        db.Processamentos.Add(processamento);
+        await db.SaveChangesAsync(ct);
+        await transacao.CommitAsync(ct);
+        return processamento;
+    }
+
+    // ------------------------------------------------------------------ leitura
+
+    private static async Task<T?> LerAsync<T>(
+        Func<Task<T>> ler, List<ErroImportacao> erros, ArquivoErroImportacao arquivo, string codigo, string mensagem)
+        where T : class
+    {
+        try
+        {
+            return await ler();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // A mensagem da exceção não é repassada: pode citar trechos do arquivo.
+            erros.Add(new ErroImportacao { Arquivo = arquivo, Local = arquivo.ToString(), Codigo = codigo, Mensagem = mensagem });
+            return null;
+        }
+    }
+
+    /// <summary>PONTO_PERIODO_DIVERGENTE (bloqueia): o período do cartão precisa ser o mês da competência.</summary>
+    private static IEnumerable<ErroImportacao> PeriodosDivergentes(ResultadoLeituraPonto ponto, MesCompetencia mes) =>
+        ponto.Cartoes
+            .Where(c => c.PeriodoInicio is { } i && c.PeriodoFim is { } f && (i != mes.PrimeiroDia || f != mes.UltimoDia))
+            .Select(c => DoPonto(new AvisoPonto(CodigosAvisoPonto.PeriodoDivergente, c.Pagina, null,
+                $"O cartão da pág. {c.Pagina} é de {Data(c.PeriodoInicio!.Value, "dd/MM")} a {Data(c.PeriodoFim!.Value, "dd/MM/yyyy")}.")));
+
+    // ------------------------------------------------------------------ cadastro (D2, D3)
+
+    /// <summary>
+    /// O CPF do cartão identifica o colaborador (D10). CPF novo cria o cadastro; CPF conhecido atualiza nome, cargo e
+    /// matrícula pelo cartão (D3) e preenche a admissão se ela estava vazia. Cada criação ou mudança gera um LogAcesso.
+    /// Devolve o dono de cada página de cartão.
+    /// </summary>
+    private async Task<Dictionary<int, Colaborador>> AtualizarCadastroAsync(
+        Guid contratoId, ResultadoLeituraPonto ponto, List<Cargo> cargos, ExecutorProcessamento quem, DateTimeOffset agora,
+        List<ErroImportacao> avisos, CancellationToken ct)
+    {
+        var cadastro = await db.Colaboradores.Where(c => c.ContratoId == contratoId).ToListAsync(ct);
+        var porCpf = cadastro
+            .GroupBy(c => InterpretadorPonto.CpfCanonico(c.Cpf))
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var donoPorPagina = new Dictionary<int, Colaborador>();
+
+        foreach (var grupo in ponto.Cartoes.Where(c => c.Cpf is not null).GroupBy(c => c.Cpf!).OrderBy(g => g.Min(c => c.Pagina)))
+        {
+            var cartao = grupo.MinBy(c => c.Pagina)!;
+            var cargo = cargos.FirstOrDefault(c => c.Corresponde(cartao.Cargo));
+
+            if (!porCpf.TryGetValue(grupo.Key, out var colaborador))
+            {
+                if (string.IsNullOrWhiteSpace(cartao.Nome))
+                {
+                    avisos.Add(DoPonto(new AvisoPonto(CodigosAvisoPonto.CartaoIlegivel, cartao.Pagina, null,
+                        $"Pág. {cartao.Pagina}: não foi possível ler o nome do cartão; o colaborador não foi cadastrado.")));
+                    continue;
+                }
+
+                colaborador = new Colaborador(contratoId, grupo.Key, Cortar(cartao.Nome, 200)!, cartao.Admissao);
+                if (!string.IsNullOrWhiteSpace(cartao.Matricula))
+                {
+                    colaborador.RegistrarMatricula(Cortar(cartao.Matricula, 40)!);
+                }
+
+                colaborador.DefinirCargo(cargo?.Id);
+                db.Colaboradores.Add(colaborador);
+                porCpf[grupo.Key] = colaborador;
+
+                db.LogsAcesso.Add(Log(quem, agora, colaborador.Id, "Colaborador criado pelo cartão de ponto", new
+                {
+                    pagina = cartao.Pagina,
+                    nome = colaborador.Nome,
+                    matricula = colaborador.Matriculas.FirstOrDefault(),
+                    cargoId = colaborador.CargoAtualId,
+                    admissao = colaborador.Admissao,
+                }));
+
+                if (cartao.Admissao is null)
+                {
+                    avisos.Add(DoPonto(new AvisoPonto(CodigosAvisoPonto.AdmissaoAusente, cartao.Pagina, null,
+                        $"Pág. {cartao.Pagina}: cartão sem data de admissão legível; o colaborador foi cadastrado sem admissão.")));
+                }
+            }
+            else
+            {
+                var mudancas = AtualizarPeloCartao(colaborador, cartao, cargo);
+                if (mudancas.Count > 0)
+                {
+                    db.LogsAcesso.Add(Log(quem, agora, colaborador.Id, "Cadastro atualizado pelo cartão de ponto",
+                        new { pagina = cartao.Pagina, mudancas }));
+                }
+            }
+
+            foreach (var c in grupo)
+            {
+                donoPorPagina[c.Pagina] = colaborador;
+            }
+        }
+
+        return donoPorPagina;
+    }
+
+    private sealed record Mudanca(string Campo, object? Anterior, object? Novo);
+
+    private static List<Mudanca> AtualizarPeloCartao(Colaborador colaborador, CartaoLido cartao, Cargo? cargo)
+    {
+        var mudancas = new List<Mudanca>();
+
+        var nome = Cortar(TextoNormalizado.LimparEspacos(cartao.Nome), 200);
+        if (!string.IsNullOrEmpty(nome) && nome != colaborador.Nome)
+        {
+            mudancas.Add(new Mudanca("nome", colaborador.Nome, nome));
+            colaborador.AtualizarNome(nome);
+        }
+
+        var matricula = Cortar(TextoNormalizado.LimparEspacos(cartao.Matricula), 40);
+        if (!string.IsNullOrEmpty(matricula) && !colaborador.Matriculas.Contains(matricula))
+        {
+            mudancas.Add(new Mudanca("matricula", colaborador.Matriculas.FirstOrDefault(), matricula));
+            colaborador.RegistrarMatricula(matricula);
+        }
+
+        if (cargo is not null && cargo.Id != colaborador.CargoAtualId)
+        {
+            mudancas.Add(new Mudanca("cargoId", colaborador.CargoAtualId, cargo.Id));
+            colaborador.DefinirCargo(cargo.Id);
+        }
+
+        // Admissão: só preenche quando estava vazia (D2); não sobrescreve a que já existe.
+        if (colaborador.Admissao is null && cartao.Admissao is { } admissao &&
+            (colaborador.Demissao is null || colaborador.Demissao >= admissao))
+        {
+            mudancas.Add(new Mudanca("admissao", null, admissao));
+            colaborador.DefinirAdmissaoEDemissao(admissao, colaborador.Demissao);
+        }
+
+        return mudancas;
+    }
+
+    private static LogAcesso Log(ExecutorProcessamento quem, DateTimeOffset agora, Guid colaboradorId, string finalidade, object detalhes) => new()
+    {
+        UsuarioId = quem.UsuarioId,
+        UsuarioNome = quem.UsuarioNome,
+        Perfil = quem.Perfil,
+        Acao = quem.Acao,
+        Entidade = "Colaborador",
+        EntidadeId = colaboradorId.ToString(),
+        Finalidade = finalidade,
+        Ip = quem.Ip,
+        Em = agora,
+        StatusHttp = 200,
+        Detalhes = JsonSerializer.Serialize(detalhes, OpcoesJson),
+    };
+
+    // ------------------------------------------------------------------ cartões
+
+    private static CartaoPonto NovoCartao(CartaoLido c, Guid competenciaId, Guid arquivoId, Guid? colaboradorId) => new()
+    {
+        CompetenciaId = competenciaId,
+        ArquivoId = arquivoId,
+        ColaboradorId = colaboradorId,
+        PaginaPdf = c.Pagina,
+        Layout = c.Layout,
+        NomeLido = Cortar(c.Nome, 200),
+        MatriculaLida = Cortar(c.Matricula, 40),
+        CargoLido = Cortar(c.Cargo, 100),
+        CpfLido = Cortar(c.Cpf, 14),
+        AdmissaoLida = c.Admissao,
+        Lotacao = Cortar(c.Lotacao, 200),
+        Jornada = Cortar(c.Jornada, 100),
+        Assinado = c.Assinado,
+        DiasTrabalhados = c.Rodape.DiasTrabalhados,
+        SaldoMesMinutos = c.Rodape.SaldoMesMinutos,
+        Faltas = c.Rodape.Faltas,
+        FaltasInjustificadas = c.Rodape.FaltasInjustificadas,
+        FaltasJustificadas = c.Rodape.FaltasJustificadas,
+        Dias = c.Dias.Select(d => new DiaPonto
+        {
+            Data = d.Data,
+            DiaSemana = Cortar(d.DiaSemana, 10) ?? string.Empty,
+            Posto = Cortar(d.Posto, 100),
+            CargaMinutos = d.CargaMinutos,
+            Batidas = d.Batidas.Select(b => new BatidaPonto { Hora = b.Hora, Ajustada = b.Ajustada }).ToList(),
+            SaldoNegativoMinutos = d.SaldoNegativoMinutos,
+            SaldoPositivoMinutos = d.SaldoPositivoMinutos,
+            HoraExtraMinutos = d.HoraExtraMinutos,
+            BancoHorasMinutos = d.BancoHorasMinutos,
+            BancoSaldoMinutos = d.BancoSaldoMinutos,
+            ObservacaoBruta = d.ObservacaoBruta,
+            TipoDia = d.TipoDia,
+            TipoOcorrencia = d.TipoOcorrencia,
+            CoberturaTipo = d.CoberturaTipo,
+            CoberturaNomeLido = Cortar(d.CoberturaNome, 200),
+        }).ToList(),
+    };
+
+    /// <summary>
+    /// PONTO_CPF_SEM_POSTO (regra de 04/12): o colaborador do cartão não está confirmado NEM sugerido em nenhuma linha.
+    /// </summary>
+    private static IEnumerable<ErroImportacao> CartoesSemPosto(
+        ResultadoLeituraPonto ponto, Dictionary<int, Colaborador> donoPorPagina, ResultadoVinculoPlanilha vinculos)
+    {
+        var citados = vinculos.Vinculos
+            .SelectMany(v => v.Sugestoes.Select(s => (Guid?)s.ColaboradorId).Append(v.ColaboradorId))
+            .OfType<Guid>()
+            .ToHashSet();
+
+        return ponto.Cartoes
+            .Where(c => donoPorPagina.TryGetValue(c.Pagina, out var dono) && !citados.Contains(dono.Id))
+            .Select(c => DoPonto(new AvisoPonto(CodigosAvisoPonto.CpfSemPosto, c.Pagina, null,
+                $"Pág. {c.Pagina}: cartão de colaborador sem linha na planilha, nem confirmada nem sugerida.")));
+    }
+
+    // ------------------------------------------------------------------ planilha
+
+    /// <summary>
+    /// Recria as linhas da planilha. Uma confirmação manual volta sozinha pelo nome alternativo (nome idêntico); aqui só
+    /// se devolve o autor e a data dela (D6), quando a linha nova casa com a antiga pelo nome normalizado e o colaborador.
+    /// </summary>
+    private async Task<List<LancamentoPlanilha>> RecriarLinhasAsync(
+        Guid competenciaId, Guid arquivoId, ResultadoLeituraPlanilha lida, ResultadoVinculoPlanilha vinculos, CancellationToken ct)
+    {
+        var manuais = await db.LancamentosPlanilha.AsNoTracking()
+            .Where(l => l.CompetenciaId == competenciaId && l.StatusVinculo == StatusVinculo.Confirmado && l.ConfirmadoPorId != null)
+            .Select(l => new { l.NomeNormalizado, l.ColaboradorId, l.ConfirmadoPorId, l.ConfirmadoEm })
+            .ToListAsync(ct);
+        await db.LancamentosPlanilha.Where(l => l.CompetenciaId == competenciaId).ExecuteDeleteAsync(ct);
+
+        var linhas = new List<LancamentoPlanilha>(lida.Linhas.Count);
+        foreach (var (linha, vinculo) in lida.Linhas.Zip(vinculos.Vinculos))
+        {
+            var lancamento = NovoLancamento(linha, competenciaId, arquivoId);
+            vinculo.AplicarEm(lancamento);
+
+            if (lancamento.StatusVinculo == StatusVinculo.Confirmado &&
+                manuais.FirstOrDefault(m => m.ColaboradorId == lancamento.ColaboradorId &&
+                                            TextoNormalizado.NormalizarNome(m.NomeNormalizado) == lancamento.NomeNormalizado)
+                    is { ConfirmadoPorId: { } por, ConfirmadoEm: { } em })
+            {
+                lancamento.Confirmar(lancamento.ColaboradorId!.Value, por, em);
+            }
+
+            linhas.Add(lancamento);
+        }
+
+        db.LancamentosPlanilha.AddRange(linhas);
+        return linhas;
+    }
+
+    private static LancamentoPlanilha NovoLancamento(LinhaPlanilhaLida l, Guid competenciaId, Guid arquivoId) => new()
+    {
+        CompetenciaId = competenciaId,
+        ArquivoId = arquivoId,
+        LinhaPlanilha = l.Linha,
+        NomeNaPlanilha = Cortar(l.Nome, 200) ?? string.Empty,
+        NomeNormalizado = Cortar(TextoNormalizado.NormalizarNome(l.Nome), 200) ?? string.Empty,
+        MatriculaNaPlanilha = Cortar(l.Matricula, 40),
+        CargoNaPlanilha = Cortar(l.Cargo, 100),
+        PostoNaPlanilha = Cortar(l.Posto, 100),
+        MesReferencia = l.MesReferencia,
+        Admissao = l.Admissao,
+        Demissao = l.Demissao,
+        FaltaDias = l.FaltaDias,
+        FaltaHoras = l.FaltaHoras,
+        FaltaMinutos = l.FaltaMinutos,
+        Cobertura = l.Cobertura,
+        OptanteVt = l.OptanteVt,
+        ValorVtDia = l.ValorVtDia,
+        Observacao = Cortar(l.Observacao, 2000),
+        Calculados = new ValoresPlanilhaSollo
+        {
+            ValorPosto = l.Calculados.ValorPosto,
+            Remuneracao = l.Calculados.Remuneracao,
+            DiasFaturados = l.Calculados.DiasFaturados,
+            TotalPosto = l.Calculados.TotalPosto,
+            ValorVaDia = l.Calculados.ValorVaDia,
+            DiasVa = l.Calculados.DiasVa,
+            TotalVa = l.Calculados.TotalVa,
+            DescontoVaDias = l.Calculados.DescontoVaDias,
+            ValorVtGo = l.Calculados.ValorVtGo,
+            DescontoVtDias = l.Calculados.DescontoVtDias,
+            SalarioBruto = l.Calculados.SalarioBruto,
+            DecimoTerceiro = l.Calculados.DecimoTerceiro,
+            Ferias = l.Calculados.Ferias,
+            AdicionalFgts = l.Calculados.AdicionalFgts,
+            GrupoA = l.Calculados.GrupoA,
+            TotalProvisionado = l.Calculados.TotalProvisionado,
+        },
+    };
+
+    // ------------------------------------------------------------------ contagens e avisos
+
+    private static ContagensProcessamento Contar(
+        ResultadoLeituraPonto ponto, ResultadoLeituraPlanilha lida, List<LancamentoPlanilha> linhas, IReadOnlyList<ItemComDecisao> itens)
+    {
+        var dias = ponto.Cartoes.SelectMany(c => c.Dias).ToList();
+        var status = itens.Select(DecisoesPaginas.StatusFinal).ToList();
+        return new ContagensProcessamento
+        {
+            ColaboradoresPlanilha = lida.Linhas.Count,
+            CartoesLidos = ponto.Cartoes.Count,
+            DiasLidos = dias.Count,
+            Ocorrencias = dias.Count(d => d.TipoDia == TipoDiaPonto.Ocorrencia),
+            Coberturas = dias.Count(d => d.CoberturaTipo is not null),
+            AnexosVinculados = 0, // passo 4 da seção 3.6, etapa 3 (D7)
+            AnexosSemVinculo = 0,
+            PaginasPdf = ponto.TotalPaginas,
+            LinhasPlanilhaConfirmadas = linhas.Count(l => l.StatusVinculo == StatusVinculo.Confirmado),
+            LinhasPlanilhaPendentes = linhas.Count(l => l.StatusVinculo is StatusVinculo.Sugerido or StatusVinculo.SemSugestao),
+            PaginasAnexasConfirmadas = status.Count(s => s == StatusVinculo.Confirmado),
+            PaginasAnexasPendentes = status.Count(s => s is StatusVinculo.Sugerido or StatusVinculo.SemSugestao),
+            CartoesSemAssinatura = ponto.CartoesSemAssinatura,
+        };
+    }
+
+    private static ErroImportacao DoPonto(AvisoPonto a) => new()
+    {
+        Arquivo = ArquivoErroImportacao.Ponto,
+        Local = a.Pagina is { } p ? $"Ponto pág. {p}" : "Ponto",
+        Codigo = a.Codigo,
+        Mensagem = a.Mensagem,
+    };
+
+    private static ErroImportacao DaPlanilha(AvisoPlanilha a) => new()
+    {
+        Arquivo = ArquivoErroImportacao.Planilha,
+        Local = (a.Linha, a.Coluna) switch
+        {
+            ({ } linha, { } coluna) => $"Planilha linha {linha}, coluna {coluna}",
+            ({ } linha, null) => $"Planilha linha {linha}",
+            (null, { } coluna) => $"Planilha, coluna {coluna}",
+            _ => "Planilha",
+        },
+        Codigo = a.Codigo,
+        Mensagem = a.Mensagem,
+    };
+
+    private long Duracao(long inicio) => (long)tempo.GetElapsedTime(inicio).TotalMilliseconds;
+
+    private static string Data(DateOnly data, string formato) => data.ToString(formato, CultureInfo.InvariantCulture);
+
+    private static string? Cortar(string? texto, int maximo) =>
+        texto is null ? null : texto.Length <= maximo ? texto : texto[..maximo];
+
+    private static JsonSerializerOptions CriarOpcoesJson()
+    {
+        var opcoes = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        opcoes.Converters.Add(new JsonStringEnumConverter());
+        return opcoes;
+    }
+}

@@ -84,6 +84,21 @@ public static class CodigosAvisoPonto
     /// <summary>Gerado pelo vínculo das páginas anexas (Importacao/Vinculos), não pela leitura.</summary>
     public const string PaginaSemDono = "PONTO_PAGINA_SEM_DONO";
 
+    /// <summary>
+    /// Cartão de colaborador que não está nem confirmado nem sugerido em nenhuma linha da planilha (regra de 04/12).
+    /// Gerado pelo processamento. Vira R14 na etapa 3.
+    /// </summary>
+    public const string CpfSemPosto = "PONTO_CPF_SEM_POSTO";
+
+    /// <summary>Corte de período: o cartão não é do mês da competência. Bloqueia (docs/02 seção 5).</summary>
+    public const string PeriodoDivergente = "PONTO_PERIODO_DIVERGENTE";
+
+    /// <summary>
+    /// Colaborador novo criado sem admissão, porque o cartão não a trouxe legível (D2 de 04/12). Não bloqueia.
+    /// PROVISÓRIO: o código ainda não está na seção 5 do docs/02 desta cópia.
+    /// </summary>
+    public const string AdmissaoAusente = "PONTO_ADMISSAO_AUSENTE";
+
     /// <summary>Motivo de observação fora da lista conhecida. Não bloqueia (aprovado pela coordenação em 03/12, seção 5).</summary>
     public const string OcorrenciaDesconhecida = "PONTO_OCORRENCIA_DESCONHECIDA";
 }
