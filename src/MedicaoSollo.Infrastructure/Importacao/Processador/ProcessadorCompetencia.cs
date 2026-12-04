@@ -216,7 +216,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
                 if (cartao.Admissao is null)
                 {
                     avisos.Add(DoPonto(new AvisoPonto(CodigosAvisoPonto.AdmissaoAusente, cartao.Pagina, null,
-                        $"Pág. {cartao.Pagina}: cartão sem data de admissão legível; o colaborador foi cadastrado sem admissão.")));
+                        $"Pág. {cartao.Pagina}: cartão sem data de admissão legível; colaborador criado sem admissão.")));
                 }
             }
             else
@@ -346,7 +346,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         return ponto.Cartoes
             .Where(c => donoPorPagina.TryGetValue(c.Pagina, out var dono) && !citados.Contains(dono.Id))
             .Select(c => DoPonto(new AvisoPonto(CodigosAvisoPonto.CpfSemPosto, c.Pagina, null,
-                $"Pág. {c.Pagina}: cartão de colaborador sem linha na planilha, nem confirmada nem sugerida.")));
+                $"Pág. {c.Pagina}: cartão MCID de colaborador sem linha na planilha.")));
     }
 
     // ------------------------------------------------------------------ planilha

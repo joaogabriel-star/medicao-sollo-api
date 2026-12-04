@@ -221,7 +221,7 @@ interface CargoDto {
 interface ColaboradorDto {
   id: string; cpfMascarado: string; nome: string; matriculas: string[];
   cargoAtual: { id: string; nome: string } | null;
-  admissao: string; demissao: string | null;
+  admissao: string | null; demissao: string | null;   // admissao é null quando o cartão de ponto não a trouxe legível (nunca se inventa data)
   qualificacoes: { escolaridade: CargoDto["requisitos"]["escolaridade"]; registroProfissional: boolean;
                    idiomaAvancado: boolean; experienciaMeses: number; experienciaAdmPublicaMeses: number;
                    comprovanteArquivoIds: string[] };
@@ -745,13 +745,14 @@ Refeita na v0.7 para a planilha atual (D18) e o PDF único.
 | `PLAN_NOME_SEM_VINCULO` | Planilha | Não | "Linha 37: 'MARIA S. LIMA' sem colaborador correspondente no ponto. Confirme na T03." |
 | `PLAN_CARGO_DESCONHECIDO` | Planilha | Não | "Linha 20: o cargo 'ASS. ADM' não corresponde a nenhum cargo nem alias. A linha fica fora do cálculo até ser corrigida." |
 | `PLAN_DATA_FORA_COMPETENCIA` | Planilha | Não | "Linha 30: demissão em 05/09/2026, fora de 08/2026." |
+| `PONTO_ADMISSAO_AUSENTE` | Ponto | Não | "Pág. 118: cartão sem data de admissão legível; colaborador criado sem admissão." (sem nome nem CPF na mensagem) |
 | `PONTO_NAO_PDF_TEXTO` | Ponto | Sim | "Nenhuma página do PDF tem texto extraível. Envie o arquivo original emitido pelo sistema de ponto, não um scan." |
 | `PONTO_PERIODO_DIVERGENTE` | Ponto | Sim | "O cartão da pág. 12 é de 01/07 a 31/07/2026." |
 | `PONTO_CARTAO_ILEGIVEL` | Ponto | Não | "Pág. 42: não foi possível ler a grade do cartão." |
 | `PONTO_OCORRENCIA_DESCONHECIDA` | Ponto | Não | "Pág. 24, dia 25/08/2026: motivo da observação não reconhecido; guardado como veio no PDF." (a mensagem não cita o texto, que pode ter nome de pessoa; o fiscal vê o texto em `observacaoBruta`) |
 | `PONTO_SEM_ASSINATURA` | Ponto | Não | "Pág. 57: cartão sem a linha 'Arquivo assinado digitalmente'." (vira R13 na etapa 3) |
 | `PONTO_PAGINA_SEM_DONO` | Ponto | Não | "Pág. 301: página sem dono identificado; escolha o colaborador na T03." |
-| `PONTO_CPF_SEM_POSTO` | Ponto | Não | "Pág. 118: cartão MCID de colaborador sem linha na planilha." (vira R14) |
+| `PONTO_CPF_SEM_POSTO` | Ponto | Não | "Pág. 118: cartão MCID de colaborador sem linha na planilha." (vira R14). Sai só para o cartão cujo colaborador não está **nem confirmado nem sugerido** em nenhuma linha; os sugeridos já aparecem na aba "Nomes da planilha" |
 | `ANEXO_SEM_OCORRENCIA` | Anexo | Não | "Anexo sem ocorrência correspondente na data." (etapa 3) |
 
 ---

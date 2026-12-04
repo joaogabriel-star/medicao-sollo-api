@@ -354,13 +354,14 @@ Fonte: Anexo I do TR, págs. 2 a 17. No MVP, a R07 compara **escolaridade, regis
 | Contrato | número, contratada, vigência, parâmetros das regras |
 | Cargo | nome canônico, nomes alternativos (ex.: "ASS. ADMINISTRATIVO"), requisitos |
 | ValorCargo | cargo, valor do posto, remuneração, VA/dia, vigência início/fim |
-| Colaborador | CPF, nome, nome normalizado, matrículas, admissão, demissão, qualificações |
+| Colaborador | CPF, nome, nome normalizado, nomes alternativos, matrículas, admissão (pode ficar vazia se o cartão não a trouxer legível; nunca se inventa data), demissão, qualificações. Criado e atualizado (nome, cargo, matrícula) pelo cartão de ponto a cada processamento; a demissão da planilha **não** altera o cadastro. Nada é apagado: quem sai continua no cadastro |
 | Competencia | contrato, mês, dias do mês, status, datas de cada transição, nº do ofício, nº da NF |
 | ArquivoImportado | competência, tipo (planilha/ponto/anexo), nome, SHA-256, tamanho, enviado por, data |
 | LinhaMedicao | competência, colaborador, cargo, K, L, M, N, O, P, VA, Y…AD (calculados) |
 | Ocorrencia | competência, colaborador, data início/fim, tipo, fração, tratamento, substituto, anexo, **origem** (planilha / ponto / fiscalização / Sollo) e **autor**. A origem e o autor permitem trocar quem registra em cada fase sem mudar o modelo (seção 1.1) |
 | LancamentoPlanilha | competência, linha do Excel, nome como veio, colaborador vinculado (e status do vínculo), valores **como vieram** na planilha da Sollo (L, M, N, O, cadastro, colunas calculadas por ela) e o texto da observação. Serve à R09 e à R19 (D18). Vínculo descrito no `docs/02`, seção 3.5-A |
-| PaginaAnexa | competência, arquivo (PDF único), página inicial e final, colaborador sugerido e **origem da sugestão** (CPF, nome ou posição), colaborador confirmado, tipo de anexo, status (Sugerido, SemSugestao, Confirmado, Descartado). A confirmação fica guardada pela chave SHA-256 do PDF + página (Q9, D25) |
+| PaginaAnexa | competência, arquivo (PDF único), página inicial e final, colaborador sugerido e **origem da sugestão** (CPF, nome ou posição), colaborador confirmado, tipo de anexo, status (Sugerido, SemSugestao, Confirmado, Descartado). A confirmação fica guardada pela chave SHA-256 do PDF + página (Q9, D25). Se o agrupamento mudar num reprocessamento, o item é partido para que cada item só tenha páginas com a mesma decisão |
+| Processamento | competência, arquivos usados (planilha e PDF), quem executou, quando, duração, sucesso, erros, avisos e contagens. **Todas** as execuções ficam guardadas (histórico); o `ultimoProcessamento` do detalhe da competência é a mais recente. Um processamento com erro bloqueante grava só este registro e **não altera** os dados do anterior |
 | CartaoPonto | competência, colaborador, layout, lotação, assinado (sim/não), rodapé (saldos, faltas I/J) |
 | DiaPonto | cartão, data, posto do dia, carga, batidas (1–4, flag de ajuste), saldos, observação bruta, tipo interpretado, cobertura (Cob./Sub. + nome) |
 | Cobertura | data, titular, substituto, motivo, posto, origem, status da conciliação entre as duas pontas |
