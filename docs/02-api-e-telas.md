@@ -324,6 +324,7 @@ São gerados pelo processamento (seção 3.6) e confirmados pela fiscalização 
 |---|---|---|---|
 | GET | `/competencias/{id}/planilha/vinculos` | O F G L (S na Fase 2) | `VinculoLinhaPlanilhaDto[]`. Filtro `?status=Sugerido` |
 | PUT | `/competencias/{id}/planilha/vinculos/{vinculoId}` | O F G | Body `{ colaboradorId }`. Confirma o vínculo e grava o nome alternativo. 422 se o colaborador já estiver ligado a outra linha da mesma planilha |
+| POST | `/competencias/{id}/planilha/vinculos/confirmar-lote` | O F G | Body `{ minimoSimilaridade: number }` (de 0,70 a 1,00; menos que 0,70 → 400). Confirma, **numa só transação**, todas as linhas `Sugerido` cuja melhor sugestão tem similaridade ≥ ao mínimo (sugestões por matrícula contam pela similaridade do nome), **com um único candidato** e sem disputa entre linhas pelo mesmo colaborador. Grava o nome alternativo e a auditoria de cada uma. Resposta **200** `{ confirmados: number, ignorados: number }`. 409 fora de Rascunho, EmSaneamento e Respondida. O front mostra a contagem antes (cálculo pelas sugestões da lista) e pede confirmação |
 | GET | `/competencias/{id}/paginas-anexas` | O F G L (S na Fase 2) | `PaginaAnexaDto[]`. Filtro `?status=` e `?colaboradorId=` |
 | PUT | `/competencias/{id}/paginas-anexas/{paginaId}` | O F G | Body `{ colaboradorId: string \| null, tipoAnexo: TipoAnexo \| null, descartar: boolean }`. Confirma (com `colaboradorId`), troca o colaborador ou descarta a página. **400** se vier `descartar = true` junto com `colaboradorId`, ou se não vier nenhum dos dois. **409** se a competência não estiver em `Rascunho`, `EmSaneamento` ou `Respondida` (vale também para o `PUT` de vínculos da planilha). **422** se o colaborador já estiver confirmado em outra linha (inclusive quando duas confirmações simultâneas disputam o mesmo colaborador). `?colaboradorId=` casa com o dono confirmado ou, sem confirmação, com o sugerido |
 
@@ -648,6 +649,12 @@ Menu lateral: T09 Cadastros · T10 Auditoria (Gestor)
   - **Acesso à tela 2:** bloqueada enquanto `ultimoProcessamento` for `null`; livre depois, mesmo que novos arquivos sejam enviados (nesse caso a tela mostra o aviso "Há arquivos enviados depois do último processamento").
   - **Aba ativa na URL** (`?aba=`), para o botão "voltar" do navegador funcionar.
   - **Prévia do ofício:** nesta etapa a aba mostra "Em construção". A prévia real é a **minuta do ofício** (`POST /competencias/{id}/saidas/oficio`), que depende das regras da etapa 3. Quando existir, o front só exibe o que o backend devolve; o front não monta texto de ofício nem calcula valores.
+- **Ajustes de fluxo planejados (decididos em 04/12, depois do teste de uso; ainda não implementados, tipos e endpoints não mudam):**
+  1. **"Processar" no fim da aba Arquivos,** como ação principal. Desabilitado, mostra o que falta (planilha e/ou PDF de ponto vigentes). Aparece só com `"processar"` em `acoesPermitidas`. A aba **Processar** continua só com o resultado do último processamento.
+  2. **Indicador de progresso:** 1 Arquivos → 2 Processar → 3 Nomes → 4 Atestados → 5 Prévia → Enviar.
+  3. **"Seguir" como próximo passo** na tela 2 (Nomes → Atestados → Prévia do ofício), visível em todas as abas, **permitido com pendências** (só avisa). No último passo aparecem "Enviar" e "Iniciar conferência", vindos de `acoesPermitidas`.
+  4. **Passada de design:** topo fixo compacto (detalhes recolhíveis), cabeçalho da tela sempre visível, hierarquia de títulos sem repetição, espaçamentos e cores de estado, e responsividade do topo fixo e da tabela.
+  Ordem: 1, 3, 4, um commit por item, com testes.
 - **API:** `POST /competencias/{id}/arquivos/*`, `GET /competencias/{id}/arquivos`, `GET /arquivos/{id}/download`, `POST /competencias/{id}/processar`, `GET/PUT /competencias/{id}/planilha/vinculos`, `GET/PUT /competencias/{id}/paginas-anexas`, `GET /contratos/{id}/colaboradores?q=` (busca), `POST` de transição.
 - **Por que importa:** é onde as três fontes (planilha, ponto e documentos) passam a falar do **mesmo colaborador**. Na Fase 2, a Sollo usa esta mesma tela como pré-checagem, antes de existir um ofício.
 
@@ -747,7 +754,7 @@ Refeita na v0.7 para a planilha atual (D18) e o PDF único.
 | `PLAN_DATA_FORA_COMPETENCIA` | Planilha | Não | "Linha 30: demissão em 05/09/2026, fora de 08/2026." |
 | `PONTO_ADMISSAO_AUSENTE` | Ponto | Não | "Pág. 118: cartão sem data de admissão legível; colaborador criado sem admissão." (sem nome nem CPF na mensagem) |
 | `PONTO_NAO_PDF_TEXTO` | Ponto | Sim | "Nenhuma página do PDF tem texto extraível. Envie o arquivo original emitido pelo sistema de ponto, não um scan." |
-| `PONTO_PERIODO_DIVERGENTE` | Ponto | Sim | "O cartão da pág. 12 é de 01/07 a 31/07/2026." |
+| `PONTO_PERIODO_DIVERGENTE` | Ponto | Sim | **Um único erro para o arquivo** (agregado, como na planilha): "273 cartões têm período diferente de 08/2026 (por exemplo, o da pág. 12 é de 01/07 a 31/07/2026)." Cita a contagem e até 3 exemplos de página |
 | `PONTO_CARTAO_ILEGIVEL` | Ponto | Não | "Pág. 42: não foi possível ler a grade do cartão." |
 | `PONTO_OCORRENCIA_DESCONHECIDA` | Ponto | Não | "Pág. 24, dia 25/08/2026: motivo da observação não reconhecido; guardado como veio no PDF." (a mensagem não cita o texto, que pode ter nome de pessoa; o fiscal vê o texto em `observacaoBruta`) |
 | `PONTO_SEM_ASSINATURA` | Ponto | Não | "Pág. 57: cartão sem a linha 'Arquivo assinado digitalmente'." (vira R13 na etapa 3) |

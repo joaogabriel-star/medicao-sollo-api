@@ -114,6 +114,9 @@ tests/MedicaoSollo.Tests/
 - Reprocessar mantém: confirmação manual de linha (pelo nome alternativo, com autor e data originais, D6) e decisões de página, guardadas
   por (contrato, SHA-256 do PDF, página). Um item de página é partido quando as decisões das suas páginas divergem (`DecisoesPaginas`).
 - `PONTO_CPF_SEM_POSTO` só para o cartão cujo colaborador não está confirmado nem sugerido em nenhuma linha da planilha.
+- `PONTO_PERIODO_DIVERGENTE` é **um único erro por arquivo** (contagem + até 3 páginas de exemplo), com `Local = "Ponto"`.
+- `confirmar-lote` (`SelecaoLote`): confirma a linha `Sugerido` só com **um único candidato** de similaridade ≥ mínimo, sem outra linha
+  sugerida disputando o colaborador e sem ele já confirmado noutra linha; mínimo de 0,70 a 1,00 (senão 400). Um LogAcesso por linha.
 - `enviar`: 422 sem processamento, com o último processamento em erro de layout, ou com arquivos vigentes diferentes dos do último
   processamento. Vínculos sem confirmação **não** bloqueiam. `iniciar-conferencia`: só O F G.
 - Violação de índice único vira 422/409 via `IndicesUnicos.Violou(...)`, nunca 500.

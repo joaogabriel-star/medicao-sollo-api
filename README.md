@@ -197,6 +197,7 @@ docs/                           SOMENTE LEITURA: cópia do escopo e do contrato 
 
 | POST | `/api/v1/competencias/{id}/processar` → `ResultadoProcessamentoDto` (passos 1 a 3 da seção 3.6; síncrono; erro de layout volta 200 com `sucesso: false`) | O F G (S só com `solloOperaEnvio`) |
 | GET / PUT | `/api/v1/competencias/{id}/planilha/vinculos[/{vinculoId}]` | O F G L (S só com `solloOperaEnvio`) / O F G |
+| POST | `/api/v1/competencias/{id}/planilha/vinculos/confirmar-lote` body `{ minimoSimilaridade }` (0,70 a 1,00) → `{ confirmados, ignorados }`; uma transação, auditoria por linha | O F G |
 | GET / PUT | `/api/v1/competencias/{id}/paginas-anexas[/{paginaId}]` | O F G L (S só com `solloOperaEnvio`) / O F G |
 | POST | `/api/v1/competencias/{id}/enviar` (`Rascunho → Enviada`; 422 sem processamento, com erro de layout ou com arquivos trocados depois dele) | O F G (S só com `solloOperaEnvio`) |
 | POST | `/api/v1/competencias/{id}/iniciar-conferencia` (`Enviada → EmConferencia`) | O F G |

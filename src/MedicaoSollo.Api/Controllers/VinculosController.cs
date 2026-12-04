@@ -1,11 +1,14 @@
+using System.Text.Json;
 using MedicaoSollo.Api.Auditoria;
 using MedicaoSollo.Api.Autenticacao;
 using MedicaoSollo.Api.Comum;
 using MedicaoSollo.Api.Dtos;
+using MedicaoSollo.Domain.Auditoria;
 using MedicaoSollo.Domain.Competencias;
 using MedicaoSollo.Domain.Contratos;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Importacao;
+using MedicaoSollo.Infrastructure.Importacao.Vinculos;
 using MedicaoSollo.Infrastructure.Persistencia;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -125,6 +128,90 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
             [linha.ColaboradorId, .. linha.Sugestoes.Select(s => (Guid?)s.ColaboradorId)], ct);
         return Ok(linha.ParaDto(colaboradores));
     }
+
+    /// <summary>
+    /// Confirma, numa só transação, as linhas <c>Sugerido</c> com um único candidato de similaridade ≥ ao mínimo e sem
+    /// disputa por colaborador (<see cref="SelecaoLote"/>). Grava o nome alternativo e um LogAcesso por linha.
+    /// Ordem: 404 → 400 (mínimo fora de 0,70 a 1,00) → 409 (status).
+    /// </summary>
+    [HttpPost("api/v1/competencias/{id:guid}/planilha/vinculos/confirmar-lote")]
+    [Authorize(Policy = Politicas.Coseg)]
+    [Auditar("LancamentoPlanilha", ParametroId = "id")]
+    [ProducesResponseType<ConfirmarLoteResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ConfirmarLoteResponse>> ConfirmarLote(Guid id, ConfirmarLoteRequest corpo, CancellationToken ct)
+    {
+        var competencia = await CompetenciaAcessivelAsync(id, ct);
+        if (competencia is null)
+        {
+            return NaoEncontrado("Competência");
+        }
+
+        if (corpo.MinimoSimilaridade is not { } minimo || minimo < SelecaoLote.MinimoPermitido || minimo > 1m)
+        {
+            return ErroDeValidacao([("minimoSimilaridade", "Informe um valor de 0,70 a 1,00.")]);
+        }
+
+        if (StatusQueAceitamDecisao.Contains(competencia.Status) is false)
+        {
+            return Conflito($"A competência está em {competencia.Status}. Vínculos só podem ser alterados em Rascunho, EmSaneamento ou Respondida.");
+        }
+
+        var linhas = await db.LancamentosPlanilha
+            .Where(l => l.CompetenciaId == id && (l.StatusVinculo == StatusVinculo.Sugerido || l.StatusVinculo == StatusVinculo.Confirmado))
+            .ToListAsync(ct);
+        var jaConfirmados = linhas
+            .Where(l => l.StatusVinculo == StatusVinculo.Confirmado && l.ColaboradorId is not null)
+            .Select(l => l.ColaboradorId!.Value)
+            .ToHashSet();
+        var (confirmar, ignorados) = SelecaoLote.Selecionar(linhas, minimo, jaConfirmados);
+
+        var ids = confirmar.Select(c => c.ColaboradorId).ToList();
+        var colaboradores = await db.Colaboradores
+            .Where(c => c.ContratoId == competencia.ContratoId && ids.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, ct);
+
+        var agora = tempo.GetUtcNow();
+        var acao = $"{Request.Method} /{ControllerContext.ActionDescriptor.AttributeRouteInfo?.Template}";
+        foreach (var (linha, colaboradorId) in confirmar)
+        {
+            var anterior = new { status = linha.StatusVinculo, colaboradorId = linha.ColaboradorId };
+            linha.Confirmar(colaboradorId, UsuarioId, agora);
+            colaboradores[colaboradorId].RegistrarNomeAlternativo(linha.NomeNaPlanilha);
+            db.LogsAcesso.Add(new LogAcesso
+            {
+                UsuarioId = UsuarioId,
+                UsuarioNome = User.ObterNome(),
+                Perfil = PerfilUsuario,
+                Acao = acao,
+                Entidade = "LancamentoPlanilha",
+                EntidadeId = linha.Id.ToString(),
+                Finalidade = "Confirmação em lote",
+                Ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "desconhecido",
+                Em = agora,
+                StatusHttp = StatusCodes.Status200OK,
+                Detalhes = JsonSerializer.Serialize(
+                    new { minimoSimilaridade = minimo, linhaPlanilha = linha.LinhaPlanilha, anterior, novo = new { status = linha.StatusVinculo, colaboradorId } },
+                    OpcoesJson),
+            });
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(ct); // uma só transação: ou confirma todas, ou nenhuma
+        }
+        catch (DbUpdateException erro) when (IndicesUnicos.Violou(erro, IndicesUnicos.ColaboradorConfirmadoNaPlanilha))
+        {
+            return Regra("Um colaborador acabou de ser confirmado em outra linha da mesma planilha. Nada foi confirmado; tente de novo.");
+        }
+
+        AuditarDetalhes(new { minimoSimilaridade = minimo, confirmados = confirmar.Count, ignorados });
+        return Ok(new ConfirmarLoteResponse(confirmar.Count, ignorados));
+    }
+
+    private static readonly JsonSerializerOptions OpcoesJson = new(JsonSerializerDefaults.Web);
 
     /// <summary>Páginas do PDF único que não são cartão. Filtros ?status= e ?colaboradorId= (dono confirmado ou, sem confirmação, o sugerido).</summary>
     [HttpGet("api/v1/competencias/{id:guid}/paginas-anexas")]
