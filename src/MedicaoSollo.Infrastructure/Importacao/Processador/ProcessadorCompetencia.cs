@@ -87,6 +87,9 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
 
         // ---------- Gravação, numa transação ----------
         await using var transacao = await db.Database.BeginTransactionAsync(ct);
+        // Trava a linha da competência até o commit: um segundo "processar" simultâneo (clique duplo, duas abas) espera
+        // este terminar e então vê os dados já gravados, em vez de duplicar colaboradores, cartões e linhas.
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM competencia WHERE id = {competencia.Id} FOR UPDATE", ct);
         var agora = processamento.ExecutadoEm;
 
         var cargos = await db.Cargos.AsNoTracking().Where(c => c.ContratoId == competencia.ContratoId).ToListAsync(ct);
