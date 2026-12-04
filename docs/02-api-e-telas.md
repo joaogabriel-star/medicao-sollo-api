@@ -748,7 +748,7 @@ Refeita na v0.7 para a planilha atual (D18) e o PDF único.
 | `PONTO_NAO_PDF_TEXTO` | Ponto | Sim | "Nenhuma página do PDF tem texto extraível. Envie o arquivo original emitido pelo sistema de ponto, não um scan." |
 | `PONTO_PERIODO_DIVERGENTE` | Ponto | Sim | "O cartão da pág. 12 é de 01/07 a 31/07/2026." |
 | `PONTO_CARTAO_ILEGIVEL` | Ponto | Não | "Pág. 42: não foi possível ler a grade do cartão." |
-| `PONTO_OCORRENCIA_DESCONHECIDA` | Ponto | Não | "Pág. 24, dia 25: observação 'XXX' não reconhecida; o texto foi guardado como veio." |
+| `PONTO_OCORRENCIA_DESCONHECIDA` | Ponto | Não | "Pág. 24, dia 25/08/2026: motivo da observação não reconhecido; guardado como veio no PDF." (a mensagem não cita o texto, que pode ter nome de pessoa; o fiscal vê o texto em `observacaoBruta`) |
 | `PONTO_SEM_ASSINATURA` | Ponto | Não | "Pág. 57: cartão sem a linha 'Arquivo assinado digitalmente'." (vira R13 na etapa 3) |
 | `PONTO_PAGINA_SEM_DONO` | Ponto | Não | "Pág. 301: página sem dono identificado; escolha o colaborador na T03." |
 | `PONTO_CPF_SEM_POSTO` | Ponto | Não | "Pág. 118: cartão MCID de colaborador sem linha na planilha." (vira R14) |
