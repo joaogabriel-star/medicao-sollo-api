@@ -39,7 +39,7 @@ public sealed record ColaboradorDto(
     string Nome,
     IReadOnlyList<string> Matriculas,
     CargoResumoDto? CargoAtual,
-    DateOnly Admissao,
+    DateOnly? Admissao, // D2 (04/12): null quando o cartão não trouxe a data legível
     DateOnly? Demissao,
     QualificacoesDto Qualificacoes);
 

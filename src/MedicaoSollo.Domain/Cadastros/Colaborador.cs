@@ -13,7 +13,8 @@ public sealed class Colaborador : EntidadeBase
         // Usado pelo EF Core.
     }
 
-    public Colaborador(Guid contratoId, string cpf, string nome, DateOnly admissao)
+    /// <param name="admissao">Null quando o cartão não traz a data legível (D2 de 04/12): nunca se inventa a data.</param>
+    public Colaborador(Guid contratoId, string cpf, string nome, DateOnly? admissao)
     {
         if (string.IsNullOrWhiteSpace(cpf))
         {
@@ -43,7 +44,8 @@ public sealed class Colaborador : EntidadeBase
     public List<string> NomesAlternativos { get; private set; } = new();
 
     public Guid? CargoAtualId { get; private set; }
-    public DateOnly Admissao { get; private set; }
+    /// <summary>Null = desconhecida (cartão sem admissão legível, D2). O processamento preenche quando um cartão trouxer.</summary>
+    public DateOnly? Admissao { get; private set; }
     public DateOnly? Demissao { get; private set; }
     public QualificacoesColaborador Qualificacoes { get; private set; } = new();
 
@@ -95,9 +97,9 @@ public sealed class Colaborador : EntidadeBase
 
     public void DefinirCargo(Guid? cargoId) => CargoAtualId = cargoId;
 
-    public void DefinirAdmissaoEDemissao(DateOnly admissao, DateOnly? demissao)
+    public void DefinirAdmissaoEDemissao(DateOnly? admissao, DateOnly? demissao)
     {
-        if (demissao is not null && demissao < admissao)
+        if (admissao is not null && demissao is not null && demissao < admissao)
         {
             throw new ExcecaoDominio("A demissão não pode ser anterior à admissão.");
         }
@@ -118,5 +120,6 @@ public sealed class Colaborador : EntidadeBase
         Qualificacoes = qualificacoes;
     }
 
-    public bool AtivoEm(DateOnly data) => Admissao <= data && (Demissao is null || data <= Demissao);
+    /// <summary>Sem admissão conhecida, só a demissão limita.</summary>
+    public bool AtivoEm(DateOnly data) => (Admissao is null || Admissao <= data) && (Demissao is null || data <= Demissao);
 }

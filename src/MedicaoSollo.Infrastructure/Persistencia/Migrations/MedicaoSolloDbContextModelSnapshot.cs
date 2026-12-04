@@ -142,7 +142,7 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<DateOnly>("Admissao")
+                    b.Property<DateOnly?>("Admissao")
                         .HasColumnType("date")
                         .HasColumnName("admissao");
 
