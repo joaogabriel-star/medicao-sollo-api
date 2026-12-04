@@ -37,6 +37,14 @@ public enum TipoDiaPonto
     Ocorrencia,
 }
 
+/// <summary>"Planilha" | "Ponto" | "Anexo" em ErroImportacaoDto.arquivo (docs/02 seção 3.6).</summary>
+public enum ArquivoErroImportacao
+{
+    Planilha,
+    Ponto,
+    Anexo,
+}
+
 /// <summary>Origem do item do IMR (ImrDto.itens.origem).</summary>
 public enum OrigemItemImr
 {

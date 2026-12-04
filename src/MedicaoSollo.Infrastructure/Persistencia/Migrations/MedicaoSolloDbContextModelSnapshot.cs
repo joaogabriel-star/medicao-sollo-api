@@ -983,6 +983,73 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.ToTable("pagina_anexa");
                 });
 
+            modelBuilder.Entity("MedicaoSollo.Domain.Importacao.Processamento", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ArquivoPlanilhaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("arquivo_planilha_id");
+
+                    b.Property<Guid>("ArquivoPontoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("arquivo_ponto_id");
+
+                    b.Property<string>("Avisos")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("avisos");
+
+                    b.Property<Guid>("CompetenciaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("competencia_id");
+
+                    b.Property<string>("Contagens")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("contagens");
+
+                    b.Property<long>("DuracaoMs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("duracao_ms");
+
+                    b.Property<string>("ErrosLayout")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("erros_layout");
+
+                    b.Property<DateTimeOffset>("ExecutadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("executado_em");
+
+                    b.Property<Guid>("ExecutadoPorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("executado_por_id");
+
+                    b.Property<bool>("Sucesso")
+                        .HasColumnType("boolean")
+                        .HasColumnName("sucesso");
+
+                    b.HasKey("Id")
+                        .HasName("pk_processamento");
+
+                    b.HasIndex("ArquivoPlanilhaId")
+                        .HasDatabaseName("ix_processamento_arquivo_planilha_id");
+
+                    b.HasIndex("ArquivoPontoId")
+                        .HasDatabaseName("ix_processamento_arquivo_ponto_id");
+
+                    b.HasIndex("ExecutadoPorId")
+                        .HasDatabaseName("ix_processamento_executado_por_id");
+
+                    b.HasIndex("CompetenciaId", "ExecutadoEm")
+                        .HasDatabaseName("ix_processamento_competencia_id_executado_em");
+
+                    b.ToTable("processamento");
+                });
+
             modelBuilder.Entity("MedicaoSollo.Domain.Medicao.AjusteManual", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1839,6 +1906,37 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasForeignKey("DecididoPorId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_pagina_anexa_usuario_decidido_por_id");
+                });
+
+            modelBuilder.Entity("MedicaoSollo.Domain.Importacao.Processamento", b =>
+                {
+                    b.HasOne("MedicaoSollo.Domain.Importacao.ArquivoImportado", null)
+                        .WithMany()
+                        .HasForeignKey("ArquivoPlanilhaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_processamento_arquivo_importado_arquivo_planilha_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Importacao.ArquivoImportado", null)
+                        .WithMany()
+                        .HasForeignKey("ArquivoPontoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_processamento_arquivo_importado_arquivo_ponto_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Competencias.Competencia", null)
+                        .WithMany()
+                        .HasForeignKey("CompetenciaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_processamento_competencia_competencia_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("ExecutadoPorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_processamento_usuario_executado_por_id");
                 });
 
             modelBuilder.Entity("MedicaoSollo.Domain.Medicao.AjusteManual", b =>

@@ -183,8 +183,15 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
             .OrderBy(a => a.Tipo).ThenBy(a => a.EnviadoEm)
             .ToListAsync(ct);
 
+        var ultimoProcessamento = await db.Processamentos
+            .AsNoTracking()
+            .Where(p => p.CompetenciaId == id)
+            .OrderByDescending(p => p.ExecutadoEm)
+            .FirstOrDefaultAsync(ct);
+
         var usuarioIds = competencia.Historico.Select(h => h.UsuarioId)
             .Concat(arquivos.Select(a => a.EnviadoPorId))
+            .Concat(ultimoProcessamento is null ? Enumerable.Empty<Guid>() : new[] { ultimoProcessamento.ExecutadoPorId })
             .Distinct()
             .ToList();
         var nomes = await db.Usuarios
@@ -211,7 +218,7 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
             competencia.NumeroNf,
             competencia.NumeroProcessoSei,
             arquivos.Select(a => a.ParaDto(Nome(a.EnviadoPorId), colaboradores.Ref(a.ColaboradorId))).ToList(),
-            UltimoProcessamento: null, // etapa 2
+            UltimoProcessamento: ultimoProcessamento?.ParaDto(Nome(ultimoProcessamento.ExecutadoPorId)),
             Imr: await MontarImrAsync(competencia, perfil, restringir, ct),
             competencia.Historico
                 .OrderBy(h => h.Em)

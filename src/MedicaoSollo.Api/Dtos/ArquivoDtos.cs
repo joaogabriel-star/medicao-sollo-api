@@ -25,14 +25,7 @@ public sealed record ArquivoDto(
 /// </summary>
 public sealed record UrlDownloadDto(string Url, DateTimeOffset ExpiraEm);
 
-/// <summary>"Planilha" | "Ponto" | "Anexo" em ErroImportacaoDto.arquivo.</summary>
-public enum ArquivoErroImportacao
-{
-    Planilha,
-    Ponto,
-    Anexo,
-}
-
+/// <summary><see cref="ArquivoErroImportacao"/> fica no domínio (Domain.Enums), porque o Processamento o guarda.</summary>
 public sealed record ErroImportacaoDto(ArquivoErroImportacao Arquivo, string Local, string Codigo, string Mensagem);
 
 public sealed record ContagensProcessamentoDto(
@@ -42,7 +35,14 @@ public sealed record ContagensProcessamentoDto(
     int Ocorrencias,
     int Coberturas,
     int AnexosVinculados,
-    int AnexosSemVinculo);
+    int AnexosSemVinculo,
+    // v0.7
+    int PaginasPdf,
+    int LinhasPlanilhaConfirmadas,
+    int LinhasPlanilhaPendentes,
+    int PaginasAnexasConfirmadas,
+    int PaginasAnexasPendentes,
+    int CartoesSemAssinatura);
 
 public sealed record PendenciasProcessamentoDto(
     int Novas,

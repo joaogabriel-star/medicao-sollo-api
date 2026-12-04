@@ -27,6 +27,25 @@ internal sealed class ArquivoImportadoConfiguracao : IEntityTypeConfiguration<Ar
     }
 }
 
+internal sealed class ProcessamentoConfiguracao : IEntityTypeConfiguration<Processamento>
+{
+    public void Configure(EntityTypeBuilder<Processamento> b)
+    {
+        b.HasKey(x => x.Id);
+        b.HasOne<Competencia>().WithMany().HasForeignKey(x => x.CompetenciaId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<ArquivoImportado>().WithMany().HasForeignKey(x => x.ArquivoPlanilhaId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<ArquivoImportado>().WithMany().HasForeignKey(x => x.ArquivoPontoId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.ExecutadoPorId).OnDelete(DeleteBehavior.Restrict);
+
+        b.Property(x => x.ErrosLayout).ComoJsonb().IsRequired();
+        b.Property(x => x.Avisos).ComoJsonb().IsRequired();
+        b.Property(x => x.Contagens).ComoJsonb().IsRequired();
+
+        // O Detalhe da competência busca a última execução.
+        b.HasIndex(x => new { x.CompetenciaId, x.ExecutadoEm });
+    }
+}
+
 internal sealed class CartaoPontoConfiguracao : IEntityTypeConfiguration<CartaoPonto>
 {
     public void Configure(EntityTypeBuilder<CartaoPonto> b)

@@ -42,6 +42,23 @@ public static class Mapeamentos
             })
             .ToList());
 
+    /// <summary>
+    /// ResultadoProcessamentoDto (docs/02 seção 3.6). <paramref name="executadoPor"/> é o nome do usuário.
+    /// Pendências zeradas até a etapa 3 (passos 4 a 8 do processamento).
+    /// </summary>
+    public static ResultadoProcessamentoDto ParaDto(this Processamento p, string executadoPor) => new(
+        p.Id, p.ExecutadoEm, executadoPor, p.DuracaoMs, p.Sucesso,
+        p.ErrosLayout.Select(e => e.ParaDto()).ToList(),
+        p.Avisos.Select(e => e.ParaDto()).ToList(),
+        new ContagensProcessamentoDto(
+            p.Contagens.ColaboradoresPlanilha, p.Contagens.CartoesLidos, p.Contagens.DiasLidos,
+            p.Contagens.Ocorrencias, p.Contagens.Coberturas, p.Contagens.AnexosVinculados, p.Contagens.AnexosSemVinculo,
+            p.Contagens.PaginasPdf, p.Contagens.LinhasPlanilhaConfirmadas, p.Contagens.LinhasPlanilhaPendentes,
+            p.Contagens.PaginasAnexasConfirmadas, p.Contagens.PaginasAnexasPendentes, p.Contagens.CartoesSemAssinatura),
+        new PendenciasProcessamentoDto(0, 0, 0, new Dictionary<RegraId, int>()));
+
+    public static ErroImportacaoDto ParaDto(this ErroImportacao e) => new(e.Arquivo, e.Local, e.Codigo, e.Mensagem);
+
     /// <summary>PaginaAnexaDto (docs/02 seção 3.5-A).</summary>
     public static PaginaAnexaDto ParaDto(this PaginaAnexa p, Dictionary<Guid, ColaboradorRefDto> colaboradores) => new(
         p.Id, p.ArquivoId, p.PaginaInicial, p.PaginaFinal, p.Status,
