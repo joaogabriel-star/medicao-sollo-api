@@ -1,6 +1,9 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
+using ClosedXML.Excel;
 using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Infrastructure.Importacao.Planilha;
+using MedicaoSollo.Infrastructure.Importacao.Processador;
 using Xunit.Abstractions;
 
 namespace MedicaoSollo.Tests.Importacao.Planilha;
@@ -66,4 +69,91 @@ public sealed class LeitorPlanilhaArquivoRealTests(ITestOutputHelper saida)
         r.Avisos.Count(a => a.Codigo == CodigosAvisoPlanilha.ValorInvalido).ShouldBe(0);
         r.Avisos.Count(a => a.Codigo == CodigosAvisoPlanilha.NomeDuplicado).ShouldBe(0);
     }
+
+    /// <summary>
+    /// Etapa 3a, antes do passo 4: como a Sollo calcula e arredonda. Imprime, por coluna, o título, a fórmula da primeira
+    /// linha de dados (texto entre aspas vira "▒") e só CONTAGENS: células numéricas, com mais de 2 casas decimais,
+    /// digitadas em vez de calculadas, e com fórmula diferente da primeira linha (comparada em R1C1). Nenhum valor sai.
+    /// </summary>
+    [FactSkipSemDadosLocais(DadosLocais.PlanilhaAgosto)]
+    public void Formulas_e_arredondamento_da_planilha_real()
+    {
+        ResultadoLeituraPlanilha leitura;
+        using (var arquivo = File.OpenRead(DadosLocais.Caminho(DadosLocais.PlanilhaAgosto)))
+        {
+            leitura = LeitorPlanilha.Ler(arquivo, MesCompetencia.De(2026, 8));
+        }
+
+        using var livro = new XLWorkbook(DadosLocais.Caminho(DadosLocais.PlanilhaAgosto));
+        var cabecalho = leitura.LinhaCabecalho!.Value;
+        var aba = livro.Worksheets.First(a => ColunasPlanilha.PareceCabecalho(
+            a.Row(cabecalho).CellsUsed().Select(c => ColunasPlanilha.Normalizar(c.GetString()))));
+        var linhas = leitura.Linhas.Select(l => l.Linha).ToList();
+        var primeira = linhas.Min();
+
+        var comFormula = 0;
+        for (var col = 1; col <= aba.LastColumnUsed()!.ColumnNumber(); col++)
+        {
+            var titulo = ColunasPlanilha.Normalizar(aba.Cell(cabecalho, col).GetString());
+            if (titulo.Length == 0)
+            {
+                continue;
+            }
+
+            var celulas = linhas.Select(l => aba.Cell(l, col)).ToList();
+            var numericas = celulas.Where(c => c.Value.IsNumber).ToList();
+            var maisDeDuasCasas = numericas.Count(c => { var d = (decimal)c.Value.GetNumber(); return decimal.Round(d, 2) != d; });
+            var formulaR1C1 = aba.Cell(primeira, col).HasFormula ? aba.Cell(primeira, col).FormulaR1C1 : null;
+            var formula = formulaR1C1 is null ? "(sem fórmula)" : Mascarar(aba.Cell(primeira, col).FormulaA1);
+            var linhaTexto = $"{aba.Cell(cabecalho, col).Address.ColumnLetter,-3} {Cortar(titulo, 38),-38} {formula}";
+            if (formulaR1C1 is not null)
+            {
+                comFormula++;
+                var digitadas = celulas.Count(c => !c.HasFormula && !c.IsEmpty());
+                var diferentes = celulas.Where(c => c.HasFormula && c.FormulaR1C1 != formulaR1C1).Select(c => c.Address.RowNumber).ToList();
+                linhaTexto += $"  | digitadas {digitadas}; fórmula diferente {diferentes.Count}";
+                if (diferentes.Count > 0)
+                {
+                    linhaTexto += $" (linhas {string.Join(", ", diferentes)})"; // só o número da linha
+                }
+            }
+
+            saida.WriteLine($"{linhaTexto}  | numéricas {numericas.Count}; > 2 casas {maisDeDuasCasas}");
+        }
+
+        comFormula.ShouldBeGreaterThan(0);
+    }
+
+    /// <summary>
+    /// R19 na planilha real de agosto: campo e número da linha de cada divergência (sem valores, sem nome). O esperado é
+    /// achar as conhecidas Y155, Y176 e T121, e dizer o que é a T37.
+    /// </summary>
+    [FactSkipSemDadosLocais(DadosLocais.PlanilhaAgosto)]
+    public void Formulas_conferidas_na_planilha_real()
+    {
+        using var arquivo = File.OpenRead(DadosLocais.Caminho(DadosLocais.PlanilhaAgosto));
+        var mes = MesCompetencia.De(2026, 8);
+        var leitura = LeitorPlanilha.Ler(arquivo, mes);
+        var percentuais = new Domain.Contratos.PercentuaisProvisao { DecimoTerceiro = 8.33m, Ferias = 12.10m, FgtsRescisao = 5m, GrupoA = 7.39m };
+
+        var divergencias = leitura.Linhas
+            .Select(l => (l.Linha, Divergencias: Infrastructure.Conferencia.ConferenciaFormulasPlanilha.Conferir(
+                ProcessadorCompetencia.NovoLancamento(l, Guid.Empty, Guid.Empty), mes.DiasNoMes, 8.8m, percentuais, 0.05m)))
+            .SelectMany(x => x.Divergencias.Select(d => (x.Linha, d.Campo)))
+            .ToList();
+
+        saida.WriteLine($"Linhas conferidas: {leitura.Linhas.Count}; divergências: {divergencias.Count}");
+        foreach (var grupo in divergencias.GroupBy(d => d.Campo))
+        {
+            saida.WriteLine($"  {grupo.Key}: linhas {string.Join(", ", grupo.Select(d => d.Linha))}");
+        }
+
+        divergencias.ShouldContain((155, CampoPlanilha.SalarioBruto));
+        divergencias.ShouldContain((176, CampoPlanilha.SalarioBruto));
+        divergencias.ShouldContain((121, CampoPlanilha.TotalVa));
+    }
+
+    private static string Mascarar(string formula) => Regex.Replace(formula, "\"[^\"]*\"", "\"▒\"");
+
+    private static string Cortar(string texto, int tamanho) => texto.Length <= tamanho ? texto : texto[..tamanho];
 }

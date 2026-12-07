@@ -145,6 +145,13 @@ tests/MedicaoSollo.Tests/
   Sub aponta outro → Divergente + R06 (uma vez por titular e dia); sem Sub → SoTitular + R05; Sub sem Cob → SoSubstituto.
   R21 = quem cobriu bateu ponto, tem linha na planilha e não foi coberto. Achados ficam em memória (viram pendência no passo 5).
   Coberturas com origem Ponto são recriadas a cada processamento; `DiaPonto.CoberturaColaboradorId` = quem o nome daquele dia aponta.
+- Planilha de agosto (fórmulas conferidas): nada é arredondado; P = C01 com d = dias do mês e V somado uma vez; T = R × S;
+  Y = F/K × (K − L); provisões = Y × % e AD = soma. K e S são digitados. `CalculadoraMedicao` arredonda cada valor a 2 casas
+  (AwayFromZero) no fim da conta; provisões partem do Y sem arredondar; total = soma dos itens arredondados.
+- `VinculoMes` (K, com o dia da admissão e o da demissão) e `ContadorDiasPonto` (L = ausências úteis do vínculo, cobertas ou
+  não, menos isentas; O = cobertas + cobertas fora do vínculo; K − L + O = `pagosPonto` do Conferidor; VA pela Q27.1).
+- R19 (`ConferenciaFormulasPlanilha`) refaz cada coluna com as colunas da PRÓPRIA linha (provisões sobre o Y da Sollo), para
+  cada erro aparecer só na coluna em que nasceu. Diferença de lançamento (L, O, K) é da conta do ponto (R01/R09).
 
 ## Convenções de código
 

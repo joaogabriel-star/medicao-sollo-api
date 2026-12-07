@@ -512,7 +512,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         return linhas;
     }
 
-    private static LancamentoPlanilha NovoLancamento(LinhaPlanilhaLida l, Guid competenciaId, Guid arquivoId) => new()
+    internal static LancamentoPlanilha NovoLancamento(LinhaPlanilhaLida l, Guid competenciaId, Guid arquivoId) => new()
     {
         CompetenciaId = competenciaId,
         ArquivoId = arquivoId,
