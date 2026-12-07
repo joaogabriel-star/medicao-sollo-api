@@ -6,6 +6,7 @@ using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Importacao;
+using MedicaoSollo.Infrastructure.Conferencia;
 using MedicaoSollo.Infrastructure.Importacao.Planilha;
 using MedicaoSollo.Infrastructure.Importacao.Ponto;
 using MedicaoSollo.Infrastructure.Importacao.Processador;
@@ -46,7 +47,8 @@ public sealed class ProcessadorCompetenciaTests(ApiFixture fixture, ITestOutputH
         r.Contagens.LinhasPlanilhaConfirmadas.ShouldBe(1);
         r.Contagens.LinhasPlanilhaPendentes.ShouldBe(2);
         r.Contagens.PaginasAnexasPendentes.ShouldBe(2);
-        r.Contagens.AnexosVinculados.ShouldBe(0);
+        r.Contagens.AnexosVinculados.ShouldBe(1); // etapa 3a: o atestado da pág. 3 (sugerido para Alfa) liga à ausência de 04/01
+
         r.Avisos.ShouldContain(a => a.Codigo == CodigosAvisoPonto.PaginaSemDono && a.Local == "Ponto pág. 4");
         r.Avisos.ShouldNotContain(a => a.Codigo == CodigosAvisoPonto.CpfSemPosto); // Beta está sugerido na linha 3
         r.Avisos.ShouldAllBe(a => !a.Mensagem.Contains("ALFA") && !a.Mensagem.Contains("BETA") && !a.Mensagem.Contains("XX"));
@@ -127,6 +129,12 @@ public sealed class ProcessadorCompetenciaTests(ApiFixture fixture, ITestOutputH
         r.Contagens.PaginasAnexasConfirmadas.ShouldBe(1);
         r.Avisos.ShouldNotContain(a => a.Codigo == CodigosAvisoPonto.PaginaSemDono); // a página 4 já tem dono
         r.Avisos.ShouldNotContain(a => a.Codigo == CodigosAvisoPlanilha.NomeSemVinculo);
+
+        // Etapa 3a: Beta não tem ausência que exija atestado em março/2090 (férias no dia 5, um domingo; suspensão no 7).
+        var aviso = r.Avisos.Single(a => a.Codigo == CodigosAvisoAnexo.SemOcorrencia);
+        aviso.Arquivo.ShouldBe(ArquivoErroImportacao.Anexo);
+        aviso.Local.ShouldBe("Ponto pág. 4");
+        aviso.Mensagem.ShouldBe("Pág. 4: anexo sem ocorrência correspondente na data.");
 
         await fixture.NoBancoAsync(async db =>
         {
@@ -270,6 +278,62 @@ public sealed class ProcessadorCompetenciaTests(ApiFixture fixture, ITestOutputH
         r.Contagens.LinhasPlanilhaConfirmadas.ShouldBe(263);
         r.Avisos.Count(a => a.Codigo == CodigosAvisoPonto.CpfSemPosto).ShouldBe(10); // 273 cartões, 263 linhas
         r.DuracaoMs.ShouldBeLessThan(30_000);
+    }
+
+    /// <summary>
+    /// Etapa 3a, passo 2. Dezembro/2090 começa numa sexta: os dias 4 (seg), 5 (ter), 7 (qui) e 11 (seg) são úteis e o 10 é
+    /// domingo. Alfa: atestado com "Cob.:" no dia 4, compensação no 5, motivo desconhecido no 7 (não vira ocorrência),
+    /// óbito no 10 (domingo: fora) e abono no 11. Beta: férias no 5 e suspensão no 7.
+    /// </summary>
+    [FactSkipSemBanco]
+    public async Task Ocorrencias_do_ponto_sao_geradas_ligadas_ao_atestado_e_recriadas_ao_reprocessar()
+    {
+        var b = await PrepararAsync("2090-12", 7);
+        var (cpfAlfa, cpfBeta) = DadosProcessamento.Cpfs(7);
+        var ponto = DadosProcessamento.Ponto(b.Mes, 7);
+        var planilha = DadosProcessamento.Planilha(
+            DadosProcessamento.Linha(2, DadosProcessamento.NomeAlfa, "123"),
+            DadosProcessamento.Linha(3, "BETA E. DOS TESTES", "4567"));
+
+        var r = await ProcessarAsync(b, ponto, planilha);
+
+        r.Sucesso.ShouldBeTrue();
+        r.Contagens.Ocorrencias.ShouldBe(5);
+        r.Contagens.AnexosVinculados.ShouldBe(1);
+        r.Contagens.AnexosSemVinculo.ShouldBe(0); // a pág. 4 não tem dono; a 3 foi ligada
+        r.Avisos.ShouldNotContain(a => a.Codigo == CodigosAvisoAnexo.SemOcorrencia);
+
+        await fixture.NoBancoAsync(async db =>
+        {
+            var alfa = await db.Colaboradores.AsNoTracking().SingleAsync(c => c.ContratoId == b.ContratoId && c.Cpf == cpfAlfa);
+            var beta = await db.Colaboradores.AsNoTracking().SingleAsync(c => c.ContratoId == b.ContratoId && c.Cpf == cpfBeta);
+            var pagina3 = await db.PaginasAnexas.AsNoTracking().SingleAsync(p => p.CompetenciaId == b.CompetenciaId && p.PaginaInicial == 3);
+            var ocorrencias = await db.Ocorrencias.AsNoTracking()
+                .Where(o => o.CompetenciaId == b.CompetenciaId).OrderBy(o => o.DataInicio).ToListAsync();
+
+            ocorrencias.Where(o => o.ColaboradorId == alfa.Id).Select(o => (o.DataInicio.Day, o.Tipo, o.Tratamento, o.PaginaAnexaId))
+                .ToArray().ShouldBe(new[]
+                {
+                    (4, TipoOcorrencia.AtestadoMedico, Tratamento.Cobertura, (Guid?)pagina3.Id),
+                    (5, TipoOcorrencia.Compensacao, Tratamento.Compensacao, (Guid?)null),
+                    (11, TipoOcorrencia.AbonoSemCompensacao, Tratamento.SemCobertura, (Guid?)null),
+                });
+            ocorrencias.Where(o => o.ColaboradorId == beta.Id).Select(o => (o.DataInicio.Day, o.Tipo))
+                .ToArray().ShouldBe(new[] { (5, TipoOcorrencia.Ferias), (7, TipoOcorrencia.Suspensao) });
+            ocorrencias.ShouldAllBe(o => o.Origem == OrigemOcorrencia.Ponto && o.DiaPontoId != null);
+            ocorrencias.ShouldAllBe(o => o.LocalOrigem!.StartsWith("Ponto pág. "));
+            return 0;
+        });
+
+        // Reprocessar recria (não duplica) e liga de novo à página recriada.
+        await ProcessarAsync(b, ponto, planilha);
+        await fixture.NoBancoAsync(async db =>
+        {
+            (await db.Ocorrencias.CountAsync(o => o.CompetenciaId == b.CompetenciaId)).ShouldBe(5);
+            var pagina3 = await db.PaginasAnexas.AsNoTracking().SingleAsync(p => p.CompetenciaId == b.CompetenciaId && p.PaginaInicial == 3);
+            (await db.Ocorrencias.CountAsync(o => o.CompetenciaId == b.CompetenciaId && o.PaginaAnexaId == pagina3.Id)).ShouldBe(1);
+            return 0;
+        });
     }
 
     // ---------- Apoio ----------

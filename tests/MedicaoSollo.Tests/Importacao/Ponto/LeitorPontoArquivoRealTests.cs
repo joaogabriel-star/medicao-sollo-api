@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Domain.Enums;
+using MedicaoSollo.Infrastructure.Conferencia;
 using MedicaoSollo.Infrastructure.Importacao.Ponto;
 using Xunit.Abstractions;
 
@@ -33,7 +35,8 @@ public sealed class LeitorPontoArquivoRealTests(ITestOutputHelper saida)
         saida.WriteLine("Motivos não reconhecidos (palavra fora da lista fixa → ▒), com página e dia:");
         foreach (var grupo in cartoes
                      .SelectMany(c => c.Dias.Select(d => (c.Pagina, Dia: d)))
-                     .Where(x => x.Dia.TipoOcorrencia is null && !string.IsNullOrWhiteSpace(x.Dia.Motivo) && !OcorrenciasPonto.EhFolgaEscala(x.Dia.Motivo))
+                     .Where(x => x.Dia.TipoOcorrencia is null && !string.IsNullOrWhiteSpace(x.Dia.Motivo)
+                                 && x.Dia.TipoDia is not (TipoDiaPonto.FolgaEscala or TipoDiaPonto.Feriado))
                      .GroupBy(x => Mascarar(x.Dia.Motivo!))
                      .OrderByDescending(g => g.Count()))
         {
@@ -61,6 +64,45 @@ public sealed class LeitorPontoArquivoRealTests(ITestOutputHelper saida)
         resultado.Avisos.Count(a => a.Codigo == CodigosAvisoPonto.CartaoIlegivel).ShouldBe(0);
 
         cronometro.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(30));
+    }
+
+    /// <summary>
+    /// Etapa 3a, passo 2, com o PDF real: calendário, dias avaliados e ocorrências, em memória. Só contagens.
+    /// Todos os cartões entram na detecção de feriado (aqui não há planilha). O vínculo de anexos fica para o passo 8.
+    /// </summary>
+    [FactSkipSemDadosLocais(DadosLocais.PontoAgosto)]
+    public void Ocorrencias_do_ponto_real_de_agosto()
+    {
+        using var arquivo = File.OpenRead(DadosLocais.Caminho(DadosLocais.PontoAgosto));
+        var ponto = InterpretadorPonto.Interpretar(ExtratorPdfPonto.Extrair(arquivo));
+        var mes = MesCompetencia.De(2026, 8);
+        var cronometro = Stopwatch.StartNew();
+
+        var calendario = CalendarioCompetencia.Montar(mes, ponto.Cartoes, []);
+        var avaliados = ponto.Cartoes
+            .Select(c => (Cartao: c, Dias: AvaliadorDias.Avaliar(c, calendario, meioPeriodoSemBatidaEhAusencia: true)))
+            .ToList();
+        var ocorrencias = avaliados
+            .SelectMany(a => GeradorOcorrencias.Gerar(Guid.Empty, Guid.Empty, a.Cartao.Pagina, a.Dias, new Dictionary<DateOnly, Guid>()))
+            .ToList();
+        cronometro.Stop();
+
+        var dias = avaliados.SelectMany(a => a.Dias).ToList();
+        var classificados = ponto.Cartoes.SelectMany(c => c.Dias).Select(d => OcorrenciasPonto.Classificar(d.Motivo)).OfType<ClassificacaoMotivo>().ToList();
+        saida.WriteLine($"Conferência em memória: {cronometro.ElapsedMilliseconds} ms");
+        saida.WriteLine($"Feriados detectados: {calendario.FeriadosDetectados.Count}; dias úteis: {calendario.DiasUteis.Count()}");
+        saida.WriteLine($"Motivos por categoria: {string.Join("; ", classificados.GroupBy(c => c.Categoria).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}"))}");
+        saida.WriteLine($"Reconhecidos só por palavra-chave: {string.Join("; ", classificados.Where(c => c.PorPalavraChave).GroupBy(c => c.Tipo?.ToString() ?? c.Categoria.ToString()).Select(g => $"{g.Key} {g.Count()}"))}");
+        saida.WriteLine($"Ocorrências: {ocorrencias.Count} ({string.Join("; ", ocorrencias.GroupBy(o => o.Tipo).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}"))})");
+        saida.WriteLine($"Ocorrências que exigem documento: {ocorrencias.Count(o => o.DocumentoExigido is not null)}; " +
+                        $"contam como ausência: {ocorrencias.Count(o => o.ContaComoAusencia)}; meio período: {ocorrencias.Count(o => o.Fracao == 0.5m)}");
+        saida.WriteLine($"Tratamento inicial: {string.Join("; ", ocorrencias.GroupBy(o => o.Tratamento).Select(g => $"{g.Key} {g.Count()}"))}");
+        saida.WriteLine($"Dias úteis ausentes: {dias.Count(d => d.Ausente)} ({string.Join("; ", dias.Where(d => d.Ausente).GroupBy(d => d.Motivo).Select(g => $"{g.Key} {g.Count()}"))})");
+        saida.WriteLine($"Dias úteis sem VA: {dias.Count(d => d.SemVa)}; compensados: {dias.Count(d => d.Compensado)}");
+
+        ocorrencias.ShouldNotBeEmpty();
+        ocorrencias.ShouldAllBe(o => o.LocalOrigem!.StartsWith("Ponto pág. "));
+        cronometro.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5));
     }
 
     /// <summary>

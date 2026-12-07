@@ -67,9 +67,20 @@ public sealed record DiaLido(
 
 /// <summary>
 /// Página que não é cartão (atestados e outros documentos). <see cref="TextoLimpo"/> serve só para sugerir o dono
-/// (seção 3.5-A), em memória: nunca vai para banco, log ou mensagem.
+/// (seção 3.5-A) e <see cref="Datas"/> só para desempatar o vínculo com a ausência (etapa 3a, passo 2), em memória:
+/// nunca vão para banco, log ou mensagem.
 /// </summary>
-public sealed record PaginaNaoCartao(int Pagina, bool TemTexto, IReadOnlyList<string> Cpfs, string TextoLimpo);
+public sealed record PaginaNaoCartao(
+    int Pagina, bool TemTexto, IReadOnlyList<string> Cpfs, string TextoLimpo, IReadOnlyList<DiaMes>? Datas = null)
+{
+    public IReadOnlyList<DiaMes> DatasNaPagina => Datas ?? [];
+}
+
+/// <summary>Data "dd/mm" escrita numa página anexa (sem ano: o atestado pode trazer só dia e mês).</summary>
+public readonly record struct DiaMes(int Dia, int Mes)
+{
+    public static DiaMes De(DateOnly data) => new(data.Day, data.Month);
+}
 
 /// <summary>Aviso da leitura. A mensagem cita só página, linha e data, nunca nome, CPF ou texto do PDF.</summary>
 public sealed record AvisoPonto(string Codigo, int? Pagina, int? Linha, string Mensagem);

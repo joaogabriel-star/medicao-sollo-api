@@ -128,6 +128,19 @@ tests/MedicaoSollo.Tests/
 - Testes de integração usam meses e CPFs próprios por classe (2070 vínculos, 2080 persistência, 2090 processador, 2091 processar,
   2092 enviar; CPFs 100.*, 9nn.*), porque o banco é compartilhado pela coleção.
 
+## Conferência (etapa 3a)
+
+- Código puro em `Infrastructure/Conferencia/`, testado em `tests/.../Conferencia/` com `CenarioPonto` (novembro/2026 fictício).
+- Tabela de códigos do ponto em `OcorrenciasPonto.Classificar`: motivo exato → código da tabela pelo começo (o mais longo vence)
+  → palavras-chave (HEUR do Conferidor) → `Desconhecido`. Devolve `CategoriaMotivo` (decide ausência e VA), `TipoOcorrencia?`
+  e documento exigido. Feriado/ponto facultativo vira `TipoDiaPonto.Feriado`. Licença sem tipo próprio gera o aviso de desconhecido.
+- `CalendarioCompetencia`: feriado = `feriadosExtras` ou dia de semana em que ≥ 50% dos cartões (dos colaboradores da planilha)
+  marcam feriado. `AvaliadorDias`: ausência, sem VA e compensado por dia útil (o vínculo da planilha entra no passo 4).
+- `GeradorOcorrencias`: uma `Ocorrencia` (origem Ponto) por dia útil com tipo; recriadas a cada processamento.
+  `VinculadorAnexos`: e-mail de dispensa CONFIRMADO com a data → `Tratamento.Dispensa` (Q5); documento exigido por período contínuo
+  (até 3 dias de folga), página com a data primeiro, sem reaproveitar página. Datas da página (`PaginaNaoCartao.Datas`) só em memória.
+- `ANEXO_SEM_OCORRENCIA` só para página confirmada como documento de ausência e não ligada.
+
 ## Convenções de código
 
 - Ids: `Guid.CreateVersion7()` gerado no código; o EF está com `ValueGenerated.Never` (ver `ConvencoesModelo`).

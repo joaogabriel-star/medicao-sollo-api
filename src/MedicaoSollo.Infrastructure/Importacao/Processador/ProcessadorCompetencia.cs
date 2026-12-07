@@ -5,8 +5,11 @@ using MedicaoSollo.Domain.Auditoria;
 using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Domain.Competencias;
+using MedicaoSollo.Domain.Contratos;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Importacao;
+using MedicaoSollo.Domain.Medicao;
+using MedicaoSollo.Infrastructure.Conferencia;
 using MedicaoSollo.Infrastructure.Importacao.Planilha;
 using MedicaoSollo.Infrastructure.Importacao.Ponto;
 using MedicaoSollo.Infrastructure.Importacao.Vinculos;
@@ -93,12 +96,18 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         var agora = processamento.ExecutadoEm;
 
         var cargos = await db.Cargos.AsNoTracking().Where(c => c.ContratoId == competencia.ContratoId).ToListAsync(ct);
+        var parametros = (await db.Contratos.AsNoTracking().SingleAsync(c => c.Id == competencia.ContratoId, ct)).Parametros;
         var donoPorPagina = await AtualizarCadastroAsync(competencia.ContratoId, ponto, cargos, quem, agora, avisosPonto, ct);
+
+        // Ocorrências do ponto: recriadas (passo 4). As manuais e as da planilha ficam.
+        await db.Ocorrencias.Where(o => o.CompetenciaId == competencia.Id && o.Origem == OrigemOcorrencia.Ponto).ExecuteDeleteAsync(ct);
 
         // Cartões e dias: recriados (os dias saem junto, pela FK em cascata).
         await db.CartoesPonto.Where(c => c.CompetenciaId == competencia.Id).ExecuteDeleteAsync(ct);
-        db.CartoesPonto.AddRange(ponto.Cartoes.Select(c =>
-            NovoCartao(c, competencia.Id, pdf.Id, donoPorPagina.GetValueOrDefault(c.Pagina)?.Id)));
+        var cartoesNovos = ponto.Cartoes
+            .Select(c => (Lido: c, Entidade: NovoCartao(c, competencia.Id, pdf.Id, donoPorPagina.GetValueOrDefault(c.Pagina)?.Id)))
+            .ToList();
+        db.CartoesPonto.AddRange(cartoesNovos.Select(c => c.Entidade));
 
         // Passo 3: vínculos da planilha. Candidatos = donos dos cartões (D5).
         var candidatos = donoPorPagina.Values
@@ -119,18 +128,32 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             .Where(d => d.ContratoId == competencia.ContratoId && d.Sha256Pdf == pdf.Sha256)
             .ToDictionaryAsync(d => d.Pagina, ct);
         var itens = DecisoesPaginas.Aplicar(sugestoes.Itens, decisoes);
-        db.PaginasAnexas.AddRange(itens.Select(i => i.Criar(competencia.Id, pdf.Id)));
+        var paginasAnexas = itens.Select(i => i.Criar(competencia.Id, pdf.Id)).ToList();
+        db.PaginasAnexas.AddRange(paginasAnexas);
         avisosPonto.AddRange(itens.Where(DecisoesPaginas.PrecisaDeDono).Select(i => DoPonto(new AvisoPonto(
             CodigosAvisoPonto.PaginaSemDono, i.Item.PaginaInicial, null,
             $"Pág. {i.Item.PaginaInicial}: página sem dono identificado; escolha o colaborador na T03."))));
 
-        avisosPonto.AddRange(CartoesSemPosto(ponto, donoPorPagina, vinculos));
+        var citados = CitadosNaPlanilha(vinculos);
+        avisosPonto.AddRange(CartoesSemPosto(ponto, donoPorPagina, citados));
+
+        // Passo 4: ocorrências do ponto e vínculo das páginas anexas às ausências.
+        var (ocorrencias, ligacao) = GerarOcorrencias(competencia.Id, mes, parametros, cartoesNovos, donoPorPagina, citados, ponto, paginasAnexas);
+        db.Ocorrencias.AddRange(ocorrencias);
+        var anexosSemOcorrencia = AnexosSemOcorrencia(paginasAnexas, ligacao);
+        var avisosAnexos = anexosSemOcorrencia.Select(p => new ErroImportacao
+        {
+            Arquivo = ArquivoErroImportacao.Anexo,
+            Local = $"Ponto pág. {p.PaginaInicial}",
+            Codigo = CodigosAvisoAnexo.SemOcorrencia,
+            Mensagem = $"Pág. {p.PaginaInicial}: anexo sem ocorrência correspondente na data.",
+        });
 
         await db.SaveChangesAsync(ct);
 
         processamento.Sucesso = true;
-        processamento.Avisos = [.. avisosPlanilha, .. avisosPonto];
-        processamento.Contagens = Contar(ponto, lida, linhas, itens);
+        processamento.Avisos = [.. avisosPlanilha, .. avisosPonto, .. avisosAnexos];
+        processamento.Contagens = Contar(ponto, lida, linhas, itens, ocorrencias, paginasAnexas, ligacao);
         processamento.DuracaoMs = Duracao(inicio);
         db.Processamentos.Add(processamento);
         await db.SaveChangesAsync(ct);
@@ -345,22 +368,77 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         }).ToList(),
     };
 
-    /// <summary>
-    /// PONTO_CPF_SEM_POSTO (regra de 04/12): o colaborador do cartão não está confirmado NEM sugerido em nenhuma linha.
-    /// </summary>
-    private static IEnumerable<ErroImportacao> CartoesSemPosto(
-        ResultadoLeituraPonto ponto, Dictionary<int, Colaborador> donoPorPagina, ResultadoVinculoPlanilha vinculos)
-    {
-        var citados = vinculos.Vinculos
+    /// <summary>Colaboradores confirmados OU sugeridos em alguma linha da planilha.</summary>
+    private static HashSet<Guid> CitadosNaPlanilha(ResultadoVinculoPlanilha vinculos) =>
+        vinculos.Vinculos
             .SelectMany(v => v.Sugestoes.Select(s => (Guid?)s.ColaboradorId).Append(v.ColaboradorId))
             .OfType<Guid>()
             .ToHashSet();
 
+    /// <summary>
+    /// PONTO_CPF_SEM_POSTO (regra de 04/12): o colaborador do cartão não está confirmado NEM sugerido em nenhuma linha.
+    /// </summary>
+    private static IEnumerable<ErroImportacao> CartoesSemPosto(
+        ResultadoLeituraPonto ponto, Dictionary<int, Colaborador> donoPorPagina, HashSet<Guid> citados)
+    {
         return ponto.Cartoes
             .Where(c => donoPorPagina.TryGetValue(c.Pagina, out var dono) && !citados.Contains(dono.Id))
             .Select(c => DoPonto(new AvisoPonto(CodigosAvisoPonto.CpfSemPosto, c.Pagina, null,
                 $"Pág. {c.Pagina}: cartão MCID de colaborador sem linha na planilha.")));
     }
+
+    // ------------------------------------------------------------------ ocorrências e anexos (passo 4)
+
+    /// <summary>
+    /// Calendário (feriados detectados nos cartões dos colaboradores da planilha, ou em todos se nenhum estiver citado,
+    /// mais <c>feriadosExtras</c>), ocorrências de cada cartão com dono e vínculo das páginas anexas às ausências.
+    /// </summary>
+    private static (List<Ocorrencia> Ocorrencias, ResultadoVinculoAnexos Ligacao) GerarOcorrencias(
+        Guid competenciaId, MesCompetencia mes, ParametrosContrato parametros,
+        List<(CartaoLido Lido, CartaoPonto Entidade)> cartoes, Dictionary<int, Colaborador> donoPorPagina,
+        HashSet<Guid> citados, ResultadoLeituraPonto ponto, List<PaginaAnexa> paginasAnexas)
+    {
+        var daPlanilha = cartoes
+            .Where(c => donoPorPagina.TryGetValue(c.Lido.Pagina, out var dono) && citados.Contains(dono.Id))
+            .Select(c => c.Lido)
+            .ToList();
+        var calendario = CalendarioCompetencia.Montar(mes, daPlanilha.Count > 0 ? daPlanilha : cartoes.Select(c => c.Lido), parametros.FeriadosExtras);
+
+        var ocorrencias = new List<Ocorrencia>();
+        foreach (var (lido, entidade) in cartoes)
+        {
+            if (!donoPorPagina.TryGetValue(lido.Pagina, out var dono))
+            {
+                continue;
+            }
+
+            var dias = AvaliadorDias.Avaliar(lido, calendario, parametros.MeioPeriodoSemBatidaEhAusencia);
+            var diaPontoPorData = entidade.Dias.GroupBy(d => d.Data).ToDictionary(g => g.Key, g => g.First().Id);
+            ocorrencias.AddRange(GeradorOcorrencias.Gerar(competenciaId, dono.Id, lido.Pagina, dias, diaPontoPorData));
+        }
+
+        var lidas = ponto.PaginasNaoCartao.ToDictionary(p => p.Pagina);
+        var anexos = paginasAnexas.Select(p => AnexoCandidato.De(p, lidas)).OfType<AnexoCandidato>().ToList();
+        return (ocorrencias, VinculadorAnexos.Ligar(ocorrencias, anexos));
+    }
+
+    /// <summary>Tipos de anexo que só existem para comprovar uma ausência (os outros, como TRCT, não geram aviso).</summary>
+    private static readonly HashSet<TipoAnexo> TiposDeAusencia =
+    [
+        TipoAnexo.AtestadoMedico, TipoAnexo.AtestadoComparecimento, TipoAnexo.AtestadoAcompanhamento,
+        TipoAnexo.DeclaracaoComparecimento, TipoAnexo.AtestadoObito, TipoAnexo.EmailDispensa, TipoAnexo.AcordoCompensacao,
+    ];
+
+    /// <summary>
+    /// ANEXO_SEM_OCORRENCIA (docs/02 seção 5, aviso): página CONFIRMADA pela fiscalização como documento de ausência que
+    /// não ficou ligada a nenhuma ocorrência. As só sugeridas não geram aviso (seriam dezenas, e ninguém decidiu ainda).
+    /// </summary>
+    private static List<PaginaAnexa> AnexosSemOcorrencia(List<PaginaAnexa> paginas, ResultadoVinculoAnexos ligacao) =>
+        paginas
+            .Where(p => p.Status == StatusVinculo.Confirmado && p.TipoAnexo is { } tipo && TiposDeAusencia.Contains(tipo))
+            .Where(p => !ligacao.AnexosLigados.Contains(p.Id))
+            .OrderBy(p => p.PaginaInicial)
+            .ToList();
 
     // ------------------------------------------------------------------ planilha
 
@@ -442,7 +520,8 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
     // ------------------------------------------------------------------ contagens e avisos
 
     private static ContagensProcessamento Contar(
-        ResultadoLeituraPonto ponto, ResultadoLeituraPlanilha lida, List<LancamentoPlanilha> linhas, IReadOnlyList<ItemComDecisao> itens)
+        ResultadoLeituraPonto ponto, ResultadoLeituraPlanilha lida, List<LancamentoPlanilha> linhas, IReadOnlyList<ItemComDecisao> itens,
+        List<Ocorrencia> ocorrencias, List<PaginaAnexa> paginasAnexas, ResultadoVinculoAnexos ligacao)
     {
         var dias = ponto.Cartoes.SelectMany(c => c.Dias).ToList();
         var status = itens.Select(DecisoesPaginas.StatusFinal).ToList();
@@ -451,10 +530,12 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             ColaboradoresPlanilha = lida.Linhas.Count,
             CartoesLidos = ponto.Cartoes.Count,
             DiasLidos = dias.Count,
-            Ocorrencias = dias.Count(d => d.TipoDia == TipoDiaPonto.Ocorrencia),
+            Ocorrencias = ocorrencias.Count,
             Coberturas = dias.Count(d => d.CoberturaTipo is not null),
-            AnexosVinculados = 0, // passo 4 da seção 3.6, etapa 3 (D7)
-            AnexosSemVinculo = 0,
+            // Páginas anexas (itens) ligadas a alguma ocorrência / com dono (confirmado ou sugerido) e sem ligação.
+            AnexosVinculados = ligacao.AnexosLigados.Count,
+            AnexosSemVinculo = paginasAnexas.Count(p =>
+                p.Status is StatusVinculo.Confirmado or StatusVinculo.Sugerido && !ligacao.AnexosLigados.Contains(p.Id)),
             PaginasPdf = ponto.TotalPaginas,
             LinhasPlanilhaConfirmadas = linhas.Count(l => l.StatusVinculo == StatusVinculo.Confirmado),
             LinhasPlanilhaPendentes = linhas.Count(l => l.StatusVinculo is StatusVinculo.Sugerido or StatusVinculo.SemSugestao),

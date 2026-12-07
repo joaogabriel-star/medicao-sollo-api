@@ -1,0 +1,139 @@
+using MedicaoSollo.Domain.Enums;
+using MedicaoSollo.Domain.Importacao;
+using MedicaoSollo.Domain.Medicao;
+using MedicaoSollo.Infrastructure.Importacao.Ponto;
+
+namespace MedicaoSollo.Infrastructure.Conferencia;
+
+/// <summary>
+/// Página anexa vista pelo vínculo: o dono efetivo (confirmado, ou sugerido enquanto ninguém decidiu), o tipo
+/// informado na confirmação e as datas escritas nas suas páginas (só em memória).
+/// </summary>
+public sealed record AnexoCandidato(Guid Id, int PaginaInicial, Guid ColaboradorId, bool Confirmado, TipoAnexo? Tipo, IReadOnlySet<DiaMes> Datas)
+{
+    /// <summary>Null para página descartada ou sem dono.</summary>
+    public static AnexoCandidato? De(PaginaAnexa pagina, IReadOnlyDictionary<int, PaginaNaoCartao> lidas)
+    {
+        var (dono, confirmado) = pagina.Status switch
+        {
+            StatusVinculo.Confirmado => (pagina.ColaboradorId, true),
+            StatusVinculo.Sugerido => (pagina.ColaboradorSugeridoId, false),
+            _ => (null, false),
+        };
+        if (dono is not { } colaboradorId)
+        {
+            return null;
+        }
+
+        var datas = pagina.Paginas
+            .SelectMany(p => lidas.TryGetValue(p, out var lida) ? lida.DatasNaPagina : Array.Empty<DiaMes>())
+            .ToHashSet();
+        return new AnexoCandidato(pagina.Id, pagina.PaginaInicial, colaboradorId, confirmado, pagina.TipoAnexo, datas);
+    }
+}
+
+public sealed record ResultadoVinculoAnexos(IReadOnlySet<Guid> AnexosLigados, int Dispensas);
+
+/// <summary>Códigos da docs/02 seção 5 com arquivo "Anexo".</summary>
+public static class CodigosAvisoAnexo
+{
+    /// <summary>Página confirmada como documento de ausência sem ocorrência na data. Não bloqueia.</summary>
+    public const string SemOcorrencia = "ANEXO_SEM_OCORRENCIA";
+}
+
+/// <summary>
+/// Docs/02 seção 3.6, passo 4 (segunda metade): liga as páginas anexas às ocorrências, em memória, antes de gravar.
+/// <list type="number">
+/// <item><b>Dispensa (Q5):</b> ausência sem cobertura com uma página CONFIRMADA como e-mail de dispensa do mesmo
+/// colaborador, que traz a data da ausência → tratamento Dispensa.</item>
+/// <item><b>Documento exigido:</b> as ocorrências que exigem documento são agrupadas por colaborador, documento e
+/// período contínuo (falha de até 3 dias, para atravessar fim de semana e feriado, como o groupRuns do Conferidor).
+/// Para cada período, entre as páginas do dono com tipo vazio ou igual ao exigido (as confirmadas primeiro), vence a
+/// primeira que traz uma data do período; sem data, a primeira ainda não usada. Diferença do Conferidor: uma página já
+/// usada não é reaproveitada por outro período, para a falta do segundo documento aparecer (R08).</item>
+/// </list>
+/// </summary>
+public static class VinculadorAnexos
+{
+    public const int FolgaMaximaDias = 3;
+
+    public static ResultadoVinculoAnexos Ligar(IReadOnlyList<Ocorrencia> ocorrencias, IReadOnlyList<AnexoCandidato> anexos)
+    {
+        var porDono = anexos
+            .GroupBy(a => a.ColaboradorId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.Confirmado).ThenBy(a => a.PaginaInicial).ToList());
+        var ligados = new HashSet<Guid>();
+        var dispensas = 0;
+
+        // 1. Dispensa: e-mail confirmado com a data da ausência.
+        foreach (var o in ocorrencias.Where(o => o.ContaComoAusencia && o.Tratamento == Tratamento.SemCobertura))
+        {
+            var email = porDono.GetValueOrDefault(o.ColaboradorId)?
+                .FirstOrDefault(a => a.Confirmado && a.Tipo == TipoAnexo.EmailDispensa && a.Datas.Contains(DiaMes.De(o.DataInicio)));
+            if (email is null)
+            {
+                continue;
+            }
+
+            o.Tratamento = Tratamento.Dispensa;
+            dispensas++;
+            ligados.Add(email.Id);
+            if (o.DocumentoExigido is null or TipoAnexo.EmailDispensa)
+            {
+                o.PaginaAnexaId = email.Id;
+            }
+        }
+
+        // 2. Documento exigido, por período contínuo. Primeiro as páginas com a data do período, depois as demais:
+        // assim uma página datada não é tomada, sem data, por um período anterior do mesmo colaborador.
+        var periodos = ocorrencias
+            .Where(o => o.DocumentoExigido is not null && o.PaginaAnexaId is null)
+            .GroupBy(o => (o.ColaboradorId, Documento: o.DocumentoExigido!.Value))
+            .SelectMany(g => Periodos(g).Select(p => (g.Key.ColaboradorId, g.Key.Documento, Ocorrencias: p)))
+            .OrderBy(p => p.Ocorrencias[0].DataInicio)
+            .ToList();
+        var usados = new HashSet<Guid>();
+        foreach (var exigirData in new[] { true, false })
+        {
+            foreach (var (colaboradorId, documento, periodo) in periodos.Where(p => p.Ocorrencias[0].PaginaAnexaId is null))
+            {
+                var datas = periodo.Select(o => DiaMes.De(o.DataInicio)).ToHashSet();
+                var escolhido = (porDono.GetValueOrDefault(colaboradorId) ?? [])
+                    .Where(a => !usados.Contains(a.Id) && (a.Tipo is null || a.Tipo == documento))
+                    .FirstOrDefault(a => !exigirData || a.Datas.Overlaps(datas));
+                if (escolhido is null)
+                {
+                    continue;
+                }
+
+                usados.Add(escolhido.Id);
+                ligados.Add(escolhido.Id);
+                foreach (var o in periodo)
+                {
+                    o.PaginaAnexaId = escolhido.Id;
+                }
+            }
+        }
+
+        return new ResultadoVinculoAnexos(ligados, dispensas);
+    }
+
+    /// <summary>Ocorrências em períodos contínuos: a próxima entra no período se vier até 3 dias depois da anterior.</summary>
+    public static List<List<Ocorrencia>> Periodos(IEnumerable<Ocorrencia> ocorrencias)
+    {
+        var periodos = new List<List<Ocorrencia>>();
+        foreach (var o in ocorrencias.OrderBy(o => o.DataInicio))
+        {
+            if (periodos.Count > 0 && o.DataInicio.DayNumber - periodos[^1][^1].DataFim.DayNumber <= FolgaMaximaDias)
+            {
+                periodos[^1].Add(o);
+            }
+            else
+            {
+                periodos.Add([o]);
+            }
+        }
+
+        return periodos;
+    }
+}

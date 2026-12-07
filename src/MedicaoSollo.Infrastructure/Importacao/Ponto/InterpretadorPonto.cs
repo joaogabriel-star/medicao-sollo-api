@@ -276,18 +276,24 @@ public static partial class InterpretadorPonto
 
         TipoDiaPonto tipoDia;
         TipoOcorrencia? tipoOcorrencia = null;
-        if (OcorrenciasPonto.EhFolgaEscala(motivo))
+        var classificacao = OcorrenciasPonto.Classificar(motivo);
+        if (classificacao?.Categoria == CategoriaMotivo.Folga)
         {
             tipoDia = TipoDiaPonto.FolgaEscala;
         }
-        else if (OcorrenciasPonto.Reconhecer(motivo) is { } tipo)
+        else if (classificacao?.Categoria == CategoriaMotivo.Feriado)
+        {
+            tipoDia = TipoDiaPonto.Feriado;
+        }
+        else if (classificacao?.Tipo is { } tipo)
         {
             tipoDia = TipoDiaPonto.Ocorrencia;
             tipoOcorrencia = tipo;
         }
         else
         {
-            if (motivo is not null)
+            // Desconhecido, ou licença sem tipo próprio no docs/02: o fiscal vê o texto em observacaoBruta.
+            if (classificacao is not null)
             {
                 avisos.Add(new AvisoPonto(CodigosAvisoPonto.OcorrenciaDesconhecida, pagina, posicao,
                     $"Pág. {pagina}, dia {Data(data)}: motivo da observação não reconhecido; guardado como veio no PDF."));
@@ -456,7 +462,22 @@ public static partial class InterpretadorPonto
             .ToList();
 
         var textoLimpo = " " + string.Join(' ', linhas.Select(l => TextoPdf.Limpar(l.Texto)).Where(t => t.Length > 0)) + " ";
-        return new PaginaNaoCartao(pagina.Numero, todas.Count > 0, cpfs, textoLimpo);
+        return new PaginaNaoCartao(pagina.Numero, todas.Count > 0, cpfs, textoLimpo, DatasNoTexto(juntas));
+    }
+
+    /// <summary>
+    /// Datas "d/mm", "dd.mm" ou "dd-mm" (com ou sem ano) escritas na página, como o dataNaPagina do Conferidor:
+    /// antes de procurar, O vira 0 e l, I e | viram 1 (erros comuns de digitação e de texto extraído).
+    /// </summary>
+    internal static IReadOnlyList<DiaMes> DatasNoTexto(string texto)
+    {
+        var corrigido = texto.Replace('O', '0').Replace('o', '0').Replace('l', '1').Replace('I', '1').Replace('|', '1');
+        return RegexDiaMes().Matches(corrigido)
+            .Select(m => (Dia: int.Parse(m.Groups["d"].Value, CultureInfo.InvariantCulture), Mes: int.Parse(m.Groups["m"].Value, CultureInfo.InvariantCulture)))
+            .Where(x => x.Dia is >= 1 and <= 31 && x.Mes is >= 1 and <= 12)
+            .Select(x => new DiaMes(x.Dia, x.Mes))
+            .Distinct()
+            .ToList();
     }
 
     // ------------------------------------------------------------------ utilitários
@@ -521,6 +542,9 @@ public static partial class InterpretadorPonto
 
     [GeneratedRegex(@"\d{2}/\d{2}/\d{4}")]
     private static partial Regex RegexData();
+
+    [GeneratedRegex(@"(?<!\d)(?<d>\d{1,2})\s*[/.\-]\s*(?<m>\d{2})(?!\d)")]
+    private static partial Regex RegexDiaMes();
 
     [GeneratedRegex(@"^(?<hora>\d{2}:\d{2})(?<ajuste>\*)?$")]
     private static partial Regex RegexBatida();
