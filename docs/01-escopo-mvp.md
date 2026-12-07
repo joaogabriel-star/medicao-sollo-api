@@ -236,6 +236,7 @@ Legenda de severidade: **P** = pendência (bloqueia o fechamento até ser sanada
 | R17 | Férias nos cargos Assistente Administrativo I e II e Assistente Técnico Especializado: **não exigem cobertura**. Nos demais cargos, R01 se aplica | — | Isenta R01 | TR 5.1.21.1 |
 | R18 | ~~Cobertura cuja primeira batida do substituto ocorre mais de 1h após o início da jornada~~ **Removida (Mayra, 07/12): chegar mais de 1h depois não gera efeito.** O número fica reservado para não renumerar as demais | — | — | Q18 |
 | R20 | **Possível desvio de função:** o ponto mostra o colaborador trabalhando, fora de uma cobertura registrada, num posto de **cargo diferente** do contratado para ele. O critério exato ainda será definido com a fiscalização (Q16) | A | Aviso "possível desvio de função". **A equipe valida**; o sistema só aponta | Mayra, 01/12; Ofício 33 item 1 |
+| R21 | **Cobertura em dobro:** o substituto aparece cobrindo outro posto (`Sub.:` no cartão dele ou `Cob.:` no titular) num dia útil em que **também trabalhou no próprio posto** (tem batidas e não está ausente nem coberto) | P | Pendência "cobertura em dobro" | Conferidor (D27), verificação 4 |
 | R19 | Valor calculado pela Sollo na planilha (P, glosa, VA, Y, provisões) **diferente** do recalculado pelo sistema com C01–C06 | A | Aviso "cálculo da planilha divergente", com os dois valores lado a lado. Prevalece o valor do sistema, salvo ajuste manual (6.1) | D18; erros de agosto em Y155, Y176 e T121 (seção 7) |
 
 ### 6.1 Ajuste manual justificado

@@ -111,6 +111,7 @@ type RegraId =
   | "R01" | "R02" | "R03" | "R04" | "R05" | "R06" | "R07" | "R08" | "R09"
   | "R10" | "R11" | "R12" | "R13" | "R14" | "R15" | "R16" | "R17" | "R18"
   | "R19" | "R20"  // v0.7: cálculo da planilha divergente; possível desvio de função
+  | "R21"          // 07/12: cobertura em dobro (Conferidor, D27). R18 foi removida, mas o valor continua no enum para não quebrar dados
   | "Manual";
 
 // v0.7: vínculo de uma linha da planilha ou de uma página anexa com um colaborador
@@ -540,11 +541,11 @@ interface PendenciaDto {
 | Seção | Título | Regras |
 |---|---|---|
 | 1 | Desvio de função / requisito na cobertura | R07 |
-| 2 | Complementação de documentação comprobatória | R02, R04, R05, R06, R08, R09, R13, R15 |
+| 2 | Complementação de documentação comprobatória | R02, R04, R05, R06, R08, R09, R13, R15, R21 |
 | 3 | Ausência de cobertura nos postos | R01, R10 (quando o dia soma inteiro) |
 | 4 | Saldo de horas e ausência de intervalo | R11, R12 |
 
-R14, R16 e R18 são avisos para a fiscalização e só entram no ofício se forem promovidos a pendência manual.
+R14, R16, R19 e R20 são avisos para a fiscalização e só entram no ofício se forem promovidos a pendência manual. A R18 foi removida (07/12) e não gera nada.
 
 ### 3.9 Ajustes manuais
 
