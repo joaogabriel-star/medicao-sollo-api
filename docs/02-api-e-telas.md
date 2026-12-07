@@ -99,7 +99,9 @@ type TipoOcorrencia =
   | "AfastamentoInss" | "LicencaMaternidade" | "LicencaCasamento" | "Ferias" | "Suspensao"
   | "Abono" | "AbonoSemCompensacao" | "Compensacao" | "TrabalhoExterno" | "Desligamento"
   | "RessalvaJudicial"
-  | "ComparecimentoDp";     // comparecimento ao Departamento Pessoal: meio período, sem documento exigido (D27, Conferidor)
+  | "ComparecimentoDp"      // comparecimento ao Departamento Pessoal: meio período, sem documento exigido (D27, Conferidor)
+  | "DoacaoSangue"          // 07/12: ausência justificada com declaração (Conferidor)
+  | "ConvocacaoOficial";    // 07/12: Justiça Eleitoral (TSE), júri, audiência ou intimação; ausência justificada com declaração
 
 type Tratamento = "Cobertura" | "Dispensa" | "Compensacao" | "SemCobertura";
 
@@ -191,11 +193,19 @@ type AcaoContrato = "criar-competencia";
 interface ParametrosDto {
   divisorHoraDia: number;            // 8,8 (C01)
   percentuais: { decimoTerceiro: number; ferias: number; fgtsRescisao: number; grupoA: number }; // 8,33 / 12,10 / 5,00 / 7,39 (D16)
-  imrFaixas: { de: number; ate: number | null; descontoPercentual: number }[]; // D11
-  imrPontos: Record<IndicadorImr, number>;
+  imrFaixas: { de: number; ate: number | null; descontoPercentual: number }[]; // D11, D29 (9 faixas: 0 a 15%)
+  imrPontos: Record<IndicadorImr, number>;  // D29: 2, 5 ou 12
   toleranciaSaldoHorasMinutos: number;   // 0 (D12)
-  toleranciaChegadaCoberturaMinutos: number; // 60 (R18)
+  toleranciaChegadaCoberturaMinutos: number; // 60. Sem efeito: a R18 foi removida (07/12); mantido só por compatibilidade
   cargosSemCoberturaFerias: string[];    // ids dos cargos (R17)
+  // Etapa 3a (07/12): decisões em aberto viram parâmetros, com o padrão entre parênteses
+  descontoVaFalta: boolean;              // true (Q27.1): VA só nos dias úteis do vínculo, menos falta, licença, férias e desligamento
+  meioPeriodoSemBatidaEhAusencia: boolean; // true (Q27.2): meio período sem nenhuma batida no dia conta como ausência
+  diasLicencaRegistro: number;           // 10 (Q27.3): a partir de quantos dias de licença no mês o fato é registrado
+  imrSobreFaturaPosGlosa: boolean;       // true (Q18-bis): o desconto do IMR incide sobre a fatura depois da glosa
+  feriasIsentasGeramGlosa: boolean;      // false (Q28): férias dos cargos da R17 sem cobertura não geram glosa
+  feriadosExtras: string[];              // datas "AAAA-MM-DD" além das detectadas pelo ponto
+  toleranciaValoresReais: number;        // 0,05: diferença em R$ abaixo disso não gera R19
   vigenciaGlosaDispensa: string;         // "2026-09" (D5)
   restringirValoresSollo: boolean;       // false (D24, v0.6). true = Sollo recebe null nos valores antes de Fechada (seção 3.7)
   solloOperaEnvio: boolean;              // false (v0.7, revisão de 03/12; D26). false = Fases 1 e 2: o perfil Sollo NÃO cria competência,
@@ -429,8 +439,7 @@ interface ErroImportacaoDto {
 
 | Método | Rota | Perfis | Descrição |
 |---|---|---|---|
-| GET | `/competencias/{id}/medicao` | todos* | Linhas paginadas. Filtros: `?q=`, `?cargoId=`, `?comPendencia=true`, `?comGlosa=true`, `?regra=R01` |
-| GET | `/competencias/{id}/medicao/totais` | todos* | Totais e contagens por cargo |
+| GET | `/competencias/{id}/medicao` | todos* | Linhas paginadas. Filtros: `?q=`, `?cargoId=`, `?comPendencia=true`, `?comGlosa=true`, `?regra=R01`. Ordenação `?sort=` (por exemplo `-glosa`, `nome`, `-semaforo`). **Sem `sort`, o padrão é `-semaforo`** (vermelho, amarelo, verde), depois nome. `pendenciasAbertas` conta as pendências `Aberta` e `Respondida`; o semáforo fica vermelho só com severidade `Pendencia` (07/12) || GET | `/competencias/{id}/medicao/totais` | todos* | Totais e contagens por cargo |
 | GET | `/competencias/{id}/colaboradores/{colaboradorId}` | todos* | **Visão completa do colaborador no mês** (tela T06) |
 
 \* **Visibilidade para a Sollo (decidido em 16/10, detalhado na v0.2; tornado opcional na v0.6):** a restrição abaixo **só se aplica quando o parâmetro do contrato `restringirValoresSollo` é `true`**. O padrão é `false` (D24), e nesse caso a Sollo vê tudo e `valoresRestritos` vem `false`. Com o parâmetro ligado: antes de `Fechada`, a Sollo vê **os fatos** (faltas, coberturas, ocorrências, pendências e o valor contratual do posto). **Não vê o resultado da conferência**, ou seja, nada que permita calcular a glosa ou o IMR.
@@ -462,7 +471,7 @@ interface TotaisMedicaoDto {
   totais: { valorCheio: number; totalFaturavel: number; glosa: number } | null; // null = ainda não processada
   porCargo: { cargo: { id: string; nome: string }; colaboradores: number;
               valorCheio: number; totalFaturavel: number; glosa: number }[];
-  // A etapa 3 vai acrescentar porRegra: { regra: RegraId; glosa: number }[] (usado na T08)
+  porRegra: { regra: RegraId; pendencias: number; glosa: number }[];   // 07/12 (etapa 3a). Usado na T04 e na T08
 }
 
 interface ColaboradorCompetenciaDto {
@@ -474,7 +483,8 @@ interface ColaboradorCompetenciaDto {
   ocorrencias: OcorrenciaDto[];
   coberturasRecebidas: CoberturaDto[];          // alguém cobriu este colaborador
   coberturasRealizadas: CoberturaDto[];         // este colaborador cobriu alguém (feristas)
-  anexos: ArquivoDto[];
+  anexos: ArquivoDto[];                         // "Outros documentos" enviados com este colaborador
+  paginasAnexas: PaginaAnexaDto[];              // 07/12: páginas do PDF único sugeridas ou confirmadas para este colaborador
   pendencias: PendenciaDto[];
   ajustes: AjusteManualDto[];
 }
@@ -484,7 +494,7 @@ interface DiaPontoDto {
   batidas: { hora: string; ajustada: boolean }[];   // 0 a 4
   saldoNegativo: string | null; saldoPositivo: string | null; bancoSaldo: string | null;
   observacaoBruta: string | null;                    // texto exatamente como no PDF
-  tipoInterpretado: TipoOcorrencia | "FolgaEscala" | "Normal" | "SemRegistro";
+  tipoInterpretado: TipoOcorrencia | "FolgaEscala" | "Feriado" | "Normal" | "SemRegistro";  // "Feriado": 07/12
   cobertura: { tipo: "Cob" | "Sub"; nomeLido: string; colaboradorId: string | null } | null;
 }
 
@@ -507,7 +517,7 @@ interface CoberturaDto {
 
 | Método | Rota | Perfis | Descrição |
 |---|---|---|---|
-| GET | `/competencias/{id}/pendencias` | todos | Filtros: `?status=`, `?regra=`, `?colaboradorId=`, `?severidade=`. Ordem padrão: colaborador e data |
+| GET | `/competencias/{id}/pendencias` | todos | Filtros: `?status=`, `?regra=`, `?colaboradorId=`, `?severidade=`. Ordem padrão: colaborador e data. **Lista simples, sem paginação** no MVP (algumas centenas por mês) |
 | GET | `/pendencias/{pendenciaId}` | todos | Detalhe com as interações |
 | POST | `/competencias/{id}/pendencias` | O F G | Cria uma pendência **manual** (`regra: "Manual"`) |
 | POST | `/pendencias/{pendenciaId}/interacoes` | S O F G | `multipart`: `{ texto }` + anexos. Uma interação da Sollo muda o status de `Aberta` para `Respondida` |
@@ -524,6 +534,7 @@ interface PendenciaDto {
   texto: string;                       // texto padrão, já pronto para o ofício
   secaoOficio: 1 | 2 | 3 | 4;          // seção do ofício (estrutura do Ofício 33)
   pontosImr: number | null; indicadorImr: IndicadorImr | null; glosaSugerida: number | null;
+  advertencia: boolean;                // 07/12: R12 a partir da 3ª falta de intervalo no mês (Q15). false nas demais regras
   cienteFiscal: { por: string; em: string } | null;
   interacoes: { id: string; autor: string; perfil: Perfil; texto: string; anexos: ArquivoDto[]; em: string }[];
   criadaEm: string; atualizadaEm: string;
@@ -545,7 +556,7 @@ interface PendenciaDto {
 | 3 | Ausência de cobertura nos postos | R01, R10 (quando o dia soma inteiro) |
 | 4 | Saldo de horas e ausência de intervalo | R11, R12 |
 
-R14, R16, R19 e R20 são avisos para a fiscalização e só entram no ofício se forem promovidos a pendência manual. A R18 foi removida (07/12) e não gera nada.
+R16, R19 e R20 são avisos para a fiscalização e só entram no ofício se forem promovidos a pendência manual. A R18 foi removida (07/12) e não gera nada.
 
 ### 3.9 Ajustes manuais
 
@@ -577,7 +588,10 @@ Os ajustes **sobrevivem ao reprocessamento**. Se o valor calculado mudar depois 
 interface ImrDto {
   itens: { indicador: IndicadorImr; pontosPorOcorrencia: number; ocorrencias: number; subtotal: number;
            origem: "Automatico" | "Manual"; pendenciaIds: string[]; observacao: string | null }[];
-  pontosTotal: number; faixa: number; descontoPercentual: number; valorDesconto: number;
+  pontosTotal: number;
+  faixa: number;              // 07/12: número do ajuste do modelo oficial. 0 = tolerância, 1 a 8 = "Ajuste 1" a "Ajuste 8" (D29)
+  descontoPercentual: number; valorDesconto: number;
+  baseDesconto: number;       // 07/12: valor sobre o qual o percentual incide (Q18-bis)
 }
 ```
 
