@@ -141,8 +141,10 @@ public sealed class VinculadorPlanilhaTests
 
         var avisos = r.Avisos.Where(a => a.Codigo == CodigosAvisoPlanilha.NomeSemVinculo).ToList();
         avisos.Select(a => a.Linha).ToArray().ShouldBe(new int?[] { 3, 4 });
-        avisos[0].Mensagem.ShouldBe("Linha 3: nome sem correspondência exata no ponto; há sugestão. Confirme o vínculo na T03.");
-        avisos[1].Mensagem.ShouldBe("Linha 4: sem colaborador correspondente no ponto. Escolha o colaborador na T03.");
+        avisos[0].Mensagem.ShouldBe("Linha 3: nome sem correspondência exata no ponto; há sugestão. Confirme o vínculo na T03. " +
+                                    "A linha fica fora do cálculo até o vínculo ser confirmado.");
+        avisos[1].Mensagem.ShouldBe("Linha 4: sem colaborador correspondente no ponto. Escolha o colaborador na T03. " +
+                                    "A linha fica fora do cálculo até o vínculo ser confirmado.");
         r.Avisos.ShouldAllBe(a => !a.Mensagem.Contains("ALFA") && !a.Mensagem.Contains("ZETA"));
     }
 

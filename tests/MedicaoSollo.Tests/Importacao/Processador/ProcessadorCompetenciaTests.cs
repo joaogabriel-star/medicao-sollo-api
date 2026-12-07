@@ -344,9 +344,27 @@ public sealed class ProcessadorCompetenciaTests(ApiFixture fixture, ITestOutputH
                 .ToListAsync();
             diasCobertura.Single(d => d.CoberturaTipo == TipoCoberturaPonto.Cob).CoberturaColaboradorId.ShouldBeNull();
             diasCobertura.Single(d => d.CoberturaTipo == TipoCoberturaPonto.Sub).CoberturaColaboradorId.ShouldBe(alfa.Id);
+
+            // Passo 4: uma linha da medição por linha CONFIRMADA da planilha; valores do cargo pela tabela.
+            var confirmadas = await db.LancamentosPlanilha.CountAsync(l => l.CompetenciaId == b.CompetenciaId && l.StatusVinculo == StatusVinculo.Confirmado);
+            (await db.LinhasMedicao.CountAsync(l => l.CompetenciaId == b.CompetenciaId)).ShouldBe(confirmadas);
+            var recepcionista = await db.Cargos.AsNoTracking().Include(c => c.Valores)
+                .SingleAsync(c => c.ContratoId == b.ContratoId && c.Nome == "Recepcionista");
+            var tabela = recepcionista.ValorVigenteEm(new DateOnly(2090, 12, 1))!;
+            var linha = await db.LinhasMedicao.AsNoTracking().SingleAsync(l => l.CompetenciaId == b.CompetenciaId && l.ColaboradorId == alfa.Id);
+            (linha.CargoId, linha.LinhaPlanilha, linha.ValorPosto, linha.Remuneracao).ShouldBe((recepcionista.Id, 2, tabela.ValorPosto, tabela.Remuneracao));
+            // A planilha fictícia não lança K, L nem O: a Sollo "paga" o mês todo (31) e prevalece o ponto.
+            linha.DiasPagosMedicao.ShouldBe(31m);
+            (linha.DiasFaturados, linha.CoberturaDias).ShouldBe((31m, 1m)); // o atestado do dia 4 teve "Cob.:" (SoTitular, efetiva)
+            linha.FaltaDias.ShouldBeGreaterThanOrEqualTo(2m);              // dia 4 (coberto) e dia 7 (motivo desconhecido), no mínimo
+            linha.DiasPagosPonto.ShouldBe(31m - linha.FaltaDias + 1m);
+            linha.TotalPosto.ShouldBe(CalculadoraMedicao.Arredondar(linha.DiasPagosPonto * (tabela.ValorPosto / 31)));
+            linha.Glosa.ShouldBe(tabela.ValorPosto - linha.TotalPosto);
             return 0;
         });
         r.Contagens.Coberturas.ShouldBe(2);
+        var idLinhaAlfa = await fixture.NoBancoAsync(db => db.LinhasMedicao
+            .Where(l => l.CompetenciaId == b.CompetenciaId && l.LinhaPlanilha == 2).Select(l => l.Id).SingleAsync());
 
         // Reprocessar recria (não duplica) e liga de novo à página recriada.
         await ProcessarAsync(b, ponto, planilha);
@@ -354,6 +372,9 @@ public sealed class ProcessadorCompetenciaTests(ApiFixture fixture, ITestOutputH
         {
             (await db.Ocorrencias.CountAsync(o => o.CompetenciaId == b.CompetenciaId)).ShouldBe(5);
             (await db.Coberturas.CountAsync(c => c.CompetenciaId == b.CompetenciaId)).ShouldBe(2);
+            // A linha da medição é atualizada no lugar: o id não muda (o AjusteManual da etapa 4 aponta para ele).
+            (await db.LinhasMedicao.Where(l => l.CompetenciaId == b.CompetenciaId && l.LinhaPlanilha == 2).Select(l => l.Id).SingleAsync())
+                .ShouldBe(idLinhaAlfa);
             var pagina3 = await db.PaginasAnexas.AsNoTracking().SingleAsync(p => p.CompetenciaId == b.CompetenciaId && p.PaginaInicial == 3);
             (await db.Ocorrencias.CountAsync(o => o.CompetenciaId == b.CompetenciaId && o.PaginaAnexaId == pagina3.Id)).ShouldBe(1);
             return 0;

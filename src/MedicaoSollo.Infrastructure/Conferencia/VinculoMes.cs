@@ -13,6 +13,9 @@ public sealed record VinculoMes(DateOnly Inicio, DateOnly Fim)
 
     public bool Contem(DateOnly data) => Inicio <= data && data <= Fim;
 
+    /// <summary>Vínculo sem nenhum dia no mês (K = 0): nada conta, só a cobertura do posto fora do vínculo.</summary>
+    public static VinculoMes Vazio(MesCompetencia mes) => new(mes.PrimeiroDia, mes.PrimeiroDia.AddDays(-1));
+
     /// <summary>Null quando o vínculo não toca o mês (admitido depois ou demitido antes).</summary>
     public static VinculoMes? NoMes(MesCompetencia mes, DateOnly? admissao, DateOnly? demissao)
     {

@@ -1,0 +1,206 @@
+using MedicaoSollo.Domain.Cadastros;
+using MedicaoSollo.Domain.Comum;
+using MedicaoSollo.Domain.Contratos;
+using MedicaoSollo.Domain.Importacao;
+using MedicaoSollo.Domain.Medicao;
+using MedicaoSollo.Infrastructure.Importacao.Planilha;
+using MedicaoSollo.Infrastructure.Importacao.Ponto;
+
+namespace MedicaoSollo.Infrastructure.Conferencia;
+
+/// <summary>R19 (b): valor da linha fora da tabela do cargo (Conferidor, verificações 9 a 11), lado a lado.</summary>
+public sealed record DivergenciaValorCargo(CampoPlanilha Campo, decimal Tabela, decimal Sollo);
+
+/// <summary>
+/// Conta da medição (K − L + O como a Sollo lançou) maior que a do ponto em 1 dia ou mais: base da R09, com a proposta
+/// do Conferidor (primeiro tira a cobertura que o ponto não comprova, depois aumenta a falta). As datas sem cobertura são
+/// as da R01.
+/// </summary>
+public sealed record DivergenciaDias(
+    decimal DiasPagosMedicao, decimal DiasPagosPonto, decimal FaltaSollo, decimal CoberturaSollo,
+    decimal FaltaProposta, decimal CoberturaProposta,
+    IReadOnlyList<DateOnly> AusenciasSemCobertura, IReadOnlyList<DateOnly> CobertasForaDoVinculo)
+{
+    public decimal Diferenca => DiasPagosMedicao - DiasPagosPonto;
+}
+
+/// <summary>A linha calculada e tudo o que a conferência achou nela (vira pendência ou aviso no passo 5).</summary>
+public sealed record LinhaConferida(
+    LinhaMedicao Linha,
+    ContaPonto? Conta,
+    DivergenciaDias? Dias,
+    IReadOnlyList<DivergenciaCalculo> Calculo,
+    IReadOnlyList<DivergenciaValorCargo> ValoresCargo);
+
+/// <summary>
+/// Monta a linha da medição de um colaborador confirmado na planilha (docs/02 seção 3.6, passo 6):
+/// <list type="number">
+/// <item>Conta do ponto (<see cref="ContadorDiasPonto"/>) no vínculo da planilha (admissão da linha ou do cadastro;
+/// demissão da linha). Férias de cargo da R17 não viram falta enquanto o Q28 estiver desligado.</item>
+/// <item>Dias: prevalece o ponto, mas o sistema nunca aumenta o faturado. Se o ponto paga MAIS dias que a Sollo
+/// lançou, ficam K, L e O da Sollo. Sem cartão, também (não há como conferir). M e N vêm sempre da planilha.</item>
+/// <item>Valores: E e VA/dia = o menor entre a tabela do cargo e a planilha (nunca aumenta); F = tabela (não é faturado,
+/// serve às provisões); V = planilha. Dias de VA = o menor entre a conta do ponto (Q27.1) e a planilha.</item>
+/// <item>C01–C05 (<see cref="CalculadoraMedicao"/>), R19 (a) com as colunas da própria linha e R19 (b) contra a tabela.</item>
+/// </list>
+/// </summary>
+public static class MontadorLinhaMedicao
+{
+    public static LinhaConferida Montar(
+        Guid competenciaId, MesCompetencia mes, LancamentoPlanilha lancamento, Colaborador colaborador, Guid cargoId,
+        ValorCargo tabela, CartaoConferencia? cartao, ResultadoConciliacao conciliacao, ParametrosContrato p,
+        DateTimeOffset agora)
+    {
+        var c = lancamento.Calculados;
+        var kSollo = c.DiasFaturados ?? mes.DiasNoMes; // como o Conferidor: sem K, o mês inteiro
+        var lSollo = lancamento.FaltaDias ?? 0;
+        var oSollo = lancamento.Cobertura ?? 0;
+        var pagosMedicao = kSollo - lSollo + oSollo;
+
+        // 1. Conta do ponto.
+        ContaPonto? conta = null;
+        var licencaDias = 0;
+        if (cartao is not null)
+        {
+            var vinculo = VinculoMes.NoMes(mes, lancamento.Admissao ?? colaborador.Admissao, lancamento.Demissao)
+                          ?? VinculoMes.Vazio(mes);
+            var isentaFerias = p.CargosSemCoberturaFerias.Contains(cargoId) && !p.FeriasIsentasGeramGlosa;
+            conta = ContadorDiasPonto.Contar(
+                vinculo, cartao.Dias, data => conciliacao.Coberto(colaborador.Id, data),
+                d => isentaFerias && d.Classificacao?.Categoria == CategoriaMotivo.Ferias,
+                p.DescontoVaFalta);
+            licencaDias = cartao.Dias.Count(d => d.Classificacao?.Categoria == CategoriaMotivo.Licenca);
+        }
+
+        // 2. Dias: o ponto prevalece, sem nunca aumentar o faturado.
+        var usaPonto = conta is not null && conta.DiasPagos <= pagosMedicao;
+        var (k, l, o) = usaPonto
+            ? ((decimal)conta!.DiasVinculo, (decimal)conta.Faltas, (decimal)conta.Coberturas)
+            : (kSollo, lSollo, oSollo);
+        var divergenciaDias = conta is not null && pagosMedicao - conta.DiasPagos >= 1
+            ? Propor(pagosMedicao, conta, lSollo, oSollo)
+            : null;
+
+        // 3. Valores.
+        var valorPosto = Menor(tabela.ValorPosto, c.ValorPosto);
+        var vaDia = Menor(tabela.VaDia, c.ValorVaDia);
+        var vaDias = conta is null ? c.DiasVa ?? 0 : Menor(conta.VaDias, c.DiasVa);
+        var entrada = new EntradaCalculo(
+            mes.DiasNoMes, valorPosto, tabela.Remuneracao, k, l, lancamento.FaltaHoras ?? 0, lancamento.FaltaMinutos ?? 0,
+            o, c.ValorVtGo ?? 0, vaDia, vaDias);
+        var valores = CalculadoraMedicao.Calcular(entrada, p.DivisorHoraDia, p.Percentuais);
+
+        var linha = new LinhaMedicao
+        {
+            CompetenciaId = competenciaId,
+            ColaboradorId = colaborador.Id,
+            CargoId = cargoId,
+            LinhaPlanilha = lancamento.LinhaPlanilha,
+            DiasPagosPonto = conta?.DiasPagos ?? pagosMedicao,
+            DiasPagosMedicao = pagosMedicao,
+            FaltaDiasSollo = lancamento.FaltaDias,
+            CoberturaDiasSollo = lancamento.Cobertura,
+            LicencaDias = licencaDias,
+            ValorPosto = valorPosto,
+            Remuneracao = tabela.Remuneracao,
+            DiasFaturados = k,
+            FaltaDias = l,
+            FaltaHoras = (int)(lancamento.FaltaHoras ?? 0),
+            FaltaMinutos = (int)(lancamento.FaltaMinutos ?? 0),
+            CoberturaDias = o,
+            TotalPosto = valores.TotalPosto,
+            Glosa = valores.Glosa,
+            OptanteVt = lancamento.OptanteVt ?? false,
+            VtValor = c.ValorVtGo ?? 0,
+            VaDia = vaDia,
+            VaDias = (int)vaDias,
+            VaTotal = valores.VaTotal,
+            SalarioBruto = valores.SalarioBruto,
+            ProvisaoDecimoTerceiro = valores.DecimoTerceiro,
+            ProvisaoFerias = valores.Ferias,
+            ProvisaoFgtsRescisao = valores.FgtsRescisao,
+            ProvisaoGrupoA = valores.GrupoA,
+            ProvisaoTotal = valores.ProvisaoTotal,
+            CalculadaEm = agora,
+        };
+
+        return new LinhaConferida(
+            linha, conta, divergenciaDias,
+            ConferenciaFormulasPlanilha.Conferir(lancamento, mes.DiasNoMes, p.DivisorHoraDia, p.Percentuais, p.ToleranciaValoresReais),
+            ValoresForaDaTabela(c, tabela, p.ToleranciaValoresReais));
+    }
+
+    /// <summary>R19 (b): valor do posto, remuneração e VA/dia da linha contra o <see cref="ValorCargo"/> vigente.</summary>
+    public static IReadOnlyList<DivergenciaValorCargo> ValoresForaDaTabela(ValoresPlanilhaSollo c, ValorCargo tabela, decimal tolerancia)
+    {
+        var lista = new List<DivergenciaValorCargo>();
+        void Comparar(CampoPlanilha campo, decimal valorTabela, decimal? sollo)
+        {
+            if (sollo is { } s && Math.Abs(s - valorTabela) >= tolerancia)
+            {
+                lista.Add(new DivergenciaValorCargo(campo, valorTabela, s));
+            }
+        }
+
+        Comparar(CampoPlanilha.ValorPosto, tabela.ValorPosto, c.ValorPosto);
+        Comparar(CampoPlanilha.Remuneracao, tabela.Remuneracao, c.Remuneracao);
+        Comparar(CampoPlanilha.ValorVaDia, tabela.VaDia, c.ValorVaDia);
+        return lista;
+    }
+
+    /// <summary>
+    /// Proposta do Conferidor: primeiro tira a cobertura lançada que o ponto não comprova (até o O do ponto), depois
+    /// aumenta a falta com o que sobrar.
+    /// </summary>
+    private static DivergenciaDias Propor(decimal pagosMedicao, ContaPonto conta, decimal lSollo, decimal oSollo)
+    {
+        var resto = pagosMedicao - conta.DiasPagos;
+        var cobertura = oSollo;
+        if (oSollo > conta.Coberturas)
+        {
+            var reduzir = Math.Min(resto, oSollo - conta.Coberturas);
+            cobertura -= reduzir;
+            resto -= reduzir;
+        }
+
+        var falta = resto > 0 ? lSollo + resto : lSollo;
+        return new DivergenciaDias(
+            pagosMedicao, conta.DiasPagos, lSollo, oSollo, falta, cobertura,
+            conta.AusenciasSemCobertura, conta.CobertasForaDoVinculo);
+    }
+
+    private static decimal Menor(decimal sistema, decimal? sollo) => sollo is { } s && s < sistema ? s : sistema;
+
+    /// <summary>Copia os valores calculados para a linha já gravada: o id fica estável (AjusteManual da etapa 4).</summary>
+    public static void CopiarValores(LinhaMedicao de, LinhaMedicao para)
+    {
+        para.CargoId = de.CargoId;
+        para.LinhaPlanilha = de.LinhaPlanilha;
+        para.DiasPagosPonto = de.DiasPagosPonto;
+        para.DiasPagosMedicao = de.DiasPagosMedicao;
+        para.FaltaDiasSollo = de.FaltaDiasSollo;
+        para.CoberturaDiasSollo = de.CoberturaDiasSollo;
+        para.LicencaDias = de.LicencaDias;
+        para.ValorPosto = de.ValorPosto;
+        para.Remuneracao = de.Remuneracao;
+        para.DiasFaturados = de.DiasFaturados;
+        para.FaltaDias = de.FaltaDias;
+        para.FaltaHoras = de.FaltaHoras;
+        para.FaltaMinutos = de.FaltaMinutos;
+        para.CoberturaDias = de.CoberturaDias;
+        para.TotalPosto = de.TotalPosto;
+        para.Glosa = de.Glosa;
+        para.OptanteVt = de.OptanteVt;
+        para.VtValor = de.VtValor;
+        para.VaDia = de.VaDia;
+        para.VaDias = de.VaDias;
+        para.VaTotal = de.VaTotal;
+        para.SalarioBruto = de.SalarioBruto;
+        para.ProvisaoDecimoTerceiro = de.ProvisaoDecimoTerceiro;
+        para.ProvisaoFerias = de.ProvisaoFerias;
+        para.ProvisaoFgtsRescisao = de.ProvisaoFgtsRescisao;
+        para.ProvisaoGrupoA = de.ProvisaoGrupoA;
+        para.ProvisaoTotal = de.ProvisaoTotal;
+        para.CalculadaEm = de.CalculadaEm;
+    }
+}

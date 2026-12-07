@@ -702,8 +702,8 @@ Menu lateral: T09 Cadastros · T10 Auditoria (Gestor)
 
 ### T06: Colaborador no mês
 - **Perfis:** todos (com a restrição de valores para a Sollo).
-- **Layout em 3 colunas, ou abas no celular:**
-  1. **Calendário do mês:** 1 célula por dia, com cor por tipo (normal, folga, atestado, falta, cobertura recebida, cobertura realizada, meio período). Passar o mouse mostra as batidas, os saldos e a `observacaoBruta` exatamente como está no PDF. Os dias com pendência ganham uma borda vermelha.
+- **Layout em 3 colunas.** Em tela estreita as colunas **empilham** (07/12: aceito no MVP; a fiscalização usa o computador).
+  1. **Calendário do mês:** 1 célula por dia, com cor por tipo (normal, folga, **feriado**, atestado, falta, cobertura recebida, cobertura realizada, meio período). Passar o mouse mostra as batidas, os saldos e a `observacaoBruta` exatamente como está no PDF. Os dias com pendência `Aberta`, `Respondida` ou `Mantida` ganham uma borda vermelha (07/12); os demais status (`Sanada`, `AceitaPelaFiscalizacao`, `ResolvidaPorReprocessamento`) não marcam o dia.
   2. **Dados:** a linha da medição (com os campos ajustados destacados e o botão "Ajustar"), as ocorrências, as coberturas recebidas e realizadas (com o status de conciliação) e o rodapé do cartão (saldo do mês, faltas I/J, assinado sim/não).
   3. **Documentos e pendências:** a lista de anexos com um **visualizador embutido** (PDF ou imagem) e um botão para abrir a página exata do cartão no PDF de ponto. Abaixo, as pendências do colaborador, com as ações de T07.
 - **Ações:** ajustar um campo (modal com o valor calculado, o novo valor e a justificativa obrigatória); criar uma pendência manual; decidir sobre uma pendência.

@@ -95,7 +95,8 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         await db.Database.ExecuteSqlAsync($"SELECT 1 FROM competencia WHERE id = {competencia.Id} FOR UPDATE", ct);
         var agora = processamento.ExecutadoEm;
 
-        var cargos = await db.Cargos.AsNoTracking().Where(c => c.ContratoId == competencia.ContratoId).ToListAsync(ct);
+        var cargos = await db.Cargos.AsNoTracking().Include(c => c.Valores)
+            .Where(c => c.ContratoId == competencia.ContratoId).ToListAsync(ct);
         var parametros = (await db.Contratos.AsNoTracking().SingleAsync(c => c.Id == competencia.ContratoId, ct)).Parametros;
         var donoPorPagina = await AtualizarCadastroAsync(competencia.ContratoId, ponto, cargos, quem, agora, avisosPonto, ct);
 
@@ -141,9 +142,13 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         // Os achados de cobertura (R05, R06, R21) ficam em memória: viram pendências junto com as demais regras
         // (etapa 3a, passo 5), que trazem a identidade e o reprocessamento da seção 3.8.
         await db.Coberturas.Where(c => c.CompetenciaId == competencia.Id && c.Origem == OrigemOcorrencia.Ponto).ExecuteDeleteAsync(ct);
-        var (ocorrencias, conciliacao, ligacao) = Conferir(competencia.Id, mes, parametros, cartoesNovos, donoPorPagina, citados, ponto, paginasAnexas);
+        var (ocorrencias, conciliacao, ligacao, conferidos) = Conferir(competencia.Id, mes, parametros, cartoesNovos, donoPorPagina, citados, ponto, paginasAnexas);
         db.Ocorrencias.AddRange(ocorrencias);
         db.Coberturas.AddRange(conciliacao.Coberturas);
+
+        // Passo 6: linhas da medição (C01–C05) e R19. Os achados (R09 com a proposta, R19) também ficam em memória.
+        var linhasConferidas = await GravarLinhasMedicaoAsync(
+            competencia.Id, mes, linhas, donoPorPagina, cargos, conferidos, conciliacao, parametros, agora, avisosPlanilha, ct);
         var anexosSemOcorrencia = AnexosSemOcorrencia(paginasAnexas, ligacao);
         var avisosAnexos = anexosSemOcorrencia.Select(p => new ErroImportacao
         {
@@ -394,7 +399,8 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
     // ------------------------------------------------------------------ ocorrências e anexos (passo 4)
 
     private sealed record ResultadoConferencia(
-        List<Ocorrencia> Ocorrencias, ResultadoConciliacao Conciliacao, ResultadoVinculoAnexos Ligacao);
+        List<Ocorrencia> Ocorrencias, ResultadoConciliacao Conciliacao, ResultadoVinculoAnexos Ligacao,
+        List<CartaoConferencia> Conferidos);
 
     /// <summary>
     /// Passos 4 e 5 da seção 3.6, em memória: calendário (feriados detectados nos cartões dos colaboradores da planilha, ou
@@ -435,7 +441,69 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
 
         var lidas = ponto.PaginasNaoCartao.ToDictionary(p => p.Pagina);
         var anexos = paginasAnexas.Select(p => AnexoCandidato.De(p, lidas)).OfType<AnexoCandidato>().ToList();
-        return new ResultadoConferencia(ocorrencias, conciliacao, VinculadorAnexos.Ligar(ocorrencias, anexos));
+        return new ResultadoConferencia(ocorrencias, conciliacao, VinculadorAnexos.Ligar(ocorrencias, anexos), conferidos);
+    }
+
+    // ------------------------------------------------------------------ linhas da medição (passo 6)
+
+    /// <summary>
+    /// Uma linha da medição por linha da planilha CONFIRMADA. Ficam fora (com o aviso que o vínculo já deu): linha sem
+    /// vínculo confirmado (PLAN_NOME_SEM_VINCULO) e cargo desconhecido (PLAN_CARGO_DESCONHECIDO). Cargo sem valor vigente
+    /// no mês também fica fora, com PLAN_CARGO_DESCONHECIDO. A linha é atualizada no lugar pela chave (competência,
+    /// colaborador), para o id ficar estável; a que sumiu é apagada, salvo se tiver ajuste manual (etapa 4).
+    /// </summary>
+    private async Task<List<LinhaConferida>> GravarLinhasMedicaoAsync(
+        Guid competenciaId, MesCompetencia mes, List<LancamentoPlanilha> lancamentos, Dictionary<int, Colaborador> donoPorPagina,
+        List<Cargo> cargos, List<CartaoConferencia> conferidos, ResultadoConciliacao conciliacao, ParametrosContrato parametros,
+        DateTimeOffset agora, List<ErroImportacao> avisos, CancellationToken ct)
+    {
+        var colaboradores = donoPorPagina.Values.DistinctBy(c => c.Id).ToDictionary(c => c.Id);
+        var cartaoDe = conferidos.GroupBy(c => c.ColaboradorId).ToDictionary(g => g.Key, g => g.MinBy(c => c.Pagina)!);
+        var conferidas = new List<LinhaConferida>();
+
+        foreach (var lancamento in lancamentos.Where(l => l.StatusVinculo == StatusVinculo.Confirmado).OrderBy(l => l.LinhaPlanilha))
+        {
+            if (lancamento.ColaboradorId is not { } colaboradorId || !colaboradores.TryGetValue(colaboradorId, out var colaborador))
+            {
+                continue;
+            }
+
+            var cargo = cargos.FirstOrDefault(c => c.Corresponde(lancamento.CargoNaPlanilha));
+            if (cargo is null)
+            {
+                continue; // o vínculo já avisou (PLAN_CARGO_DESCONHECIDO)
+            }
+
+            if (cargo.ValorVigenteEm(mes.PrimeiroDia) is not { } tabela)
+            {
+                avisos.Add(DaPlanilha(new AvisoPlanilha(CodigosAvisoPlanilha.CargoDesconhecido, lancamento.LinhaPlanilha, "CARGO",
+                    $"Linha {lancamento.LinhaPlanilha}: o cargo não tem valor vigente em {mes.Mes:00}/{mes.Ano:0000}. A linha fica fora do cálculo até ser corrigida.")));
+                continue;
+            }
+
+            conferidas.Add(MontadorLinhaMedicao.Montar(
+                competenciaId, mes, lancamento, colaborador, cargo.Id, tabela, cartaoDe.GetValueOrDefault(colaboradorId),
+                conciliacao, parametros, agora));
+        }
+
+        var existentes = await db.LinhasMedicao.Where(l => l.CompetenciaId == competenciaId).ToListAsync(ct);
+        var porColaborador = existentes.ToDictionary(l => l.ColaboradorId);
+        foreach (var nova in conferidas.Select(c => c.Linha))
+        {
+            if (porColaborador.Remove(nova.ColaboradorId, out var gravada))
+            {
+                MontadorLinhaMedicao.CopiarValores(nova, gravada);
+            }
+            else
+            {
+                db.LinhasMedicao.Add(nova);
+            }
+        }
+
+        var sumiram = porColaborador.Values.Select(l => l.Id).ToList();
+        var comAjuste = await db.AjustesManuais.Where(a => sumiram.Contains(a.LinhaMedicaoId)).Select(a => a.LinhaMedicaoId).Distinct().ToListAsync(ct);
+        db.LinhasMedicao.RemoveRange(porColaborador.Values.Where(l => !comAjuste.Contains(l.Id)));
+        return conferidas;
     }
 
     /// <summary>

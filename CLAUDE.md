@@ -152,6 +152,13 @@ tests/MedicaoSollo.Tests/
   não, menos isentas; O = cobertas + cobertas fora do vínculo; K − L + O = `pagosPonto` do Conferidor; VA pela Q27.1).
 - R19 (`ConferenciaFormulasPlanilha`) refaz cada coluna com as colunas da PRÓPRIA linha (provisões sobre o Y da Sollo), para
   cada erro aparecer só na coluna em que nasceu. Diferença de lançamento (L, O, K) é da conta do ponto (R01/R09).
+  R19 (b) (`MontadorLinhaMedicao.ValoresForaDaTabela`): E, F e VA/dia da linha × `ValorCargo` vigente no dia 1 do mês.
+- `MontadorLinhaMedicao`: uma `LinhaMedicao` por linha CONFIRMADA da planilha (as outras ficam fora, com o aviso
+  PLAN_NOME_SEM_VINCULO; cargo desconhecido ou sem valor vigente, PLAN_CARGO_DESCONHECIDO). Prevalece o ponto, mas o sistema
+  **nunca aumenta o faturado**: dias do ponto só se pagarem até o que a Sollo lançou; E e VA/dia = o menor entre tabela e
+  planilha; dias de VA = o menor; F = tabela; V, M e N da planilha. Sem cartão, os dias ficam como a planilha lançou.
+  `DivergenciaDias` (base da R09): Sollo paga ≥ 1 dia a mais que o ponto, com a proposta do Conferidor (tira a cobertura não
+  comprovada, depois sobe a falta). A linha é atualizada no lugar por (competência, colaborador), o id fica estável.
 
 ## Convenções de código
 

@@ -59,6 +59,9 @@ public sealed record ResultadoVinculoPlanilha(IReadOnlyList<VinculoLinha> Vincul
 /// </summary>
 public static class VinculadorPlanilha
 {
+    /// <summary>Etapa 3a: só a linha confirmada vira linha da medição.</summary>
+    public const string ForaDoCalculo = "A linha fica fora do cálculo até o vínculo ser confirmado.";
+
     /// <summary>Corte decidido em 04/12. É parâmetro do método para a coordenação poder avaliar outros valores.</summary>
     public const double CorteSimilaridadePadrao = 0.85;
 
@@ -90,12 +93,12 @@ public static class VinculadorPlanilha
             if (vinculo.Status == StatusVinculo.Sugerido)
             {
                 avisos.Add(new AvisoPlanilha(CodigosAvisoPlanilha.NomeSemVinculo, linha.Linha, ColunasPlanilha.TituloNome,
-                    $"Linha {linha.Linha}: nome sem correspondência exata no ponto; há sugestão. Confirme o vínculo na T03."));
+                    $"Linha {linha.Linha}: nome sem correspondência exata no ponto; há sugestão. Confirme o vínculo na T03. {ForaDoCalculo}"));
             }
             else if (vinculo.Status == StatusVinculo.SemSugestao)
             {
                 avisos.Add(new AvisoPlanilha(CodigosAvisoPlanilha.NomeSemVinculo, linha.Linha, ColunasPlanilha.TituloNome,
-                    $"Linha {linha.Linha}: sem colaborador correspondente no ponto. Escolha o colaborador na T03."));
+                    $"Linha {linha.Linha}: sem colaborador correspondente no ponto. Escolha o colaborador na T03. {ForaDoCalculo}"));
             }
         }
 
