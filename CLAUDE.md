@@ -154,11 +154,14 @@ tests/MedicaoSollo.Tests/
   cada erro aparecer só na coluna em que nasceu. Diferença de lançamento (L, O, K) é da conta do ponto (R01/R09).
   R19 (b) (`MontadorLinhaMedicao.ValoresForaDaTabela`): E, F e VA/dia da linha × `ValorCargo` vigente no dia 1 do mês.
 - `MontadorLinhaMedicao`: uma `LinhaMedicao` por linha CONFIRMADA da planilha (as outras ficam fora, com o aviso
-  PLAN_NOME_SEM_VINCULO; cargo desconhecido ou sem valor vigente, PLAN_CARGO_DESCONHECIDO). Prevalece o ponto, mas o sistema
-  **nunca aumenta o faturado**: dias do ponto só se pagarem até o que a Sollo lançou; E e VA/dia = o menor entre tabela e
-  planilha; dias de VA = o menor; F = tabela; V, M e N da planilha. Sem cartão, os dias ficam como a planilha lançou.
-  `DivergenciaDias` (base da R09): Sollo paga ≥ 1 dia a mais que o ponto, com a proposta do Conferidor (tira a cobertura não
-  comprovada, depois sobe a falta). A linha é atualizada no lugar por (competência, colaborador), o id fica estável.
+  PLAN_NOME_SEM_VINCULO; cargo desconhecido, PLAN_CARGO_DESCONHECIDO; cargo sem valor vigente no dia 1, CARGO_SEM_VALOR_VIGENTE,
+  também fora da R19 b). Vigência nova dentro do mês: CARGO_VIGENCIA_NO_MES, um por cargo (Q29; vale o valor do dia 1).
+  Prevalece o ponto, mas o sistema **nunca aumenta o faturado**: dias do ponto só se pagarem até o que a Sollo lançou;
+  E e VA/dia = o menor entre tabela e planilha; dias de VA = o menor; F = tabela; V, M e N da planilha. Sem cartão, os dias
+  ficam como a planilha lançou, sem R09 (só R14). Não viram falta: férias da R17 (Q28 desligado) e dispensa antes de
+  `vigenciaGlosaDispensa` (D5). `DivergenciaDias` (R09, corte de 1 dia nos dois sentidos): faturado a mais = pendência com a
+  proposta do Conferidor (tira a cobertura não comprovada, depois sobe a falta); faturado abaixo do ponto = aviso, sem proposta.
+  A linha é atualizada no lugar por (competência, colaborador), o id fica estável.
 
 ## Convenções de código
 

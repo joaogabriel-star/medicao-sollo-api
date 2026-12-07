@@ -37,15 +37,15 @@ public static class DadosLocais
     public static bool Existe(string relativo) => File.Exists(Caminho(relativo));
 }
 
-/// <summary>[Fact] que aparece como "ignorado" (com motivo) quando o arquivo real não existe nesta máquina.</summary>
+/// <summary>[Fact] que aparece como "ignorado" (com motivo) quando algum dos arquivos reais não existe nesta máquina.</summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class FactSkipSemDadosLocaisAttribute : FactAttribute
 {
-    public FactSkipSemDadosLocaisAttribute(string arquivo)
+    public FactSkipSemDadosLocaisAttribute(params string[] arquivos)
     {
-        if (!DadosLocais.Existe(arquivo))
+        if (arquivos.FirstOrDefault(a => !DadosLocais.Existe(a)) is { } faltando)
         {
-            Skip = $"Teste com arquivo real pulado: dados-locais/{arquivo} não existe nesta máquina (os originais ficam fora do Git).";
+            Skip = $"Teste com arquivo real pulado: dados-locais/{faltando} não existe nesta máquina (os originais ficam fora do Git).";
         }
     }
 }

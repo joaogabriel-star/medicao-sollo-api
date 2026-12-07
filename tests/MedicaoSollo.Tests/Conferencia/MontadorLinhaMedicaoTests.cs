@@ -51,7 +51,8 @@ public sealed class MontadorLinhaMedicaoTests
     };
 
     private static LinhaConferida Montar(
-        LancamentoPlanilha lancamento, Func<DateOnly, DiaLido?>? trocar = null, bool semCartao = false, ParametrosContrato? p = null)
+        LancamentoPlanilha lancamento, Func<DateOnly, DiaLido?>? trocar = null, bool semCartao = false, ParametrosContrato? p = null,
+        IReadOnlySet<DateOnly>? dispensas = null)
     {
         var cartao = Cartao(20, trocar ?? CartaoPadrao);
         var calendario = CalendarioCompetencia.Montar(Novembro, [cartao], []);
@@ -64,7 +65,21 @@ public sealed class MontadorLinhaMedicaoTests
 
         return MontadorLinhaMedicao.Montar(
             Competencia, Novembro, lancamento, Colaborador, Cargo.Id, Tabela, semCartao ? null : conferencia,
-            conciliacao, p ?? Parametros(), Agora);
+            conciliacao, p ?? Parametros(), Agora, dispensas);
+    }
+
+    [Theory]
+    [InlineData("2026-12", 2)]  // D5: competência anterior à vigência → a dispensa do dia 4 não vira falta
+    [InlineData("2026-11", 3)]  // a partir da vigência → vira falta (dispensa não é cobertura)
+    public void Dispensa_so_gera_glosa_a_partir_da_vigencia(string vigencia, int faltas)
+    {
+        var p = Parametros();
+        p.VigenciaGlosaDispensa = vigencia;
+
+        var r = Montar(Lancamento(l: faltas, o: 1), p: p, dispensas: new HashSet<DateOnly> { Nov(4) });
+
+        r.Linha.FaltaDias.ShouldBe(faltas);
+        r.Dias.ShouldBeNull();
     }
 
     [Fact]
@@ -95,8 +110,8 @@ public sealed class MontadorLinhaMedicaoTests
         var r = Montar(Lancamento(l: 1, o: 1));
 
         var d = r.Dias.ShouldNotBeNull();
-        (d.DiasPagosMedicao, d.DiasPagosPonto, d.Diferenca).ShouldBe((30m, 28m, 2m));
-        (d.FaltaProposta, d.CoberturaProposta).ShouldBe((3m, 1m));
+        (d.DiasPagosMedicao, d.DiasPagosPonto, d.Diferenca, d.FaturadoAMais).ShouldBe((30m, 28m, 2m, true));
+        (d.FaltaProposta, d.CoberturaProposta).ShouldBe(((decimal?)3m, (decimal?)1m));
         d.AusenciasSemCobertura.ShouldBe(new[] { Nov(4), Nov(5) }); // as datas da R01
         (r.Linha.FaltaDias, r.Linha.CoberturaDias, r.Linha.TotalPosto).ShouldBe((3m, 1m, 5600m));
     }
@@ -108,18 +123,34 @@ public sealed class MontadorLinhaMedicaoTests
     {
         var d = Montar(Lancamento(l: l, o: o)).Dias.ShouldNotBeNull();
 
-        (d.FaltaProposta, d.CoberturaProposta).ShouldBe(((decimal)faltaProposta, (decimal)coberturaProposta));
+        (d.FaltaProposta, d.CoberturaProposta).ShouldBe(((decimal?)faltaProposta, (decimal?)coberturaProposta));
     }
 
     [Fact]
-    public void Planilha_com_mais_falta_que_o_ponto_fica_como_veio_o_sistema_nunca_aumenta()
+    public void Faturado_abaixo_do_ponto_fica_como_veio_e_vira_aviso_sem_proposta()
     {
-        // Sollo: L 4 → 27 dias pagos, menos que os 28 do ponto.
+        // Sollo: L 4 → 27 dias pagos, 1 a menos que os 28 do ponto. O sistema nunca aumenta o faturado.
         var r = Montar(Lancamento(l: 4, o: 1));
 
-        r.Dias.ShouldBeNull();
         (r.Linha.FaltaDias, r.Linha.CoberturaDias, r.Linha.TotalPosto).ShouldBe((4m, 1m, 5400m));
         (r.Linha.DiasPagosMedicao, r.Linha.DiasPagosPonto).ShouldBe((27m, 28m));
+        var d = r.Dias.ShouldNotBeNull();
+        (d.Diferenca, d.FaturadoAMais).ShouldBe((-1m, false));
+        d.FaltaProposta.ShouldBeNull();
+        d.CoberturaProposta.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("3.5", false)]  // meio dia a mais: abaixo do corte
+    [InlineData("2.5", false)]  // meio dia a menos: abaixo do corte
+    [InlineData("2", true)]     // 1 dia a mais
+    [InlineData("4", true)]     // 1 dia a menos
+    public void Corte_de_um_dia_nos_dois_sentidos(string faltaSollo, bool diverge)
+    {
+        // Ponto: 28 dias pagos. Sollo: 30 − L + 1.
+        var l = decimal.Parse(faltaSollo, System.Globalization.CultureInfo.InvariantCulture);
+
+        (Montar(Lancamento(l: l, o: 1)).Dias is not null).ShouldBe(diverge);
     }
 
     [Fact]

@@ -28,7 +28,7 @@ public sealed record ContaPonto(
 public static class ContadorDiasPonto
 {
     /// <param name="coberto">Titular com cobertura efetiva na data (<see cref="ResultadoConciliacao.Coberto"/>).</param>
-    /// <param name="isento">Ausência que não vira falta (férias de cargo da R17 quando o Q28 está desligado).</param>
+    /// <param name="isento">Ausência que não vira falta (férias de cargo da R17 com o Q28 desligado; dispensa antes da D5).</param>
     public static ContaPonto Contar(
         VinculoMes vinculo, IReadOnlyList<DiaAvaliado> dias, Func<DateOnly, bool> coberto,
         Func<DiaAvaliado, bool> isento, bool descontoVaFalta)

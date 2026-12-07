@@ -1,0 +1,192 @@
+using System.Diagnostics;
+using MedicaoSollo.Domain.Cadastros;
+using MedicaoSollo.Domain.Comum;
+using MedicaoSollo.Domain.Enums;
+using MedicaoSollo.Domain.Importacao;
+using MedicaoSollo.Infrastructure.Conferencia;
+using MedicaoSollo.Infrastructure.Importacao.Planilha;
+using MedicaoSollo.Infrastructure.Importacao.Ponto;
+using MedicaoSollo.Infrastructure.Importacao.Processador;
+using MedicaoSollo.Infrastructure.Importacao.Vinculos;
+using MedicaoSollo.Infrastructure.Seed;
+using Xunit.Abstractions;
+
+namespace MedicaoSollo.Tests.Conferencia;
+
+/// <summary>
+/// Agosto REAL (dados-locais/, fora do Git), aprovado nas condições da D8 em 07/12: tudo em memória, nada no banco de
+/// dev, nada no Git, e a saída só com CONTAGENS (por regra, por código de aviso, linhas fora do cálculo). Nenhum nome,
+/// CPF ou valor individual. Os passos são os do processador: cadastro pelo CPF do cartão, vínculo da planilha,
+/// conferência do ponto, coberturas e linhas da medição, com os cargos e parâmetros do seed.
+/// Roda duas vezes: só com os vínculos confirmados sozinhos, e simulando que a fiscalização confirmou a 1ª sugestão.
+/// </summary>
+public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
+{
+    [FactSkipSemDadosLocais(DadosLocais.PontoAgosto, DadosLocais.PlanilhaAgosto)]
+    public void Medicao_real_de_agosto_em_memoria()
+    {
+        var mes = MesCompetencia.De(2026, 8);
+        ResultadoLeituraPonto ponto;
+        using (var pdf = File.OpenRead(DadosLocais.Caminho(DadosLocais.PontoAgosto)))
+        {
+            ponto = InterpretadorPonto.Interpretar(ExtratorPdfPonto.Extrair(pdf));
+        }
+
+        ResultadoLeituraPlanilha planilha;
+        using (var xlsx = File.OpenRead(DadosLocais.Caminho(DadosLocais.PlanilhaAgosto)))
+        {
+            planilha = LeitorPlanilha.Ler(xlsx, mes);
+        }
+
+        // Cargos e parâmetros do seed (D15: valores vigentes a partir de 08/2026).
+        var contratoId = Guid.NewGuid();
+        var seed = DadosSeed.Cargos;
+        var cargos = seed.Select(d =>
+        {
+            var cargo = new Cargo(contratoId, d.Nome, d.Aliases, d.Requisitos);
+            cargo.DefinirNovaVigencia(d.ValorPosto, d.Remuneracao, d.VaDia, DadosSeed.InicioVigenciaValores);
+            return cargo;
+        }).ToList();
+        var parametros = DadosSeed.ParametrosPadrao(cargos.Zip(seed).Where(x => x.Second.SemCoberturaNasFerias).Select(x => x.First.Id));
+
+        var cronometro = Stopwatch.StartNew();
+
+        // Cadastro pelo CPF do cartão (como AtualizarCadastroAsync), só em memória.
+        var donoPorPagina = new Dictionary<int, Colaborador>();
+        foreach (var grupo in ponto.Cartoes.Where(c => c.Cpf is not null && !string.IsNullOrWhiteSpace(c.Nome)).GroupBy(c => c.Cpf!))
+        {
+            var primeiro = grupo.MinBy(c => c.Pagina)!;
+            var colaborador = new Colaborador(contratoId, grupo.Key, primeiro.Nome!, primeiro.Admissao);
+            if (!string.IsNullOrWhiteSpace(primeiro.Matricula))
+            {
+                colaborador.RegistrarMatricula(primeiro.Matricula);
+            }
+
+            foreach (var c in grupo)
+            {
+                donoPorPagina[c.Pagina] = colaborador;
+            }
+        }
+
+        var colaboradores = donoPorPagina.Values.DistinctBy(c => c.Id).ToList();
+        var vinculos = VinculadorPlanilha.Vincular(
+            planilha.Linhas,
+            colaboradores.Select(c => new CandidatoColaborador(c.Id, c.Nome, c.Cpf, c.Matriculas, c.NomesAlternativos)).ToList(),
+            cargos);
+        var competenciaId = Guid.NewGuid();
+        var lancamentos = planilha.Linhas.Zip(vinculos.Vinculos).Select(x =>
+        {
+            var lancamento = ProcessadorCompetencia.NovoLancamento(x.First, competenciaId, Guid.Empty);
+            x.Second.AplicarEm(lancamento);
+            return lancamento;
+        }).ToList();
+
+        // Conferência do ponto e coberturas (como o Conferir do processador).
+        var citados = vinculos.Vinculos
+            .SelectMany(v => v.Sugestoes.Select(s => (Guid?)s.ColaboradorId).Append(v.ColaboradorId))
+            .OfType<Guid>().ToHashSet();
+        var daPlanilha = ponto.Cartoes.Where(c => donoPorPagina.TryGetValue(c.Pagina, out var d) && citados.Contains(d.Id)).ToList();
+        var calendario = CalendarioCompetencia.Montar(mes, daPlanilha.Count > 0 ? daPlanilha : ponto.Cartoes, parametros.FeriadosExtras);
+        var conferidos = ponto.Cartoes
+            .Where(c => donoPorPagina.ContainsKey(c.Pagina))
+            .Select(c =>
+            {
+                var dono = donoPorPagina[c.Pagina];
+                return new CartaoConferencia(c.Pagina, dono.Id, [dono.Nome, .. dono.NomesAlternativos], citados.Contains(dono.Id),
+                    AvaliadorDias.Avaliar(c, calendario, parametros.MeioPeriodoSemBatidaEhAusencia), new Dictionary<DateOnly, Guid>());
+            })
+            .ToList();
+        var conciliacao = ConciliadorCoberturas.Conciliar(competenciaId, conferidos);
+        cronometro.Stop();
+
+        saida.WriteLine($"Leitura + conferência em memória: {cronometro.ElapsedMilliseconds} ms (sem o cálculo das linhas)");
+        saida.WriteLine($"Linhas da planilha: {lancamentos.Count} ({string.Join("; ", lancamentos.GroupBy(l => l.StatusVinculo).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}"))})");
+        saida.WriteLine($"Avisos do vínculo: {Contagem(vinculos.Avisos.Select(a => a.Codigo))}");
+
+        var soConfirmados = Calcular("Só os vínculos confirmados sozinhos", lancamentos);
+
+        // Simulação: a fiscalização confirma a 1ª sugestão de cada linha (sem repetir colaborador).
+        var usados = lancamentos.Where(l => l.StatusVinculo == StatusVinculo.Confirmado).Select(l => l.ColaboradorId!.Value).ToHashSet();
+        foreach (var l in lancamentos.Where(l => l.StatusVinculo == StatusVinculo.Sugerido && l.ColaboradorId is { } id && usados.Add(id)))
+        {
+            l.Confirmar(l.ColaboradorId!.Value, Guid.Empty, DateTimeOffset.UnixEpoch);
+        }
+
+        var comSugestoes = Calcular("Confirmando a 1ª sugestão", lancamentos);
+
+        soConfirmados.ShouldBeGreaterThan(0);
+        comSugestoes.ShouldBeGreaterThanOrEqualTo(soConfirmados);
+        cronometro.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
+
+        int Calcular(string titulo, List<LancamentoPlanilha> todas)
+        {
+            var cartaoDe = conferidos.GroupBy(c => c.ColaboradorId).ToDictionary(g => g.Key, g => g.MinBy(c => c.Pagina)!);
+            var porId = colaboradores.ToDictionary(c => c.Id);
+            var linhas = new List<LinhaConferida>();
+            var avisos = new List<string>();
+            int semVinculo = 0, cargoDesconhecido = 0, semCartao = 0;
+            var cargosUsados = new List<Cargo>();
+
+            foreach (var lancamento in todas)
+            {
+                if (lancamento.StatusVinculo != StatusVinculo.Confirmado)
+                {
+                    semVinculo++;
+                    continue;
+                }
+
+                var cargo = cargos.FirstOrDefault(c => c.Corresponde(lancamento.CargoNaPlanilha));
+                if (cargo is null)
+                {
+                    cargoDesconhecido++;
+                    continue;
+                }
+
+                if (ValoresCargoNoMes.Vigente(cargo, mes) is not { } tabela)
+                {
+                    avisos.Add(CodigosAvisoPlanilha.CargoSemValorVigente);
+                    continue;
+                }
+
+                cargosUsados.Add(cargo);
+                var cartao = cartaoDe.GetValueOrDefault(lancamento.ColaboradorId!.Value);
+                if (cartao is null)
+                {
+                    semCartao++;
+                }
+
+                linhas.Add(MontadorLinhaMedicao.Montar(competenciaId, mes, lancamento, porId[lancamento.ColaboradorId!.Value],
+                    cargo.Id, tabela, cartao, conciliacao, parametros, DateTimeOffset.UnixEpoch));
+            }
+
+            avisos.AddRange(ValoresCargoNoMes.VigenciasNoMes(cargosUsados, mes).Select(a => a.Codigo));
+            var dias = linhas.Select(l => l.Dias).OfType<DivergenciaDias>().ToList();
+
+            saida.WriteLine("");
+            saida.WriteLine($"== {titulo} ==");
+            saida.WriteLine($"Linhas da medição calculadas: {linhas.Count}; sem cartão no PDF (dias como a planilha, R14): {semCartao}");
+            saida.WriteLine($"Fora do cálculo: sem vínculo confirmado {semVinculo}; cargo desconhecido {cargoDesconhecido}; " +
+                            $"cargo sem valor vigente {avisos.Count(a => a == CodigosAvisoPlanilha.CargoSemValorVigente)}");
+            saida.WriteLine($"Avisos de cargo: {Contagem(avisos)}");
+            saida.WriteLine($"Dias: prevalece o ponto em {linhas.Count(l => l.Conta is not null && l.Linha.DiasPagosPonto <= l.Linha.DiasPagosMedicao)} linhas; " +
+                            $"fica a planilha (ponto pagaria mais) em {linhas.Count(l => l.Conta is not null && l.Linha.DiasPagosPonto > l.Linha.DiasPagosMedicao)}");
+            saida.WriteLine($"R09 faturado a mais (P): {dias.Count(d => d.FaturadoAMais)} linhas, {dias.Where(d => d.FaturadoAMais).Sum(d => d.Diferenca)} dias; " +
+                            $"faturado abaixo do ponto (A): {dias.Count(d => !d.FaturadoAMais)} linhas, {-dias.Where(d => !d.FaturadoAMais).Sum(d => d.Diferenca)} dias");
+            saida.WriteLine($"R09 proposta: tira cobertura em {dias.Count(d => d.CoberturaProposta < d.CoberturaSollo)} linhas; " +
+                            $"sobe a falta em {dias.Count(d => d.FaltaProposta > d.FaltaSollo)}");
+            saida.WriteLine($"R01 (dias de ausência sem cobertura no vínculo): {linhas.Sum(l => l.Conta?.AusenciasSemCobertura.Count ?? 0)} dias em " +
+                            $"{linhas.Count(l => l.Conta?.AusenciasSemCobertura.Count > 0)} linhas");
+            saida.WriteLine($"R19 (a) cálculo da planilha: {Contagem(linhas.SelectMany(l => l.Calculo).Select(d => d.Campo.ToString()))}");
+            saida.WriteLine($"R19 (b) fora da tabela do cargo: {Contagem(linhas.SelectMany(l => l.ValoresCargo).Select(d => d.Campo.ToString()))}");
+            saida.WriteLine($"Linhas com glosa: {linhas.Count(l => l.Linha.Glosa > 0)}; com VA abaixo do lançado: " +
+                            $"{linhas.Count(l => l.Linha.VaDias < (todas.First(t => t.LinhaPlanilha == l.Linha.LinhaPlanilha).Calculados.DiasVa ?? 0))}");
+            return linhas.Count;
+        }
+    }
+
+    private static string Contagem(IEnumerable<string> codigos)
+    {
+        var grupos = codigos.GroupBy(c => c).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key} {g.Count()}").ToList();
+        return grupos.Count == 0 ? "nenhum" : string.Join("; ", grupos);
+    }
+}

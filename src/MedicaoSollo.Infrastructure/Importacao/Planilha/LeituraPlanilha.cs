@@ -79,4 +79,12 @@ public static class CodigosAvisoPlanilha
     // Gerados pelo vínculo (Importacao/Vinculos), não pela leitura.
     public const string NomeSemVinculo = "PLAN_NOME_SEM_VINCULO";
     public const string CargoDesconhecido = "PLAN_CARGO_DESCONHECIDO";
+
+    // Gerados pelo cálculo da medição (etapa 3a, decididos em 07/12).
+
+    /// <summary>A linha confirmada tem cargo, mas o cargo não tem valor vigente no dia 1 do mês. Fica fora do cálculo e da R19 (b).</summary>
+    public const string CargoSemValorVigente = "CARGO_SEM_VALOR_VIGENTE";
+
+    /// <summary>Q29: um cargo tem vigência que começa dentro da competência. Um aviso por cargo; vale o valor do dia 1.</summary>
+    public const string CargoVigenciaNoMes = "CARGO_VIGENCIA_NO_MES";
 }
