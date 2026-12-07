@@ -98,7 +98,8 @@ type TipoOcorrencia =
   | "DeclaracaoComparecimento" | "AtestadoObito" | "FaltaJustificada" | "FaltaInjustificada"
   | "AfastamentoInss" | "LicencaMaternidade" | "LicencaCasamento" | "Ferias" | "Suspensao"
   | "Abono" | "AbonoSemCompensacao" | "Compensacao" | "TrabalhoExterno" | "Desligamento"
-  | "RessalvaJudicial";
+  | "RessalvaJudicial"
+  | "ComparecimentoDp";     // comparecimento ao Departamento Pessoal: meio período, sem documento exigido (D27, Conferidor)
 
 type Tratamento = "Cobertura" | "Dispensa" | "Compensacao" | "SemCobertura";
 
@@ -124,6 +125,8 @@ type OrigemSugestao =
   | "Cpf"       // o texto da página contém o CPF de exatamente um cartão da competência (mais confiável)
   | "Nome"         // o texto contém o nome normalizado completo de exatamente um colaborador
   | "NomeParcial"  // o texto contém o primeiro e o último nome de exatamente um colaborador (menos confiável)
+  | "NomeAproximado"   // busca tolerante do Conferidor: 1 letra errada, nome colado, 1º nome + ≥ 60% das palavras; só com dono único (ainda menos confiável)
+  | "OrdemAlfabetica"  // página escaneada entre duas páginas do MESMO dono, num arquivo em ordem alfabética (≥ 80% dos pares)
   | "Posicao";     // a página está entre dois cartões; sugere o dono do cartão anterior (último recurso)
 
 type Severidade = "Pendencia" | "Aviso";
@@ -367,8 +370,10 @@ Um colaborador só pode estar ligado a **uma** linha da planilha na competência
 1. o texto da página contém o **CPF** de exatamente um cartão da competência → `Sugerido`, `origemSugestao: "Cpf"`;
 2. o texto contém o **nome normalizado** (ou um nome alternativo confirmado) de exatamente um colaborador → `Sugerido`, `"Nome"`;
 3. o texto contém o **primeiro e o último nome** de exatamente um colaborador, como palavras inteiras → `Sugerido`, `"NomeParcial"`. Acrescentado em 03/12: em agosto, esse nível cobre mais 23 páginas;
-4. a página está **entre dois cartões** → dono do cartão anterior, `"Posicao"` (em agosto, nunca acontece);
-5. página sem texto (scan), sem candidato ou com **mais de um** candidato → `SemSugestao`, e a fiscalização escolhe.
+4. **busca tolerante** do Conferidor (`docs/03`, seção 6), com **dono único** → `Sugerido`, `"NomeAproximado"`. Em agosto, mais 16 páginas; empate = sem sugestão (07/12);
+5. página **escaneada** entre duas páginas com o **mesmo dono**, num arquivo em ordem alfabética (≥ 80% dos pares em ordem) → `Sugerido`, `"OrdemAlfabetica"`. Em agosto, 2 páginas. Faixas com vários candidatos **não** geram sugestão (07/12);
+6. a página está **entre dois cartões** → dono do cartão anterior, `"Posicao"` (em agosto, nunca acontece);
+7. página sem texto (scan) fora do caso 5, sem candidato ou com **mais de um** candidato → `SemSugestao`, e a fiscalização escolhe.
 
 Medição em agosto/2026 (178 páginas com texto, 22 sem): CPF 15, nome 57, nome parcial cerca de 23, sem sugestão cerca de 83 com texto, mais as 22 sem texto. **A sugestão é ajuda, não decisão:** toda página precisa da confirmação da fiscalização.
 

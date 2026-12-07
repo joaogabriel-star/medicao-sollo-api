@@ -67,7 +67,7 @@ Uma página HTML única que roda no navegador, **sem servidor**. A fiscalizaçã
 
 \* Erro quando o valor do cargo foi cadastrado a partir da CCT ou do contrato; dúvida enquanto foi só "extraído da medição" (a moda dos colegas do mesmo cargo).
 
-**Regras nossas que o Conferidor não tem** (continuam na etapa 3): R04 (compensação sem e-mail), R07 (requisito do substituto), R10 (dois meios períodos), R11 (saldo de horas), R12 (intervalo), R13 (assinatura), R17 (férias isentas), R18 (cobertura com mais de 1h de atraso), R20 (desvio de função), o IMR (C06) e as seções do ofício.
+**Regras nossas que o Conferidor não tem** (continuam na etapa 3): R04 (compensação sem e-mail), R07 (requisito do substituto), R10 (dois meios períodos), R11 (saldo de horas), R12 (intervalo), R13 (assinatura), R17 (férias isentas), R20 (desvio de função), o IMR (C06) e as seções do ofício.
 
 ## 4. O que confirma e o que diverge do `docs/01`
 
