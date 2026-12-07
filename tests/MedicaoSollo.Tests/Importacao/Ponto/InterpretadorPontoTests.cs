@@ -271,7 +271,7 @@ public sealed class InterpretadorPontoTests
     [InlineData("DECLARACAO COMP.", TipoOcorrencia.DeclaracaoComparecimento)]
     [InlineData("INSS", TipoOcorrencia.AfastamentoInss)]
     [InlineData("FALTA", TipoOcorrencia.FaltaInjustificada)]
-    [InlineData("COMPARECIMENTO DP", TipoOcorrencia.DeclaracaoComparecimento)]
+    [InlineData("COMPARECIMENTO DP", TipoOcorrencia.ComparecimentoDp)]
     public void Reconhece_os_tipos_do_docs_01(string motivo, TipoOcorrencia esperado) =>
         OcorrenciasPonto.Reconhecer(motivo).ShouldBe(esperado);
 

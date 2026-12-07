@@ -21,4 +21,7 @@ public enum TipoOcorrencia
     TrabalhoExterno,
     Desligamento,
     RessalvaJudicial,
+
+    /// <summary>Comparecimento ao Departamento Pessoal: meio período, sem documento exigido (D27, Conferidor).</summary>
+    ComparecimentoDp,
 }

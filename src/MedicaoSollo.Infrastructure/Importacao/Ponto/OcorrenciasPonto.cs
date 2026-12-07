@@ -36,8 +36,8 @@ public static class OcorrenciasPonto
 
         // Formas curtas vistas no PDF de agosto (ferramenta de inspeção, 03/12).
         ["DECLARACAO COMP"] = TipoOcorrencia.DeclaracaoComparecimento,
-        // Comparecimento ao Departamento Pessoal: provisório (coordenação, 03/12), a revisar com a Mayra.
-        ["COMPARECIMENTO DP"] = TipoOcorrencia.DeclaracaoComparecimento,
+        // Comparecimento ao Departamento Pessoal: meio período, sem documento exigido (coordenação, 07/12; Conferidor).
+        ["COMPARECIMENTO DP"] = TipoOcorrencia.ComparecimentoDp,
         ["INSS"] = TipoOcorrencia.AfastamentoInss,
         ["FALTA"] = TipoOcorrencia.FaltaInjustificada, // confirmado pela coordenação em 03/12
     };
