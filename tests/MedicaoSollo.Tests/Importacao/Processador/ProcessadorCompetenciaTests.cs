@@ -283,7 +283,8 @@ public sealed class ProcessadorCompetenciaTests(ApiFixture fixture, ITestOutputH
     /// <summary>
     /// Etapa 3a, passo 2. Dezembro/2090 começa numa sexta: os dias 4 (seg), 5 (ter), 7 (qui) e 11 (seg) são úteis e o 10 é
     /// domingo. Alfa: atestado com "Cob.:" no dia 4, compensação no 5, motivo desconhecido no 7 (não vira ocorrência),
-    /// óbito no 10 (domingo: fora) e abono no 11. Beta: férias no 5 e suspensão no 7.
+    /// óbito no 10 (domingo: fora) e abono no 11. Beta: "Sub.:" de Alfa no 4, férias no 5 e suspensão no 7.
+    /// Passo 3: o "Cob.:" de Alfa cita Gama, que não tem cartão (SoTitular, efetiva), e o "Sub.:" de Beta diverge (R06).
     /// </summary>
     [FactSkipSemBanco]
     public async Task Ocorrencias_do_ponto_sao_geradas_ligadas_ao_atestado_e_recriadas_ao_reprocessar()
@@ -322,14 +323,37 @@ public sealed class ProcessadorCompetenciaTests(ApiFixture fixture, ITestOutputH
                 .ToArray().ShouldBe(new[] { (5, TipoOcorrencia.Ferias), (7, TipoOcorrencia.Suspensao) });
             ocorrencias.ShouldAllBe(o => o.Origem == OrigemOcorrencia.Ponto && o.DiaPontoId != null);
             ocorrencias.ShouldAllBe(o => o.LocalOrigem!.StartsWith("Ponto pág. "));
+
+            // Passo 3. Dia 4: Alfa declara "Cob.:" de Gama (sem cartão) e Beta declara "Sub.:" de Alfa, com batidas.
+            var coberturas = await db.Coberturas.AsNoTracking()
+                .Where(c => c.CompetenciaId == b.CompetenciaId).ToListAsync();
+            coberturas.OrderBy(c => c.Status.ToString())
+                .Select(c => (c.Data.Day, c.TitularId, c.SubstitutoId, c.Status, c.Efetiva, c.SubstitutoComBatida, c.Origem))
+                .ToArray().ShouldBe(new[]
+                {
+                    (4, alfa.Id, (Guid?)beta.Id, StatusConciliacaoCobertura.Divergente, false, true, OrigemOcorrencia.Ponto),
+                    (4, alfa.Id, (Guid?)null, StatusConciliacaoCobertura.SoTitular, true, false, OrigemOcorrencia.Ponto),
+                });
+            coberturas.ShouldAllBe(c => c.TitularDiaPontoId != null);
+            ocorrencias.Single(o => o.ColaboradorId == alfa.Id && o.DataInicio.Day == 4).SubstitutoId.ShouldBeNull(); // vale a efetiva
+
+            // Cada ponta aponta quem ela mesma citou.
+            var diasCobertura = await db.DiasPonto.AsNoTracking()
+                .Where(d => d.CoberturaTipo != null && db.CartoesPonto.Any(c => c.Id == d.CartaoPontoId && c.CompetenciaId == b.CompetenciaId))
+                .Select(d => new { d.CoberturaTipo, d.CoberturaColaboradorId })
+                .ToListAsync();
+            diasCobertura.Single(d => d.CoberturaTipo == TipoCoberturaPonto.Cob).CoberturaColaboradorId.ShouldBeNull();
+            diasCobertura.Single(d => d.CoberturaTipo == TipoCoberturaPonto.Sub).CoberturaColaboradorId.ShouldBe(alfa.Id);
             return 0;
         });
+        r.Contagens.Coberturas.ShouldBe(2);
 
         // Reprocessar recria (não duplica) e liga de novo à página recriada.
         await ProcessarAsync(b, ponto, planilha);
         await fixture.NoBancoAsync(async db =>
         {
             (await db.Ocorrencias.CountAsync(o => o.CompetenciaId == b.CompetenciaId)).ShouldBe(5);
+            (await db.Coberturas.CountAsync(c => c.CompetenciaId == b.CompetenciaId)).ShouldBe(2);
             var pagina3 = await db.PaginasAnexas.AsNoTracking().SingleAsync(p => p.CompetenciaId == b.CompetenciaId && p.PaginaInicial == 3);
             (await db.Ocorrencias.CountAsync(o => o.CompetenciaId == b.CompetenciaId && o.PaginaAnexaId == pagina3.Id)).ShouldBe(1);
             return 0;

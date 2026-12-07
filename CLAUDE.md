@@ -140,6 +140,11 @@ tests/MedicaoSollo.Tests/
   `VinculadorAnexos`: e-mail de dispensa CONFIRMADO com a data → `Tratamento.Dispensa` (Q5); documento exigido por período contínuo
   (até 3 dias de folga), página com a data primeiro, sem reaproveitar página. Datas da página (`PaginaNaoCartao.Datas`) só em memória.
 - `ANEXO_SEM_OCORRENCIA` só para página confirmada como documento de ausência e não ligada.
+- `ConciliadorCoberturas` (só dias úteis): o nome do "Cob.:"/"Sub.:" acha o cartão por `SemelhancaNome` (nameSim do Conferidor,
+  ≥ 0,88, empate = ninguém). Cob sem cartão → SoTitular efetiva + R05; Sub aponta o titular → Conciliada (sem batida: R05);
+  Sub aponta outro → Divergente + R06 (uma vez por titular e dia); sem Sub → SoTitular + R05; Sub sem Cob → SoSubstituto.
+  R21 = quem cobriu bateu ponto, tem linha na planilha e não foi coberto. Achados ficam em memória (viram pendência no passo 5).
+  Coberturas com origem Ponto são recriadas a cada processamento; `DiaPonto.CoberturaColaboradorId` = quem o nome daquele dia aponta.
 
 ## Convenções de código
 

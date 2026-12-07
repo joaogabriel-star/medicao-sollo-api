@@ -106,6 +106,42 @@ public sealed class LeitorPontoArquivoRealTests(ITestOutputHelper saida)
     }
 
     /// <summary>
+    /// Etapa 3a, passo 3, com o PDF real: conciliação "Cob.:" × "Sub.:" em memória. Só contagens. Sem planilha aqui,
+    /// "tem linha na planilha" (R21) usa o layout estendido como aproximação; os nomes ficam só em memória.
+    /// </summary>
+    [FactSkipSemDadosLocais(DadosLocais.PontoAgosto)]
+    public void Coberturas_do_ponto_real_de_agosto()
+    {
+        using var arquivo = File.OpenRead(DadosLocais.Caminho(DadosLocais.PontoAgosto));
+        var ponto = InterpretadorPonto.Interpretar(ExtratorPdfPonto.Extrair(arquivo));
+        var mes = MesCompetencia.De(2026, 8);
+        var cronometro = Stopwatch.StartNew();
+
+        var calendario = CalendarioCompetencia.Montar(mes, ponto.Cartoes, []);
+        var conferidos = ponto.Cartoes
+            .Select(c => new CartaoConferencia(
+                c.Pagina, Guid.NewGuid(), c.Nome is null ? Array.Empty<string>() : new[] { c.Nome }, c.Layout == LayoutCartao.Estendido,
+                AvaliadorDias.Avaliar(c, calendario, meioPeriodoSemBatidaEhAusencia: true),
+                new Dictionary<DateOnly, Guid>()))
+            .ToList();
+        var r = ConciliadorCoberturas.Conciliar(Guid.Empty, conferidos);
+        cronometro.Stop();
+
+        var uteis = conferidos.SelectMany(c => c.Dias).Where(d => d.Util).ToList();
+        saida.WriteLine($"Conciliação em memória: {cronometro.ElapsedMilliseconds} ms");
+        saida.WriteLine($"Em dias úteis: Cob {uteis.Count(d => d.Dia?.CoberturaTipo == TipoCoberturaPonto.Cob)}; " +
+                        $"Sub {uteis.Count(d => d.Dia?.CoberturaTipo == TipoCoberturaPonto.Sub)}");
+        saida.WriteLine($"Coberturas: {r.Coberturas.Count} ({string.Join("; ", r.Coberturas.GroupBy(c => c.Status).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}"))})");
+        saida.WriteLine($"Efetivas: {r.Coberturas.Count(c => c.Efetiva)}; substituto com batida: {r.Coberturas.Count(c => c.SubstitutoComBatida)}; " +
+                        $"\"Sub.:\" sem titular identificado: {r.SubSemTitular}");
+        saida.WriteLine($"Achados: {string.Join("; ", r.Achados.GroupBy(a => (a.Regra, a.Motivo)).OrderBy(g => g.Key).Select(g => $"{g.Key.Regra}/{g.Key.Motivo} {g.Count()}"))}");
+
+        r.Coberturas.ShouldNotBeEmpty();
+        r.Coberturas.ShouldAllBe(c => c.SubstitutoNomeLido.Length <= 200);
+        cronometro.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>
     /// Palavras de motivo já reveladas pela ferramenta de inspeção (03/12), sem nome de pessoa.
     /// Qualquer outra palavra sai como ▒, para a saída do teste nunca mostrar texto livre do PDF.
     /// </summary>

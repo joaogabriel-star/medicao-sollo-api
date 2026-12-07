@@ -137,9 +137,13 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         var citados = CitadosNaPlanilha(vinculos);
         avisosPonto.AddRange(CartoesSemPosto(ponto, donoPorPagina, citados));
 
-        // Passo 4: ocorrências do ponto e vínculo das páginas anexas às ausências.
-        var (ocorrencias, ligacao) = GerarOcorrencias(competencia.Id, mes, parametros, cartoesNovos, donoPorPagina, citados, ponto, paginasAnexas);
+        // Passos 4 e 5: ocorrências do ponto, coberturas e vínculo das páginas anexas às ausências.
+        // Os achados de cobertura (R05, R06, R21) ficam em memória: viram pendências junto com as demais regras
+        // (etapa 3a, passo 5), que trazem a identidade e o reprocessamento da seção 3.8.
+        await db.Coberturas.Where(c => c.CompetenciaId == competencia.Id && c.Origem == OrigemOcorrencia.Ponto).ExecuteDeleteAsync(ct);
+        var (ocorrencias, conciliacao, ligacao) = Conferir(competencia.Id, mes, parametros, cartoesNovos, donoPorPagina, citados, ponto, paginasAnexas);
         db.Ocorrencias.AddRange(ocorrencias);
+        db.Coberturas.AddRange(conciliacao.Coberturas);
         var anexosSemOcorrencia = AnexosSemOcorrencia(paginasAnexas, ligacao);
         var avisosAnexos = anexosSemOcorrencia.Select(p => new ErroImportacao
         {
@@ -153,7 +157,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
 
         processamento.Sucesso = true;
         processamento.Avisos = [.. avisosPlanilha, .. avisosPonto, .. avisosAnexos];
-        processamento.Contagens = Contar(ponto, lida, linhas, itens, ocorrencias, paginasAnexas, ligacao);
+        processamento.Contagens = Contar(ponto, lida, linhas, itens, ocorrencias, conciliacao, paginasAnexas, ligacao);
         processamento.DuracaoMs = Duracao(inicio);
         db.Processamentos.Add(processamento);
         await db.SaveChangesAsync(ct);
@@ -389,11 +393,16 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
 
     // ------------------------------------------------------------------ ocorrências e anexos (passo 4)
 
+    private sealed record ResultadoConferencia(
+        List<Ocorrencia> Ocorrencias, ResultadoConciliacao Conciliacao, ResultadoVinculoAnexos Ligacao);
+
     /// <summary>
-    /// Calendário (feriados detectados nos cartões dos colaboradores da planilha, ou em todos se nenhum estiver citado,
-    /// mais <c>feriadosExtras</c>), ocorrências de cada cartão com dono e vínculo das páginas anexas às ausências.
+    /// Passos 4 e 5 da seção 3.6, em memória: calendário (feriados detectados nos cartões dos colaboradores da planilha, ou
+    /// em todos se nenhum estiver citado, mais <c>feriadosExtras</c>); ocorrências de cada cartão com dono; conciliação das
+    /// coberturas (que marca as ocorrências cobertas e o colaborador da outra ponta no DiaPonto); e, por último, o vínculo
+    /// das páginas anexas (a dispensa só vale para ausência que ficou sem cobertura).
     /// </summary>
-    private static (List<Ocorrencia> Ocorrencias, ResultadoVinculoAnexos Ligacao) GerarOcorrencias(
+    private static ResultadoConferencia Conferir(
         Guid competenciaId, MesCompetencia mes, ParametrosContrato parametros,
         List<(CartaoLido Lido, CartaoPonto Entidade)> cartoes, Dictionary<int, Colaborador> donoPorPagina,
         HashSet<Guid> citados, ResultadoLeituraPonto ponto, List<PaginaAnexa> paginasAnexas)
@@ -405,6 +414,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         var calendario = CalendarioCompetencia.Montar(mes, daPlanilha.Count > 0 ? daPlanilha : cartoes.Select(c => c.Lido), parametros.FeriadosExtras);
 
         var ocorrencias = new List<Ocorrencia>();
+        var conferidos = new List<CartaoConferencia>();
         foreach (var (lido, entidade) in cartoes)
         {
             if (!donoPorPagina.TryGetValue(lido.Pagina, out var dono))
@@ -415,11 +425,37 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             var dias = AvaliadorDias.Avaliar(lido, calendario, parametros.MeioPeriodoSemBatidaEhAusencia);
             var diaPontoPorData = entidade.Dias.GroupBy(d => d.Data).ToDictionary(g => g.Key, g => g.First().Id);
             ocorrencias.AddRange(GeradorOcorrencias.Gerar(competenciaId, dono.Id, lido.Pagina, dias, diaPontoPorData));
+            conferidos.Add(new CartaoConferencia(
+                lido.Pagina, dono.Id, [dono.Nome, .. dono.NomesAlternativos], citados.Contains(dono.Id), dias, diaPontoPorData));
         }
+
+        var conciliacao = ConciliadorCoberturas.Conciliar(competenciaId, conferidos);
+        ConciliadorCoberturas.AplicarNasOcorrencias(ocorrencias, conciliacao);
+        MarcarOutraPonta(cartoes, conferidos);
 
         var lidas = ponto.PaginasNaoCartao.ToDictionary(p => p.Pagina);
         var anexos = paginasAnexas.Select(p => AnexoCandidato.De(p, lidas)).OfType<AnexoCandidato>().ToList();
-        return (ocorrencias, VinculadorAnexos.Ligar(ocorrencias, anexos));
+        return new ResultadoConferencia(ocorrencias, conciliacao, VinculadorAnexos.Ligar(ocorrencias, anexos));
+    }
+
+    /// <summary>
+    /// DiaPonto.CoberturaColaboradorId: quem o nome lido NAQUELE dia aponta ("Cob.:" → o substituto; "Sub.:" → o titular).
+    /// Vem da leitura, não da conciliação: numa divergência, cada ponta continua apontando quem ela mesma citou.
+    /// </summary>
+    private static void MarcarOutraPonta(List<(CartaoLido Lido, CartaoPonto Entidade)> cartoes, List<CartaoConferencia> conferidos)
+    {
+        var dias = cartoes.SelectMany(c => c.Entidade.Dias).ToDictionary(d => d.Id);
+        foreach (var cartao in conferidos)
+        {
+            foreach (var dia in cartao.Dias.Where(d => d.Dia is { CoberturaTipo: not null }))
+            {
+                if (cartao.DiaPontoPorData.TryGetValue(dia.Data, out var id) && dias.TryGetValue(id, out var diaPonto))
+                {
+                    diaPonto.CoberturaColaboradorId =
+                        ConciliadorCoberturas.IdentificarPorNome(dia.Dia!.CoberturaNome, cartao.ColaboradorId, conferidos);
+                }
+            }
+        }
     }
 
     /// <summary>Tipos de anexo que só existem para comprovar uma ausência (os outros, como TRCT, não geram aviso).</summary>
@@ -521,7 +557,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
 
     private static ContagensProcessamento Contar(
         ResultadoLeituraPonto ponto, ResultadoLeituraPlanilha lida, List<LancamentoPlanilha> linhas, IReadOnlyList<ItemComDecisao> itens,
-        List<Ocorrencia> ocorrencias, List<PaginaAnexa> paginasAnexas, ResultadoVinculoAnexos ligacao)
+        List<Ocorrencia> ocorrencias, ResultadoConciliacao conciliacao, List<PaginaAnexa> paginasAnexas, ResultadoVinculoAnexos ligacao)
     {
         var dias = ponto.Cartoes.SelectMany(c => c.Dias).ToList();
         var status = itens.Select(DecisoesPaginas.StatusFinal).ToList();
@@ -531,7 +567,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             CartoesLidos = ponto.Cartoes.Count,
             DiasLidos = dias.Count,
             Ocorrencias = ocorrencias.Count,
-            Coberturas = dias.Count(d => d.CoberturaTipo is not null),
+            Coberturas = conciliacao.Coberturas.Count, // etapa 3a: coberturas conciliadas (antes, dias com Cob./Sub.)
             // Páginas anexas (itens) ligadas a alguma ocorrência / com dono (confirmado ou sugerido) e sem ligação.
             AnexosVinculados = ligacao.AnexosLigados.Count,
             AnexosSemVinculo = paginasAnexas.Count(p =>
