@@ -64,6 +64,11 @@ public sealed class PersistenciaProcessamentoTests(ApiFixture fixture)
                     ColaboradoresPlanilha = 3, CartoesLidos = 4, DiasLidos = 124, Ocorrencias = 2, Coberturas = 1,
                     PaginasPdf = 7, LinhasPlanilhaConfirmadas = 2, LinhasPlanilhaPendentes = 1,
                     PaginasAnexasConfirmadas = 0, PaginasAnexasPendentes = 3, CartoesSemAssinatura = 1,
+                    Pendencias = new ContagemPendencias
+                    {
+                        Novas = 5, Mantidas = 2, ResolvidasPorReprocessamento = 1,
+                        PorRegra = new() { [RegraId.R01] = 4, [RegraId.R19] = 3 },
+                    },
                 },
             };
             db.Processamentos.AddRange(falhou, passou);
@@ -86,8 +91,9 @@ public sealed class PersistenciaProcessamentoTests(ApiFixture fixture)
         ultimo.Contagens.PaginasAnexasPendentes.ShouldBe(3);
         ultimo.Contagens.CartoesSemAssinatura.ShouldBe(1);
         ultimo.Contagens.AnexosVinculados.ShouldBe(0);
-        ultimo.Pendencias.Novas.ShouldBe(0);
-        ultimo.Pendencias.PorRegra.ShouldBeEmpty();
+        (ultimo.Pendencias.Novas, ultimo.Pendencias.Mantidas, ultimo.Pendencias.ResolvidasPorReprocessamento).ShouldBe((5, 2, 1));
+        ultimo.Pendencias.PorRegra[RegraId.R01].ShouldBe(4);
+        ultimo.Pendencias.PorRegra[RegraId.R19].ShouldBe(3);
 
         var execucoes = await fixture.NoBancoAsync(db => db.Processamentos.CountAsync(p => p.CompetenciaId == competenciaId));
         execucoes.ShouldBe(2); // todas as execuções ficam guardadas

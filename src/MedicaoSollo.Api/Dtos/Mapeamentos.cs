@@ -55,7 +55,9 @@ public static class Mapeamentos
             p.Contagens.Ocorrencias, p.Contagens.Coberturas, p.Contagens.AnexosVinculados, p.Contagens.AnexosSemVinculo,
             p.Contagens.PaginasPdf, p.Contagens.LinhasPlanilhaConfirmadas, p.Contagens.LinhasPlanilhaPendentes,
             p.Contagens.PaginasAnexasConfirmadas, p.Contagens.PaginasAnexasPendentes, p.Contagens.CartoesSemAssinatura),
-        new PendenciasProcessamentoDto(0, 0, 0, new Dictionary<RegraId, int>()));
+        new PendenciasProcessamentoDto(
+            p.Contagens.Pendencias.Novas, p.Contagens.Pendencias.Mantidas, p.Contagens.Pendencias.ResolvidasPorReprocessamento,
+            new Dictionary<RegraId, int>(p.Contagens.Pendencias.PorRegra)));
 
     public static ErroImportacaoDto ParaDto(this ErroImportacao e) => new(e.Arquivo, e.Local, e.Codigo, e.Mensagem);
 

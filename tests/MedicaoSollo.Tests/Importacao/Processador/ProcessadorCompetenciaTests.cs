@@ -6,6 +6,7 @@ using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Importacao;
+using MedicaoSollo.Domain.Pendencias;
 using MedicaoSollo.Infrastructure.Conferencia;
 using MedicaoSollo.Infrastructure.Importacao.Planilha;
 using MedicaoSollo.Infrastructure.Importacao.Ponto;
@@ -366,8 +367,61 @@ public sealed class ProcessadorCompetenciaTests(ApiFixture fixture, ITestOutputH
         var idLinhaAlfa = await fixture.NoBancoAsync(db => db.LinhasMedicao
             .Where(l => l.CompetenciaId == b.CompetenciaId && l.LinhaPlanilha == 2).Select(l => l.Id).SingleAsync());
 
+        // Passo 5: pendências. Dia 4 de Alfa: R05 ("Cob.:" de quem não tem cartão) e R06 (o "Sub.:" de Beta diverge).
+        // A Sollo "paga" 31 dias e o ponto menos: R09 faturado a mais, com as datas da R01.
+        var (alfaId, pendencias) = await fixture.NoBancoAsync(async db =>
+        {
+            var alfa = await db.Colaboradores.AsNoTracking().SingleAsync(c => c.ContratoId == b.ContratoId && c.Cpf == cpfAlfa);
+            var lista = await db.Pendencias.AsNoTracking().Where(p => p.CompetenciaId == b.CompetenciaId).ToListAsync();
+            return (alfa.Id, lista);
+        });
+        pendencias.Count.ShouldBe(r.Contagens.Pendencias.Novas);
+        r.Contagens.Pendencias.PorRegra.Values.Sum().ShouldBe(pendencias.Count);
+        pendencias.ShouldAllBe(p => p.Status == StatusPendencia.Aberta && p.ChaveIdentidade != null);
+        foreach (var regra in new[] { RegraId.R05, RegraId.R06 })
+        {
+            var p = pendencias.Single(x => x.Regra == regra);
+            (p.ColaboradorId, p.Datas.Single().Day, p.SecaoOficio, p.Severidade).ShouldBe(((Guid?)alfaId, 4, 2, Severidade.Pendencia));
+        }
+
+        var r09 = pendencias.Single(p => p.Regra == RegraId.R09 && p.ColaboradorId == alfaId);
+        r09.Severidade.ShouldBe(Severidade.Pendencia);
+        r09.Dados.DiasPagosMedicao.ShouldBe(31m);
+        r09.Dados.Proposta.ShouldNotBeNull();
+        var r01 = pendencias.Where(p => p.Regra == RegraId.R01 && p.ColaboradorId == alfaId).ToList();
+        r01.ShouldNotBeEmpty();
+        r01.SelectMany(p => p.Datas).Order().ToArray().ShouldBe(r09.Datas.ToArray());
+        r01.ShouldAllBe(p => p.SecaoOficio == 3 && p.GlosaSugerida > 0);
+        pendencias.ShouldNotContain(p => p.Texto.Contains("ALFA", StringComparison.OrdinalIgnoreCase)); // sem nome no texto
+
+        // Antes de reprocessar: a Sollo respondeu a R06, e há uma pendência automática antiga cuja chave não volta.
+        await fixture.NoBancoAsync(async db =>
+        {
+            var r06 = await db.Pendencias.SingleAsync(p => p.CompetenciaId == b.CompetenciaId && p.Regra == RegraId.R06);
+            r06.Status = StatusPendencia.Respondida;
+            db.Pendencias.Add(new Pendencia
+            {
+                CompetenciaId = b.CompetenciaId, Regra = RegraId.R01, Severidade = Severidade.Pendencia, ColaboradorId = alfaId,
+                Datas = [new DateOnly(2090, 12, 1)], Titulo = "Fictícia", Texto = "Texto fictício.", SecaoOficio = 3,
+                ChaveIdentidade = $"R01|{alfaId}|2090-12-01", CriadaEm = DateTimeOffset.UtcNow, AtualizadaEm = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
         // Reprocessar recria (não duplica) e liga de novo à página recriada.
-        await ProcessarAsync(b, ponto, planilha);
+        var r2 = await ProcessarAsync(b, ponto, planilha);
+        (r2.Contagens.Pendencias.Novas, r2.Contagens.Pendencias.Mantidas, r2.Contagens.Pendencias.ResolvidasPorReprocessamento)
+            .ShouldBe((0, pendencias.Count, 1));
+        await fixture.NoBancoAsync(async db =>
+        {
+            var depois = await db.Pendencias.AsNoTracking().Where(p => p.CompetenciaId == b.CompetenciaId).ToListAsync();
+            depois.Count.ShouldBe(pendencias.Count + 1);
+            pendencias.Select(p => p.Id).ShouldAllBe(id => depois.Any(d => d.Id == id)); // ids estáveis
+            depois.Single(p => p.Regra == RegraId.R06).Status.ShouldBe(StatusPendencia.Respondida);
+            depois.Single(p => p.ChaveIdentidade == $"R01|{alfaId}|2090-12-01").Status.ShouldBe(StatusPendencia.ResolvidaPorReprocessamento);
+            return 0;
+        });
         await fixture.NoBancoAsync(async db =>
         {
             (await db.Ocorrencias.CountAsync(o => o.CompetenciaId == b.CompetenciaId)).ShouldBe(5);

@@ -72,4 +72,19 @@ public sealed class ContagensProcessamento
     public int PaginasAnexasPendentes { get; set; }
 
     public int CartoesSemAssinatura { get; set; }
+
+    /// <summary>Passo 7 da seção 3.6 (etapa 3a, passo 5). Execuções antigas, gravadas sem o campo, leem zero.</summary>
+    public ContagemPendencias Pendencias { get; set; } = new();
+}
+
+/// <summary>
+/// <c>pendencias</c> do ResultadoProcessamentoDto: o que a reconciliação da seção 3.8 fez nesta execução.
+/// <see cref="PorRegra"/> conta as pendências e avisos automáticos que a execução gerou (novas + mantidas).
+/// </summary>
+public sealed class ContagemPendencias
+{
+    public int Novas { get; set; }
+    public int Mantidas { get; set; }
+    public int ResolvidasPorReprocessamento { get; set; }
+    public Dictionary<RegraId, int> PorRegra { get; set; } = new();
 }

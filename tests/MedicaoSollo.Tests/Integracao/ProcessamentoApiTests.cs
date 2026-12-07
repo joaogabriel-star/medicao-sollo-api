@@ -41,8 +41,11 @@ public sealed class ProcessamentoApiTests(ApiFixture fixture)
         r.ErrosLayout.ShouldBeEmpty();
         r.Contagens.CartoesLidos.ShouldBe(2);
         r.Contagens.LinhasPlanilhaConfirmadas.ShouldBe(1);
-        r.Pendencias.Novas.ShouldBe(0); // etapa 2: passos 1 a 3, pendências zeradas
-        r.Pendencias.PorRegra.ShouldBeEmpty();
+        // Etapa 3a, passo 5: primeira execução, tudo o que as regras acharam é novo e está gravado.
+        (r.Pendencias.Mantidas, r.Pendencias.ResolvidasPorReprocessamento).ShouldBe((0, 0));
+        r.Pendencias.PorRegra.Values.Sum().ShouldBe(r.Pendencias.Novas);
+        (await fixture.NoBancoAsync(db => db.Pendencias.CountAsync(p => p.CompetenciaId == competenciaId)))
+            .ShouldBe(r.Pendencias.Novas);
 
         var nomeFiscal = await fixture.NoBancoAsync(db => db.Usuarios.Where(u => u.Email == "fiscal@teste.local").Select(u => u.Nome).SingleAsync());
         r.ExecutadoPor.ShouldBe(nomeFiscal);

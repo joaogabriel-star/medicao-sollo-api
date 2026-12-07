@@ -10,6 +10,7 @@ using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Importacao;
 using MedicaoSollo.Domain.Medicao;
 using MedicaoSollo.Infrastructure.Conferencia;
+using MedicaoSollo.Infrastructure.Conferencia.Regras;
 using MedicaoSollo.Infrastructure.Importacao.Planilha;
 using MedicaoSollo.Infrastructure.Importacao.Ponto;
 using MedicaoSollo.Infrastructure.Importacao.Vinculos;
@@ -147,8 +148,18 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         db.Coberturas.AddRange(conciliacao.Coberturas);
 
         // Passo 6: linhas da medição (C01–C05) e R19. Os achados (R09 com a proposta, R19) também ficam em memória.
+        var dispensas = DispensasPorColaborador(ocorrencias);
         var linhasConferidas = await GravarLinhasMedicaoAsync(
-            competencia.Id, mes, linhas, donoPorPagina, cargos, conferidos, conciliacao, ocorrencias, parametros, agora, avisosPlanilha, ct);
+            competencia.Id, mes, linhas, donoPorPagina, cargos, conferidos, conciliacao, dispensas, parametros, agora, avisosPlanilha, ct);
+
+        // Passo 7: regras e pendências, com a identidade da seção 3.8 (as manuais nunca são tocadas).
+        var geradas = GeradorPendencias.Gerar(new EntradaRegras(
+            mes, linhasConferidas, conciliacao.Achados, dispensas, CartoesSemLinha(ponto, donoPorPagina, citados)));
+        var existentes = await db.Pendencias
+            .Where(p => p.CompetenciaId == competencia.Id && p.ChaveIdentidade != null)
+            .ToListAsync(ct);
+        var pendencias = ReconciliadorPendencias.Reconciliar(competencia.Id, existentes, geradas, agora);
+        db.Pendencias.AddRange(pendencias.Novas);
         var anexosSemOcorrencia = AnexosSemOcorrencia(paginasAnexas, ligacao);
         var avisosAnexos = anexosSemOcorrencia.Select(p => new ErroImportacao
         {
@@ -163,6 +174,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         processamento.Sucesso = true;
         processamento.Avisos = [.. avisosPlanilha, .. avisosPonto, .. avisosAnexos];
         processamento.Contagens = Contar(ponto, lida, linhas, itens, ocorrencias, conciliacao, paginasAnexas, ligacao);
+        processamento.Contagens.Pendencias = pendencias.Contagem;
         processamento.DuracaoMs = Duracao(inicio);
         db.Processamentos.Add(processamento);
         await db.SaveChangesAsync(ct);
@@ -455,14 +467,11 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
     /// </summary>
     private async Task<List<LinhaConferida>> GravarLinhasMedicaoAsync(
         Guid competenciaId, MesCompetencia mes, List<LancamentoPlanilha> lancamentos, Dictionary<int, Colaborador> donoPorPagina,
-        List<Cargo> cargos, List<CartaoConferencia> conferidos, ResultadoConciliacao conciliacao, List<Ocorrencia> ocorrencias,
+        List<Cargo> cargos, List<CartaoConferencia> conferidos, ResultadoConciliacao conciliacao,
+        IReadOnlyDictionary<Guid, IReadOnlySet<DateOnly>> dispensas,
         ParametrosContrato parametros, DateTimeOffset agora, List<ErroImportacao> avisos, CancellationToken ct)
     {
         var colaboradores = donoPorPagina.Values.DistinctBy(c => c.Id).ToDictionary(c => c.Id);
-        var dispensas = ocorrencias
-            .Where(o => o.Tratamento == Tratamento.Dispensa)
-            .GroupBy(o => o.ColaboradorId)
-            .ToDictionary(g => g.Key, g => (IReadOnlySet<DateOnly>)g.Select(o => o.DataInicio).ToHashSet());
         var cartaoDe = conferidos.GroupBy(c => c.ColaboradorId).ToDictionary(g => g.Key, g => g.MinBy(c => c.Pagina)!);
         var conferidas = new List<LinhaConferida>();
         var cargosUsados = new List<Cargo>();
@@ -513,6 +522,21 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         db.LinhasMedicao.RemoveRange(porColaborador.Values.Where(l => !comAjuste.Contains(l.Id)));
         return conferidas;
     }
+
+    /// <summary>Por colaborador, as datas em que a ausência ficou com tratamento Dispensa (Q5): D5 no montador, R01/R03 nas regras.</summary>
+    private static Dictionary<Guid, IReadOnlySet<DateOnly>> DispensasPorColaborador(List<Ocorrencia> ocorrencias) =>
+        ocorrencias
+            .Where(o => o.Tratamento == Tratamento.Dispensa)
+            .GroupBy(o => o.ColaboradorId)
+            .ToDictionary(g => g.Key, g => (IReadOnlySet<DateOnly>)g.Select(o => o.DataInicio).ToHashSet());
+
+    /// <summary>R14 "colaborador não medido": mesmo critério do PONTO_CPF_SEM_POSTO (nem confirmado nem sugerido).</summary>
+    private static List<CartaoSemLinha> CartoesSemLinha(
+        ResultadoLeituraPonto ponto, Dictionary<int, Colaborador> donoPorPagina, HashSet<Guid> citados) =>
+        ponto.Cartoes
+            .Where(c => donoPorPagina.TryGetValue(c.Pagina, out var dono) && !citados.Contains(dono.Id))
+            .Select(c => new CartaoSemLinha(donoPorPagina[c.Pagina].Id, c.Pagina))
+            .ToList();
 
     /// <summary>
     /// DiaPonto.CoberturaColaboradorId: quem o nome lido NAQUELE dia aponta ("Cob.:" → o substituto; "Sub.:" → o titular).

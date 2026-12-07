@@ -4,6 +4,7 @@ using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Importacao;
 using MedicaoSollo.Infrastructure.Conferencia;
+using MedicaoSollo.Infrastructure.Conferencia.Regras;
 using MedicaoSollo.Infrastructure.Importacao.Planilha;
 using MedicaoSollo.Infrastructure.Importacao.Ponto;
 using MedicaoSollo.Infrastructure.Importacao.Processador;
@@ -180,7 +181,17 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
             saida.WriteLine($"R19 (b) fora da tabela do cargo: {Contagem(linhas.SelectMany(l => l.ValoresCargo).Select(d => d.Campo.ToString()))}");
             saida.WriteLine($"Linhas com glosa: {linhas.Count(l => l.Linha.Glosa > 0)}; com VA abaixo do lançado: " +
                             $"{linhas.Count(l => l.Linha.VaDias < (todas.First(t => t.LinhaPlanilha == l.Linha.LinhaPlanilha).Calculados.DiasVa ?? 0))}");
+
+            // Passo 5: pendências e avisos por regra (sem dispensas: exigem e-mail confirmado pela fiscalização).
+            var semLinha = conferidos.Where(c => !c.TemLinhaNaPlanilha).Select(c => new CartaoSemLinha(c.ColaboradorId, c.Pagina)).ToList();
+            var geradas = GeradorPendencias.Gerar(new EntradaRegras(
+                mes, linhas, conciliacao.Achados, new Dictionary<Guid, IReadOnlySet<DateOnly>>(), semLinha));
+            saida.WriteLine($"Pendências (P) por regra: {Contagem(geradas.Where(g => g.Severidade == Severidade.Pendencia).Select(Rotulo))}");
+            saida.WriteLine($"Avisos (A) por regra: {Contagem(geradas.Where(g => g.Severidade == Severidade.Aviso).Select(Rotulo))}");
+            saida.WriteLine($"Colaboradores com alguma pendência (P): {geradas.Where(g => g.Severidade == Severidade.Pendencia).Select(g => g.ColaboradorId).Distinct().Count()}");
             return linhas.Count;
+
+            static string Rotulo(PendenciaGerada g) => g.Variante is null ? g.Regra.ToString() : $"{g.Regra}:{g.Variante}";
         }
     }
 

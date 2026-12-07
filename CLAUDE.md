@@ -163,6 +163,21 @@ tests/MedicaoSollo.Tests/
   proposta do Conferidor (tira a cobertura não comprovada, depois sobe a falta); faturado abaixo do ponto = aviso, sem proposta.
   A linha é atualizada no lugar por (competência, colaborador), o id fica estável.
 
+## Pendências (etapa 3a, passo 5)
+
+- Código em `Infrastructure/Conferencia/Regras/`: uma classe pequena por regra (ou grupo), que devolve `PendenciaGerada`;
+  `GeradorPendencias` roda todas; `ReconciliadorPendencias` aplica a identidade da docs/02 seção 3.8.
+- Texto padrão **sem nome nem CPF** (só datas, linha da planilha, página e valores); datas `dd/MM/yyyy`, números em pt-BR.
+- Chave (`ChavePendencia`): `R01|{colaboradorId}|2026-11-03`. Com variante: `R09:a-mais|…|`. Datas na chave só nas regras
+  por dia ou período (Q4, `CatalogoRegras.ChaveComDatas`); por colaborador, ficam fora. Variantes: R09 `a-mais` (P) e
+  `abaixo` (A); R14 `sem-cartao` e `sem-linha`; R19 `calculo` e `tabela` (A).
+- Reprocessar: chave que continua mantém status e interações (conteúdo atualizado; `AtualizadaEm` só se mudou); chave que
+  sumiu com `Aberta`/`Respondida` → `ResolvidaPorReprocessamento`; resolvida que volta reabre a mesma linha (conta como
+  nova); manuais (chave nula) nunca são tocadas. Contagens em `Processamento.Contagens.Pendencias` (jsonb).
+- R01 exclui as datas com dispensa (R03: só glosa) e traz `GlosaSugerida` = E ÷ dias do mês, a 2 casas.
+- Seção do ofício pelo mapa da seção 3.8; R14, R16, R19 e R20 usam `CatalogoRegras.SecaoProvisoria` (2) até a
+  coordenação definir. O ofício leva só severidade Pendência.
+
 ## Convenções de código
 
 - Ids: `Guid.CreateVersion7()` gerado no código; o EF está com `ValueGenerated.Never` (ver `ConvencoesModelo`).
