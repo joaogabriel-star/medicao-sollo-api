@@ -394,6 +394,14 @@ public sealed class ProcessadorCompetenciaTests(ApiFixture fixture, ITestOutputH
         r01.ShouldAllBe(p => p.SecaoOficio == 3 && p.GlosaSugerida > 0);
         pendencias.ShouldNotContain(p => p.Texto.Contains("ALFA", StringComparison.OrdinalIgnoreCase)); // sem nome no texto
 
+        // Documentos de Alfa: o atestado do dia 4 está ligado à pág. 3, mas só sugerida (R08 cita a página); a compensação
+        // do dia 5 não tem o e-mail da chefia (R04); o abono do dia 11 não tem e-mail de dispensa (R02, além da R01).
+        var r08 = pendencias.Single(p => p.Regra == RegraId.R08 && p.ColaboradorId == alfaId);
+        r08.Datas.Single().Day.ShouldBe(4);
+        r08.Texto.ShouldContain("pág. 3");
+        pendencias.Single(p => p.Regra == RegraId.R04 && p.ColaboradorId == alfaId).Datas.Single().Day.ShouldBe(5);
+        pendencias.Single(p => p.Regra == RegraId.R02 && p.ColaboradorId == alfaId).Datas.Single().Day.ShouldBe(11);
+
         // Antes de reprocessar: a Sollo respondeu a R06, e há uma pendência automática antiga cuja chave não volta.
         await fixture.NoBancoAsync(async db =>
         {

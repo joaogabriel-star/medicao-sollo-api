@@ -175,6 +175,12 @@ tests/MedicaoSollo.Tests/
   sumiu com `Aberta`/`Respondida` → `ResolvidaPorReprocessamento`; resolvida que volta reabre a mesma linha (conta como
   nova); manuais (chave nula) nunca são tocadas. Contagens em `Processamento.Contagens.Pendencias` (jsonb).
 - R01 exclui as datas com dispensa (R03: só glosa) e traz `GlosaSugerida` = E ÷ dias do mês, a 2 casas.
+- Documentos (`RegrasDocumento`), por período contínuo (folga ≤ 3 dias, `VinculadorAnexos.Periodos`), só para quem tem
+  linha na medição: **só página CONFIRMADA comprova**; com página só sugerida, a pendência sai e cita a página.
+  R02 = abono (exige e-mail de dispensa) sem cobertura e sem dispensa; R04 = compensação sem acordo/e-mail; R08 = demais
+  documentos exigidos (coberta ou não); R15 = demissão da planilha no mês sem página confirmada como TRCT.
+- R10 não gera pendência própria: meio período com batida não é ausência (nada); dois meios períodos ou meio período sem
+  batida (Q24, Q27.2) já viram dia de ausência no `AvaliadorDias` e caem na R01; o atestado sai na R08.
 - Seção do ofício pelo mapa da seção 3.8; R14, R16, R19 e R20 usam `CatalogoRegras.SecaoProvisoria` (2) até a
   coordenação definir. O ofício leva só severidade Pendência.
 

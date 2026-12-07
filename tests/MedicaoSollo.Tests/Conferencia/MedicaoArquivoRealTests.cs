@@ -98,6 +98,24 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
             })
             .ToList();
         var conciliacao = ConciliadorCoberturas.Conciliar(competenciaId, conferidos);
+
+        // Ocorrências e páginas anexas, como o processador. Em memória ninguém confirmou página: todas ficam sugeridas
+        // (ou sem dono), então nenhum documento comprova e as R08 mostram o pior caso, antes da T03.
+        var paginasAnexas = DecisoesPaginas.Aplicar(
+                VinculadorPaginas.Sugerir(
+                    ponto.PaginasNaoCartao,
+                    ponto.Cartoes.Where(c => donoPorPagina.ContainsKey(c.Pagina)).Select(c => new CartaoComDono(c.Pagina, donoPorPagina[c.Pagina].Id)).ToList(),
+                    colaboradores.Select(c => new CandidatoColaborador(c.Id, c.Nome, c.Cpf, c.Matriculas, c.NomesAlternativos)).ToList()).Itens,
+                new Dictionary<int, DecisaoPaginaAnexa>())
+            .Select(i => i.Criar(competenciaId, Guid.Empty))
+            .ToList();
+        var ocorrencias = conferidos
+            .SelectMany(c => GeradorOcorrencias.Gerar(competenciaId, c.ColaboradorId, c.Pagina, c.Dias, new Dictionary<DateOnly, Guid>()))
+            .ToList();
+        ConciliadorCoberturas.AplicarNasOcorrencias(ocorrencias, conciliacao);
+        var lidas = ponto.PaginasNaoCartao.ToDictionary(p => p.Pagina);
+        VinculadorAnexos.Ligar(ocorrencias, paginasAnexas.Select(p => AnexoCandidato.De(p, lidas)).OfType<AnexoCandidato>().ToList());
+        var anexos = paginasAnexas.ToDictionary(p => p.Id, p => new AnexoResumo(p.PaginaInicial, p.Status == StatusVinculo.Confirmado));
         cronometro.Stop();
 
         saida.WriteLine($"Leitura + conferência em memória: {cronometro.ElapsedMilliseconds} ms (sem o cálculo das linhas)");
@@ -184,8 +202,18 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
 
             // Passo 5: pendências e avisos por regra (sem dispensas: exigem e-mail confirmado pela fiscalização).
             var semLinha = conferidos.Where(c => !c.TemLinhaNaPlanilha).Select(c => new CartaoSemLinha(c.ColaboradorId, c.Pagina)).ToList();
+            var medidos = linhas.Select(l => l.Linha.ColaboradorId).ToHashSet();
+            var desligamentos = todas
+                .Where(l => l.StatusVinculo == StatusVinculo.Confirmado && medidos.Contains(l.ColaboradorId!.Value)
+                            && l.Demissao is { } d && d >= mes.PrimeiroDia && d <= mes.UltimoDia)
+                .Select(l => new Desligamento(l.ColaboradorId!.Value, l.LinhaPlanilha, l.Demissao!.Value))
+                .ToList();
             var geradas = GeradorPendencias.Gerar(new EntradaRegras(
-                mes, linhas, conciliacao.Achados, new Dictionary<Guid, IReadOnlySet<DateOnly>>(), semLinha));
+                mes, linhas, conciliacao.Achados, new Dictionary<Guid, IReadOnlySet<DateOnly>>(), semLinha,
+                ocorrencias, anexos, desligamentos, new HashSet<Guid>()));
+            var r08 = geradas.Where(g => g.Regra == RegraId.R08).ToList();
+            saida.WriteLine($"R08: {r08.Count} períodos, {r08.Count(g => g.Texto.Contains("página sugerida"))} com página sugerida " +
+                            $"(comprovam quando a fiscalização confirmar); demissões no mês: {desligamentos.Count}");
             saida.WriteLine($"Pendências (P) por regra: {Contagem(geradas.Where(g => g.Severidade == Severidade.Pendencia).Select(Rotulo))}");
             saida.WriteLine($"Avisos (A) por regra: {Contagem(geradas.Where(g => g.Severidade == Severidade.Aviso).Select(Rotulo))}");
             saida.WriteLine($"Colaboradores com alguma pendência (P): {geradas.Where(g => g.Severidade == Severidade.Pendencia).Select(g => g.ColaboradorId).Distinct().Count()}");

@@ -153,8 +153,20 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             competencia.Id, mes, linhas, donoPorPagina, cargos, conferidos, conciliacao, dispensas, parametros, agora, avisosPlanilha, ct);
 
         // Passo 7: regras e pendências, com a identidade da seção 3.8 (as manuais nunca são tocadas).
+        var medidos = linhasConferidas.Select(l => l.Linha.ColaboradorId).ToHashSet();
         var geradas = GeradorPendencias.Gerar(new EntradaRegras(
-            mes, linhasConferidas, conciliacao.Achados, dispensas, CartoesSemLinha(ponto, donoPorPagina, citados)));
+            mes, linhasConferidas, conciliacao.Achados, dispensas, CartoesSemLinha(ponto, donoPorPagina, citados),
+            ocorrencias,
+            paginasAnexas.ToDictionary(p => p.Id, p => new AnexoResumo(p.PaginaInicial, p.Status == StatusVinculo.Confirmado)),
+            linhas
+                .Where(l => l.StatusVinculo == StatusVinculo.Confirmado && l.ColaboradorId is { } id && medidos.Contains(id)
+                            && l.Demissao is { } d && d >= mes.PrimeiroDia && d <= mes.UltimoDia)
+                .Select(l => new Desligamento(l.ColaboradorId!.Value, l.LinhaPlanilha, l.Demissao!.Value))
+                .ToList(),
+            paginasAnexas
+                .Where(p => p.Status == StatusVinculo.Confirmado && p.TipoAnexo == TipoAnexo.Trct && p.ColaboradorId is not null)
+                .Select(p => p.ColaboradorId!.Value)
+                .ToHashSet()));
         var existentes = await db.Pendencias
             .Where(p => p.CompetenciaId == competencia.Id && p.ChaveIdentidade != null)
             .ToListAsync(ct);
