@@ -52,8 +52,11 @@ public static class VinculadorPaginas
 
         var sugestoes = paginas
             .OrderBy(p => p.Pagina)
-            .Select(p => SugerirPagina(p, preparados, paginasDeCartao))
+            .Select(p => SugerirPorTexto(p, preparados))
             .ToList();
+
+        AplicarOrdemAlfabetica(sugestoes, preparados);
+        AplicarPosicao(sugestoes, paginasDeCartao);
 
         var itens = Agrupar(sugestoes);
         var avisos = itens
@@ -65,7 +68,7 @@ public static class VinculadorPaginas
         return new ResultadoVinculoPaginas(sugestoes, itens, avisos);
     }
 
-    private static SugestaoPagina SugerirPagina(PaginaNaoCartao pagina, List<Preparado> candidatos, List<CartaoComDono> cartoes)
+    private static SugestaoPagina SugerirPorTexto(PaginaNaoCartao pagina, List<Preparado> candidatos)
     {
         var ambigua = false;
 
@@ -93,16 +96,173 @@ public static class VinculadorPaginas
 
                 ambigua |= achados.Count > 1;
             }
-        }
 
-        // Posição: entre dois cartões, o dono do cartão anterior (em agosto, nunca acontece).
-        var anterior = cartoes.LastOrDefault(c => c.Pagina < pagina.Pagina);
-        if (anterior is not null && cartoes.Any(c => c.Pagina > pagina.Pagina))
-        {
-            return new SugestaoPagina(pagina.Pagina, pagina.TemTexto, anterior.ColaboradorId, OrigemSugestao.Posicao, ambigua);
+            // Busca tolerante (Conferidor): só com dono único; empate = sem sugestão.
+            var pagina2 = PaginaPreparada.De(texto);
+            var aproximados = MelhoresPorBuscaTolerante(candidatos, pagina2);
+            if (aproximados.Count == 1)
+            {
+                return new SugestaoPagina(pagina.Pagina, true, aproximados[0], OrigemSugestao.NomeAproximado, false);
+            }
+
+            ambigua |= aproximados.Count > 1;
         }
 
         return new SugestaoPagina(pagina.Pagina, pagina.TemTexto, null, null, ambigua);
+    }
+
+    /// <summary>Nota de uma palavra do nome na página: 1 igual; 0,8 com uma letra errada (5+ letras); 0,7 colada; 0 não achou.</summary>
+    private static double NotaDaPalavra(string palavra, PaginaPreparada pagina)
+    {
+        if (pagina.Palavras.Contains(palavra))
+        {
+            return 1;
+        }
+
+        if (palavra.Length >= 5)
+        {
+            foreach (var w in pagina.Palavras)
+            {
+                if (Math.Abs(w.Length - palavra.Length) <= 1 && w[0] == palavra[0] && DistanciaAteUm(w, palavra))
+                {
+                    return 0.8;
+                }
+            }
+
+            if (pagina.Colada.Contains(palavra, StringComparison.Ordinal))
+            {
+                return 0.7;
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>Candidatos de maior nota que passam na regra de aceitação do Conferidor (vários = empate).</summary>
+    private static List<Guid> MelhoresPorBuscaTolerante(List<Preparado> candidatos, PaginaPreparada pagina)
+    {
+        var melhores = new List<Guid>();
+        var melhor = 0.0;
+        foreach (var c in candidatos)
+        {
+            if (c.Palavras.Count == 0)
+            {
+                continue;
+            }
+
+            var notas = c.Palavras.Select(p => NotaDaPalavra(p, pagina)).ToList();
+            var nota = notas.Sum() / notas.Count;
+            var aceita = (notas[0] > 0 && nota >= 0.6 && notas.Count >= 2) || nota >= 0.85;
+            if (!aceita)
+            {
+                continue;
+            }
+
+            if (nota > melhor + 1e-9)
+            {
+                melhor = nota;
+                melhores = [c.Id];
+            }
+            else if (Math.Abs(nota - melhor) <= 1e-9)
+            {
+                melhores.Add(c.Id);
+            }
+        }
+
+        return melhores;
+    }
+
+    /// <summary>Distância de edição ≤ 1 (uma troca, inserção ou remoção), sem alocar matriz.</summary>
+    private static bool DistanciaAteUm(string a, string b)
+    {
+        if (a == b)
+        {
+            return true;
+        }
+
+        if (a.Length < b.Length)
+        {
+            (a, b) = (b, a);
+        }
+
+        var i = 0;
+        while (i < b.Length && a[i] == b[i])
+        {
+            i++;
+        }
+
+        return a.Length == b.Length
+            ? a.AsSpan(i + 1).SequenceEqual(b.AsSpan(i + 1))
+            : a.AsSpan(i + 1).SequenceEqual(b.AsSpan(i));
+    }
+
+    /// <summary>
+    /// Escaneada entre duas páginas do MESMO dono, num arquivo em ordem alfabética (≥ 80% dos pares de páginas com dono
+    /// em ordem, com mais de 4 páginas) → OrdemAlfabetica. Faixas com vários candidatos não geram sugestão.
+    /// </summary>
+    private static void AplicarOrdemAlfabetica(List<SugestaoPagina> sugestoes, List<Preparado> candidatos)
+    {
+        var nomes = candidatos.ToDictionary(c => c.Id, c => c.NomeLimpo);
+        var comDono = sugestoes.Where(s => s.ColaboradorId is not null && nomes.ContainsKey(s.ColaboradorId.Value)).ToList();
+        if (comDono.Count <= 4)
+        {
+            return;
+        }
+
+        var pares = comDono.Count - 1;
+        var emOrdem = Enumerable.Range(1, pares)
+            .Count(i => string.CompareOrdinal(nomes[comDono[i].ColaboradorId!.Value], nomes[comDono[i - 1].ColaboradorId!.Value]) >= 0);
+        if (emOrdem / (double)pares < 0.8)
+        {
+            return;
+        }
+
+        for (var i = 0; i < sugestoes.Count; i++)
+        {
+            var s = sugestoes[i];
+            if (s.TemTexto || s.ColaboradorId is not null)
+            {
+                continue;
+            }
+
+            var antes = comDono.LastOrDefault(d => d.Pagina < s.Pagina);
+            var depois = comDono.FirstOrDefault(d => d.Pagina > s.Pagina);
+            if (antes is not null && depois is not null && antes.ColaboradorId == depois.ColaboradorId)
+            {
+                sugestoes[i] = s with { ColaboradorId = antes.ColaboradorId, Origem = OrigemSugestao.OrdemAlfabetica };
+            }
+        }
+    }
+
+    /// <summary>Posição: entre dois cartões, o dono do cartão anterior (último recurso; em agosto, nunca acontece).</summary>
+    private static void AplicarPosicao(List<SugestaoPagina> sugestoes, List<CartaoComDono> cartoes)
+    {
+        for (var i = 0; i < sugestoes.Count; i++)
+        {
+            var s = sugestoes[i];
+            if (s.ColaboradorId is not null)
+            {
+                continue;
+            }
+
+            var anterior = cartoes.LastOrDefault(c => c.Pagina < s.Pagina);
+            if (anterior is not null && cartoes.Any(c => c.Pagina > s.Pagina))
+            {
+                sugestoes[i] = s with { ColaboradorId = anterior.ColaboradorId, Origem = OrigemSugestao.Posicao };
+            }
+        }
+    }
+
+    private sealed class PaginaPreparada
+    {
+        public required HashSet<string> Palavras { get; init; }
+        public required string Colada { get; init; }
+
+        public static PaginaPreparada De(string textoLimpo)
+        {
+            var palavras = textoLimpo.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return new PaginaPreparada { Palavras = palavras.ToHashSet(StringComparer.Ordinal), Colada = string.Concat(palavras) };
+        }
     }
 
     /// <summary>Junta páginas consecutivas com o mesmo dono sugerido; a origem do item é a mais confiável do grupo.</summary>
@@ -131,6 +291,10 @@ public static class VinculadorPaginas
         public Preparado(CandidatoColaborador candidato)
         {
             Id = candidato.Id;
+            NomeLimpo = TextoPdf.Limpar(candidato.Nome);
+            Palavras = NomeLimpo.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Where(p => p.Length > 1 && !Conectivos.Contains(p) && p != "D")
+                .ToList();
             Cpf = candidato.Cpf is null ? null : InterpretadorPonto.CpfCanonico(candidato.Cpf);
 
             // Mesma limpeza do texto da página: sem acento, maiúsculas, pontuação vira espaço ("M." → "M").
@@ -148,6 +312,10 @@ public static class VinculadorPaginas
         }
 
         public Guid Id { get; }
+        public string NomeLimpo { get; } = string.Empty;
+
+        /// <summary>Palavras do nome para a busca tolerante: mais de 1 letra, sem conectivos (DE, DA, DO, DAS, DOS, E, D).</summary>
+        public List<string> Palavras { get; } = [];
         public string? Cpf { get; }
         public List<string> NomesCompletos { get; }
         public (string Primeiro, string Ultimo)? PrimeiroEUltimo { get; }

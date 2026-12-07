@@ -105,6 +105,81 @@ public sealed class VinculadorPaginasTests
     }
 
     [Fact]
+    public void Busca_tolerante_aceita_uma_letra_errada_com_dono_unico()
+    {
+        // BETA bate, EXEMPLER tem uma letra errada (0,8), TESTES não aparece: (1 + 0,8 + 0) / 3 = 0,6. Não é NomeParcial.
+        var r = VinculadorPaginas.Sugerir([Pagina(280, "DECLARO QUE BETA EXEMPLER ESTEVE PRESENTE")], Cartoes, Candidatos);
+
+        var p = r.Paginas.Single();
+        p.ColaboradorId.ShouldBe(Beta.Id);
+        p.Origem.ShouldBe(OrigemSugestao.NomeAproximado);
+    }
+
+    [Fact]
+    public void Busca_tolerante_com_empate_nao_sugere_e_marca_ambigua()
+    {
+        var r = VinculadorPaginas.Sugerir([Pagina(281, "ALFA FICTICIA E GAMA FICTICIO")], Cartoes, Candidatos);
+
+        var p = r.Paginas.Single();
+        p.ColaboradorId.ShouldBeNull();
+        p.Ambigua.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Busca_tolerante_exige_o_primeiro_nome_ou_nota_alta()
+    {
+        // Só EXEMPLAR e TESTES, sem o 1º nome (BETA): nota 0,67, e sem o 1º nome a regra não aceita.
+        var r = VinculadorPaginas.Sugerir([Pagina(282, "EXEMPLAR DOS TESTES")], Cartoes, Candidatos);
+
+        r.Paginas.Single().ColaboradorId.ShouldBeNull();
+    }
+
+    private static readonly CandidatoColaborador[] Alfabeticos =
+    [
+        new(Guid.NewGuid(), "ANA TESTE UM", "200.000.001-XX", [], []),
+        new(Guid.NewGuid(), "BIA TESTE DOIS", "200.000.002-XX", [], []),
+        new(Guid.NewGuid(), "CAIO TESTE TRES", "200.000.003-XX", [], []),
+        new(Guid.NewGuid(), "DUDA TESTE QUATRO", "200.000.004-XX", [], []),
+        new(Guid.NewGuid(), "EVA TESTE CINCO", "200.000.005-XX", [], []),
+    ];
+
+    private static PaginaNaoCartao PaginaDe(int numero, int candidato) =>
+        Pagina(numero, $"DOCUMENTO DE {candidato}", Alfabeticos[candidato].Cpf!);
+
+    [Fact]
+    public void Escaneada_entre_duas_paginas_do_mesmo_dono_em_arquivo_alfabetico_ganha_ordem_alfabetica()
+    {
+        PaginaNaoCartao[] paginas =
+        [
+            PaginaDe(300, 0), PaginaDe(301, 1), Pagina(302, ""), PaginaDe(303, 1), PaginaDe(304, 2),
+            Pagina(305, ""), PaginaDe(306, 3), PaginaDe(307, 4), Pagina(308, ""),
+        ];
+
+        var r = VinculadorPaginas.Sugerir(paginas, [], Alfabeticos);
+
+        var entre = r.Paginas.Single(p => p.Pagina == 302);
+        entre.ColaboradorId.ShouldBe(Alfabeticos[1].Id);
+        entre.Origem.ShouldBe(OrigemSugestao.OrdemAlfabetica);
+        r.Paginas.Single(p => p.Pagina == 305).ColaboradorId.ShouldBeNull(); // vizinhos diferentes: faixa, não sugere
+        r.Paginas.Single(p => p.Pagina == 308).ColaboradorId.ShouldBeNull(); // sem vizinho depois
+        // Pág. 301, 302 e 303 viram um item só, com a origem mais confiável do grupo.
+        r.Itens.Single(i => i.PaginaInicial == 301).PaginaFinal.ShouldBe(303);
+    }
+
+    [Fact]
+    public void Arquivo_fora_de_ordem_alfabetica_nao_gera_sugestao_para_escaneadas()
+    {
+        PaginaNaoCartao[] paginas =
+        [
+            PaginaDe(300, 4), PaginaDe(301, 3), Pagina(302, ""), PaginaDe(303, 3), PaginaDe(304, 2), PaginaDe(305, 1), PaginaDe(306, 0),
+        ];
+
+        var r = VinculadorPaginas.Sugerir(paginas, [], Alfabeticos);
+
+        r.Paginas.Single(p => p.Pagina == 302).ColaboradorId.ShouldBeNull();
+    }
+
+    [Fact]
     public void Item_vira_pagina_anexa_sugerida()
     {
         var competencia = Guid.NewGuid();

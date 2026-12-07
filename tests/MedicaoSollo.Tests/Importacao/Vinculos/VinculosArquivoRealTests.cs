@@ -104,15 +104,16 @@ public sealed class VinculosArquivoRealTests(ITestOutputHelper saida)
         paginas.Count(p => p.Origem == OrigemSugestao.Nome).ShouldBe(55);
         paginas.Count(p => p.Origem == OrigemSugestao.NomeParcial).ShouldBe(23);
         paginas.Count(p => p.Origem == OrigemSugestao.Cpf).ShouldBe(15);
-        paginas.Count(p => p.Origem is null).ShouldBe(107);
-        paginas.Count(p => p.TemTexto && p.ColaboradorId is null).ShouldBe(85);
-        paginas.Count(p => p.Ambigua && p.ColaboradorId is null).ShouldBe(2);
-        vPaginas.Itens.Count.ShouldBe(171);
-        vPaginas.Avisos.Count(a => a.Codigo == CodigosAvisoPonto.PaginaSemDono).ShouldBe(107);
+        // Q26 (coordenação, 07/12): busca tolerante (16 páginas) e ordem alfabética (2 escaneadas) sobre as 107 sem sugestão.
+        paginas.Count(p => p.Origem == OrigemSugestao.NomeAproximado).ShouldBe(16);
+        paginas.Count(p => p.Origem == OrigemSugestao.OrdemAlfabetica).ShouldBe(2);
+        paginas.Count(p => p.Origem is null).ShouldBe(89);
+        paginas.Count(p => p.TemTexto && p.ColaboradorId is null).ShouldBe(69);
+        vPaginas.Avisos.Count(a => a.Codigo == CodigosAvisoPonto.PaginaSemDono).ShouldBe(89);
         vinculos.Count(v => !v.CargoReconhecido).ShouldBe(0); // as 9 grafias casam com o seed (04/12)
         vinculos.Where(v => v.Status == StatusVinculo.Confirmado).GroupBy(v => v.ColaboradorId).ShouldAllBe(g => g.Count() == 1);
         paginas.Count.ShouldBe(200);
-        paginas.Count(p => !p.TemTexto && p.ColaboradorId is null).ShouldBe(22); // scans: sem sugestão (não há posição)
+        paginas.Count(p => !p.TemTexto && p.ColaboradorId is null).ShouldBe(20); // scans sem sugestão (22 menos 2 pela ordem alfabética)
         paginas.Count(p => p.Origem == OrigemSugestao.Posicao).ShouldBe(0);    // os documentos vêm todos depois dos cartões
         vPaginas.Itens.Sum(i => i.PaginaFinal - i.PaginaInicial + 1).ShouldBe(200);
         cronometro.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));

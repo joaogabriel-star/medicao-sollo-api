@@ -113,6 +113,11 @@ tests/MedicaoSollo.Tests/
   fica `null` (D2: nunca inventar) com o aviso `PONTO_ADMISSAO_AUSENTE`; `Colaborador.Admissao` é `DateOnly?`.
 - Reprocessar mantém: confirmação manual de linha (pelo nome alternativo, com autor e data originais, D6) e decisões de página, guardadas
   por (contrato, SHA-256 do PDF, página). Um item de página é partido quando as decisões das suas páginas divergem (`DecisoesPaginas`).
+- Dono sugerido das páginas anexas (`VinculadorPaginas`, docs/02 seção 3.5-A), parando no primeiro nível com resultado único:
+  Cpf → Nome → NomeParcial → `NomeAproximado` (busca tolerante do Conferidor; empate = sem sugestão) → `OrdemAlfabetica`
+  (escaneada entre duas páginas do mesmo dono, arquivo com ≥ 80% dos pares em ordem) → Posicao. A ordem do enum `OrigemSugestao`
+  é a da confiança (o item agrupado usa a menor). Data na página fica para a etapa 3.
+- `COMPARECIMENTO DP` → `TipoOcorrencia.ComparecimentoDp` (meio período, sem documento exigido).
 - `PONTO_CPF_SEM_POSTO` só para o cartão cujo colaborador não está confirmado nem sugerido em nenhuma linha da planilha.
 - `PONTO_PERIODO_DIVERGENTE` é **um único erro por arquivo** (contagem + até 3 páginas de exemplo), com `Local = "Ponto"`.
 - `confirmar-lote` (`SelecaoLote`): confirma a linha `Sugerido` só com **um único candidato** de similaridade ≥ mínimo, sem outra linha
