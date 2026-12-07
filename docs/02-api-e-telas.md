@@ -136,9 +136,10 @@ type StatusPendencia =
   | "AceitaPelaFiscalizacao"    // dispensada com justificativa (seção 6.1 do escopo)
   | "ResolvidaPorReprocessamento"; // sumiu depois de a Sollo reenviar os arquivos corrigidos
 
-type IndicadorImr =
-  | "Cobertura" | "Cracha" | "GestaoJornada" | "AtrasoVerbas"
-  | "ExposicaoInformacao" | "DocumentacaoNaoApresentada" | "ControlePonto";
+type IndicadorImr =             // modelo oficial do IMR (docs/01, D29 e seção 6)
+  | "Cobertura" | "Cracha" | "GestaoJornada" | "DocumentacaoTrabalhista" | "AtrasoVerbas"
+  | "ExposicaoInformacao" | "DocumentacaoNaoApresentada" | "ControlePonto"
+  | "PoliticaAssedio" | "ReservaVagas" | "QualificacaoTecnica" | "Lgpd";
 ```
 
 ---

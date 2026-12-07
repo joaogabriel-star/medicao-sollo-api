@@ -34,11 +34,12 @@ O projeto é entregue em fases. Cada fase usa a anterior como base e **o modelo 
 | **Papel da fiscalização** | Confere tudo com apoio das regras | Confirma o que a preposta anexou | Revisa **só as exceções** e os casos graves | Igual à Fase 3 |
 | **Perfil Sollo** | Existe no sistema, **sem usuários ativos** (parâmetro `solloOperaEnvio = false`) | **Continua sem operar o envio.** A preposta ganha um acesso **só para anexar documentos nos colaboradores** (mecanismo a definir no início da Fase 2) | **Ativo** (parâmetro `solloOperaEnvio = true`) | Ativo |
 
+- **Fase 1 imediata = Conferidor de Faturamento (D27).** Enquanto o sistema não tem as regras, a fiscalização confere com o Conferidor, que roda só no computador de quem usa. O sistema assume a Fase 1 quando a etapa 3 estiver pronta, e o piloto compara os dois no mesmo mês.
 - **Fase 1 = MVP.** Tudo o que é difícil entra aqui: leitor do PDF, importador da planilha atual, regras R01–R19, cálculos C01–C06, IMR e a minuta do ofício. **Pronta quando** a medição de um mês real anonimizado gerar no sistema um ofício equivalente ao manual (o Ofício 33 é o gabarito).
 - **Fase 2.** A **preposta** (colaboradora da Sollo que trabalha no prédio) anexa **cada atestado e documento direto no colaborador** a que ele se refere. Assim, a conferência fica mais fácil, porque o documento já está na pessoa. Ela **não** envia a planilha, não processa e não envia a competência: isso continua com a fiscalização. A forma de acesso dela (um perfil próprio de preposta ou uma permissão limitada) e se ela também responde pendências no sistema são decididas no início da Fase 2. A preposta usa a rede interna e tem conta `@cidades.gov.br` (D20), então o acesso não é um impedimento.
 - **Fase 3.** **A Sollo entra no sistema** (parâmetro `solloOperaEnvio = true`): envia os arquivos, vê a pré-checagem e responde pendências. A grade substitui a planilha mensal. A Sollo registra cada ocorrência (falta, atestado, cobertura aceita ou **recusada**, dispensa) **quando ela acontece**, e no dia 8 o mês já está quase pronto. O **PDF de ponto continua sendo a prova**, agora anexado **na ficha de cada colaborador**. O sistema confere o que a Sollo registrou contra o ponto, e essa conferência é um ponto de revisão (D21).
 - **Plano de piloto (D26).** Cada fase é testada por **um mês** antes de avançar:
-  1. **Fase 1 com um mês já fechado** (agosto/2026): o sistema deve gerar um ofício igual ou melhor que o Ofício 33;
+  1. **Fase 1 com um mês já fechado** (agosto/2026): o sistema deve gerar um ofício igual ou melhor que o Ofício 33 **e encontrar pelo menos os mesmos itens que o Conferidor** no mesmo mês (D27);
   2. se der certo, **Fase 1 no mês corrente**, em paralelo ao processo manual;
   3. se der certo, **Fase 2 no mês seguinte**; depois, **Fase 3 no próximo**, e assim por diante.
 - **Fase 4 (hipótese, a avaliar).** O Tirvu é um sistema de terceiro. Se ele oferecer API, o ponto pode entrar direto da fonte. Isso não contraria a D1: a D1 recusa um CSV **enviado pela Sollo**, que poderia ser alterado. Dados vindos do próprio Tirvu não passam pela Sollo. Depende de o Tirvu ter API e de a Sollo autorizar o acesso.
@@ -74,6 +75,9 @@ O projeto é entregue em fases. Cada fase usa a anterior como base e **o modelo 
 | D24 | **A Sollo pode ver a glosa e a medição**, porque precisa delas para acompanhar o pagamento. **Substitui** a restrição de valores decidida em 16/10. Para não desfazer o que já foi construído, o mecanismo `valoresRestritos` **continua no contrato da API**, mas passa a ser controlado por um parâmetro do contrato, `restringirValoresSollo`, com **padrão `false`**. Com `false`, a Sollo vê os mesmos valores que a fiscalização, em qualquer status. Vale também antes do fechamento: é a própria Sollo que preenche a planilha de medição (Q14) | João Gabriel, 30/11 |
 | D21 | Na Fase 3 a Sollo **continua registrando** as ocorrências e **anexa o PDF de ponto**. A comparação "registro da Sollo × ponto" é um ponto de revisão, não uma etapa a ser removida | João Gabriel, 30/11 |
 | D22 | **Cobertura recusada** (o substituto convidado recusou) **não tem efeito na glosa**. É só registro. A ausência do titular segue as regras normais: se ninguém cobriu e não há dispensa, R01 se aplica | João Gabriel, 30/11 |
+| D27 | **O Conferidor de Faturamento é a Fase 1 imediata e a especificação da etapa 3.** Uma integrante da equipe da COSEG fez uma ferramenta local (página HTML, sem servidor) que já confere a medição contra ponto, folha, pagamentos, VA/VT, FGTS, INSS, atestados e admissões/demissões, e gera planilha corrigida, relatório e ofício. Ela liberou o código e **trabalha no projeto**. Decisão (caminho A): a fiscalização **usa o Conferidor já**, como está, enquanto o sistema incorpora as regras dele na etapa 3 e acrescenta o que ele não tem (histórico, vários usuários, auditoria, Fases 2 e 3). Os dois **se completam**. As regras e as divergências estão no `docs/03`. "COMPARECIMENTO DP" passa a ser meio período **sem documento exigido**, como no Conferidor | João Gabriel, 07/12 |
+| D29 | **O IMR segue o modelo oficial do CA 22/2025** (o mesmo assinado para outubro/2026): 12 indicadores com peso leve (2), médio (5) ou grave (12) por ocorrência, faixas de 0% a 15% sobre a fatura, apuração mensal e não cumulativa, e glosa separada do IMR (seção 6 e C06). Substitui os "6 pontos" que tínhamos anotado. Confirma a D11 (66–74 = 8%) | Mayra e modelo do IMR, 07/12 |
+| D28 | **Escopo ampliado agora:** os documentos do pacote mensal que o Conferidor já confere entram no sistema: relação nominal VA/VT, folha de pagamento, comprovante de salários, comprovantes de VA e VT, FGTS (relação e guia), INSS/DCTFWeb, documentação de admissão e o **checklist do mês** (NF e certidões incluídas). Regras propostas R21 a R29 (`docs/03`, seção 3). Esses documentos têm salário e dados bancários: valem as mesmas regras de dados pessoais do ponto | João Gabriel, 07/12 |
 | D23 | **Hospedagem:** a TI permite hospedagem externa (Vercel, Railway, Supabase) **neste primeiro momento**, para facilitar atualizações e validar a ideia, **inclusive com dados reais** (Q10). Os **repositórios de código** continuam sem nenhum dado real (D8 vale para código, testes e mocks). No futuro, a TI pode oferecer um **banco de dados ou uma VM** do órgão. O código deve continuar **portátil**: API em contêiner Docker, PostgreSQL padrão (sem recursos exclusivos do Supabase) e armazenamento de arquivos atrás de uma interface (Supabase Storage hoje, disco ou outro serviço amanhã) | João Gabriel e TI, 30/11 |
 
 ---
@@ -213,7 +217,7 @@ Legenda de severidade: **P** = pendência (bloqueia o fechamento até ser sanada
 
 | ID | Regra | Sev. | Gera | Fonte |
 |---|---|---|---|---|
-| R01 | Ausência de dia inteiro com tratamento "Sem cobertura" (com a planilha atual, D18: ausência de dia inteiro no ponto sem `Cob.:` e sem dispensa ou compensação vinculada) | P | Pendência "ausência de cobertura", IMR 6 pts/dia, glosa do dia | Ofício 33 item 3; Anexo IV; TR 5.1.20 |
+| R01 | Ausência de dia inteiro com tratamento "Sem cobertura" (com a planilha atual, D18: ausência de dia inteiro no ponto sem `Cob.:` e sem dispensa ou compensação vinculada) | P | Pendência "ausência de cobertura", IMR 5 pts/dia (D29), glosa do dia | Ofício 33 item 3; Anexo IV; TR 5.1.20 |
 | R02 | Tratamento "Dispensa" sem anexo de e-mail da chefia imediata | P | Pendência "dispensa sem comprovação" | Ofício 33 itens 2.2–2.4 e 2.11; D13 |
 | R03 | Tratamento "Dispensa" com comprovação | — | **Glosa do dia** (D5), sem IMR. O fiscal registra "ciente" (D13) | D5; D13; TR 5.1.18 |
 | R04 | Compensação sem anexo do **e-mail da chefia autorizando a compensação** das horas (D25) | P | Pendência "compensação sem comprovação" | Ofício 33 item 2.5; TR 6.21–6.33 |
@@ -223,10 +227,10 @@ Legenda de severidade: **P** = pendência (bloqueia o fechamento até ser sanada
 | R08 | Ocorrência de atestado (no ponto ou na planilha) sem arquivo anexado | P | Pendência "atestado não localizado" | Ofício 33 itens 2.9 e 2.10; TR 5.1.19 |
 | R09 | Divergência planilha × ponto. Com a planilha atual (D18): os lançamentos L, M, N ou O do colaborador diferem do que o ponto mostra no mês. Com a grade da Fase 3: ocorrência só numa das fontes, ou com datas diferentes | P | Pendência "divergência planilha × ponto" | Ofício 33 item 2.7 |
 | R10 | Meio período abonado por atestado (fração 0,5): **não exige cobertura e não gera glosa** (D4, D14). Exige o anexo do atestado (R08). Se as ocorrências do mesmo dia somarem 1 (por exemplo, atestado de manhã e atestado à tarde), o dia é tratado como **dia inteiro**, e R01, R02 e R03 se aplicam. **Confirmado pela fiscalização (Q13):** dois atestados de comparecimento de meio período no mesmo dia caracterizam falta do dia e exigem cobertura ou dispensa | A/P | Nada, se for só meio período; pendência se o dia somar inteiro e não houver tratamento | D4; D14; Ofício 33 item 2.8 |
-| R11 | Saldo de banco de horas (B.Saldo do mês) **diferente de zero**, sem tolerância (D12), sem compensação formalizada | P | Pendência "saldo de horas", IMR 6 pts por colaborador | D12; Ofício 33 item 4; TR 5.1.14 (banco de horas proibido); Anexo IV |
+| R11 | Saldo de banco de horas (B.Saldo do mês) **diferente de zero**, sem tolerância (D12), sem compensação formalizada | P | Pendência "saldo de horas", IMR 5 pts por colaborador (D29) | D12; Ofício 33 item 4; TR 5.1.14 (banco de horas proibido); Anexo IV |
 | R12 | Dia trabalhado com carga 08:00 e só 2 batidas (sem registro de intervalo). **A partir da 3ª ocorrência** do mesmo colaborador, a pendência passa a ser marcada como **advertência** (janela de contagem e efeito: Q15) | P | Pendência "ausência de intervalo"; "advertência" a partir da 3ª | Ofício 33 item 4; Contrato 9.41 |
-| R13 | Cartão sem a linha de assinatura digital | P | Pendência "ponto sem assinatura", IMR 6 pts por funcionário | D1; Anexo IV (controle de ponto) |
-| R14 | Colaborador da aba `Postos` sem cartão de ponto, ou cartão MCID sem colaborador na aba | P | Pendência "ponto ausente" ou "colaborador não medido", IMR 6 pts | Anexo IV (controle de ponto) |
+| R13 | Cartão sem a linha de assinatura digital | P | Pendência "ponto sem assinatura", IMR 5 pts por funcionário (D29) | D1; Anexo IV (controle de ponto) |
+| R14 | Colaborador da aba `Postos` sem cartão de ponto, ou cartão MCID sem colaborador na aba | P | Pendência "ponto ausente" ou "colaborador não medido", IMR 5 pts (D29) | Anexo IV (controle de ponto) |
 | R15 | Data de demissão na competência sem TRCT anexado | P | Pendência "documentação demissional" | E-mails de 09/09 a 16/09; TR 6.37.1.16–20 |
 | R16 | Divergência cadastral planilha × ponto (nome, admissão, cargo, matrícula) | A | Aviso | Análise dos dados (33 nomes, 10 admissões, 1 cargo) |
 | R17 | Férias nos cargos Assistente Administrativo I e II e Assistente Técnico Especializado: **não exigem cobertura**. Nos demais cargos, R01 se aplica | — | Isenta R01 | TR 5.1.21.1 |
@@ -242,19 +246,24 @@ O sistema **sugere**; quem decide é a fiscalização. Os perfis Operador, Fisca
 
 Em ambos os casos, a **justificativa em texto é obrigatória**. O registro guarda o valor calculado, o valor ajustado, o autor e a data, e o ajuste aparece destacado na medição e no relatório. É assim que entram os "casos à parte" sem esconder a regra.
 
-**Pontos por indicador do IMR** (Anexo IV). São os valores padrão de `imrPontos`:
+**Pontos por indicador do IMR** (D29: modelo oficial do IMR do CA 22/2025, o mesmo usado em outubro/2026). Cada ocorrência vale o **peso** do indicador: **leve = 2, média = 5, grave = 12**. São os valores padrão de `imrPontos`:
 
-| Indicador | Pontos por ocorrência | Como conta | No MVP |
+| Indicador | Peso (pontos por ocorrência) | Como conta | No sistema |
 |---|---|---|---|
-| Cobertura | 6 | Por dia sem cobertura | Automático (R01) |
-| Crachá | 3 | Por ocorrência | Manual |
-| GestaoJornada | 6 | Por colaborador e ocorrência | Automático (R11) |
-| AtrasoVerbas | 10 | Por ocorrência | Manual |
-| ExposicaoInformacao | 10 | Por ocorrência | Manual |
-| DocumentacaoNaoApresentada | 6 | Por ocorrência | Manual |
-| ControlePonto | 6 | Por funcionário | Automático (R13, R14) |
+| Cobertura (disponibilização de cobertura) | 5 | Por dia sem cobertura | Automático (R01). Dispensa **não** gera pontos; férias isentas pela R17 também não |
+| Cracha (crachá e uniforme) | 2 | Por ocorrência | Manual |
+| GestaoJornada (excesso de horas negativas ou positivas) | 5 | Por colaborador e ocorrência | Automático (R11) |
+| DocumentacaoTrabalhista (certidões CRF, CNDT etc.) | 5 | Por documento não entregue | Automático (R29, D28) |
+| AtrasoVerbas (salário, benefícios, FGTS, INSS, férias) | 12 | Por funcionário e situação | Automático (R24, R25, R26, R28, D28) |
+| ExposicaoInformacao | 12 | Por ocorrência | Manual |
+| DocumentacaoNaoApresentada (pedida pela fiscalização) | 5 | Por ocorrência | Manual (candidata a automático: pendência sem resposta no saneamento) |
+| ControlePonto | 5 | Por funcionário | Automático (R13, R14) |
+| PoliticaAssedio | 12 | Por caso | Manual |
+| ReservaVagas (PCD, aprendizes, vítimas de violência doméstica) | 12 | Por caso | Manual |
+| QualificacaoTecnica | 2 | Por funcionário sem comprovação | Automático (R07) |
+| Lgpd (vazamento ou uso indevido de dados pessoais) | 12 | Por funcionário | Manual |
 
-**Pontuação do IMR** (Anexo IV): soma de ocorrências × pontos. Os indicadores automatizáveis no MVP são cobertura (6), gestão de jornada (6) e controle de ponto (6). Os demais (crachá, atraso de verbas, exposição de informação, documento não apresentado) são lançados à mão pelo fiscal.
+**Pontuação do IMR:** soma de ocorrências × peso. **Exemplo real (outubro/2026):** 2 dias sem cobertura × 5 + 1 controle de ponto × 5 = **15 pontos**, faixa de tolerância, 100% da fatura. A apuração é **mensal e não cumulativa**. O IMR é **separado da glosa**: a glosa paga só o serviço prestado (C01, C02) e o IMR desconta um percentual da fatura (C06), conforme a observação 3 do modelo.
 
 ---
 
@@ -269,7 +278,7 @@ Notação: E = valor do posto vigente; d = número de dias do mês; K = dias fat
 | C03 | **VA** | `VA/dia × dias de VA` |
 | C04 | **Salário bruto proporcional** | `Y = F/K × (K − L)`, em que F = remuneração do cargo |
 | C05 | **Provisões** | 13º = Y × 8,33%; férias = Y × 12,10%; FGTS rescisão = Y × 5,00%; Grupo A = Y × 7,39%; total = soma, 32,82% (D16) |
-| C06 | **Faixa do IMR** | 0–25 pts: 0% · 26–35: 1% · 36–44: 2% · 45–54: 4% · 55–65: 6% · **66–74: 8%** (D11) · ≥75: 10% |
+| C06 | **Faixa do IMR** (D29) | 0–25 pts: 0% (tolerância) · 26–35: 1% · 36–44: 2% · 45–54: 4% · 55–65: 6% · **66–74: 8%** (D11) · 75–90: 10% · 91–100: 12% · acima de 100: 15%. O percentual incide sobre o valor da fatura. **Alerta:** faixa "acima de 100" em 3 meses seguidos ou 4 intercalados pode abrir processo de rescisão |
 
 **Como o sistema obtém L, M, N e O:**
 - L, M e N vêm das ocorrências. Uma ocorrência de meio período abonada por atestado **não soma em L** (D14). Duas ocorrências de meio período no mesmo dia somam 1 dia (R10).
@@ -397,7 +406,7 @@ Princípios:
 
 - Validação criptográfica da assinatura ICP-Brasil do PDF (no MVP: hash e verificação textual).
 - Integração direta com o SEI (no MVP: o sistema gera os arquivos e alguém anexa à mão).
-- Conferência documental de FGTS, INSS, folha e certidões, com o status "aguardando competência seguinte".
+- ~~Conferência documental de FGTS, INSS, folha e certidões.~~ **Entrou no escopo (D28).**
 - Montagem do processo de pagamento (TRP, TRD, Atesto, Checklist). Depende da árvore do processo 80000.010859/2026-11.
 - Interface para vários contratos (o modelo já suporta).
 - Importação da base histórica de janeiro a setembro.
@@ -425,10 +434,12 @@ Princípios:
 | Q14 | A Sollo vê glosa e medição **também antes do fechamento**? | ✅ Resolvida: sim (D24) |
 | Q15 | Na R12 (intervalo), a advertência a partir da 3ª ocorrência conta por colaborador **no mês** ou **acumulado**? E qual é o efeito da advertência (registro, ofício, IMR)? | ⏳ Mayra vai verificar |
 | Q16 | Qual critério o sistema usa para apontar **possível desvio de função** (R20)? | ⏳ Definir com a fiscalização antes da etapa 3 |
-| Q17 | **Pontos do IMR:** 6 por dia sem cobertura; 6 por colaborador com saldo de horas; 6 por cartão sem assinatura; 6 por colaborador sem cartão. Dispensa **não** gera pontos. Faixa 66–74 = 8% | ⏳ Mayra vai verificar. Os valores ficam **parametrizáveis** (`imrPontos`), então a confirmação não bloqueia o código |
+| Q17 | **Pontos do IMR** | ✅ Resolvida (D29): vale o modelo oficial do IMR (pesos 2, 5 e 12 por indicador; seção 6). O "6 pontos" era leitura errada nossa. Dispensa **não** gera pontos (Mayra, 07/12) |
+| Q18-bis | **Ordem glosa × IMR:** o percentual do IMR incide sobre a fatura **depois** da glosa? | ⏳ Confirmar com a Mayra ou a autora do Conferidor |
 | Q18 | Aviso de cobertura com chegada do substituto **mais de 1h** após o início da jornada (R18) | ⏳ Mayra vai verificar |
-| Q19 | Férias de Assistente Administrativo I e II e de Assistente Técnico Especializado **não exigem cobertura** (R17) | ⏳ Mayra vai verificar |
-| Q20 | **Fórmula do valor do posto e da glosa** (C01, C02) | ⏳ Mayra vai verificar |
+| Q19 | Férias de Assistente Administrativo I e II e de Assistente Técnico Especializado **não exigem cobertura** (R17) | ✅ Resolvida (Mayra, 07/12): TR 46/2025, item 5.1.21.1. Não é descumprimento e **não gera pontos no IMR** |
+| Q20 | **Fórmula do valor do posto e da glosa** (C01, C02) | ✅ Confirmada: o Conferidor (D27) usa a mesma fórmula (`docs/03`, seção 4.1) |
+| Q27 | **Divergências com o Conferidor** (`docs/03`, seção 4.2): dias de VA descontando ausências; meio período sem nenhuma batida conta como ausência?; licença de 10+ dias isenta folha e VA | ⏳ Com a autora do Conferidor, antes da etapa 3 |
 | Q22 | **Cartões sem assinatura em agosto:** uma primeira leitura achou 5 (contando o rodapé `ICP-BRASIL`), mas o carimbo de assinatura (texto girado na margem direita, com `ASSINADO DIGITALMENTE` e `CPF`) falta em **6** cartões (págs. 1-3, 18, 42 e 119), o que **bate com o ofício**. O teste local confere 6. Cinco deles têm o rodapé com letras dobradas (gerados de outro jeito); a pág. 1 tem rodapé normal, mas sem carimbo | ✅ Fechada: 6 |
 | Q23 | **Valor do VT na planilha:** a coluna `VALOR DO VT GO` (V) vem vazia. A coluna `OPTANTE DE VT` (Q) tem só dois formatos: 240 × "NÃO OPTANTE" e 23 × um número no formato "99,99" (o **valor do VT**, escrito na própria coluna). **Decidido para a importação (03/12):** número pt-BR = optante, com o valor; "NÃO OPTANTE" = não optante; outra coisa = aviso `PLAN_VALOR_INVALIDO`. **Falta saber** se o valor é por dia ou por mês: vem da fórmula da coluna P (TOTAL DO POSTO) | ✅ Importação · ⏳ Etapa 3 (cálculo) |
 | Q24 | **Dois atestados de comparecimento (meio período) em turnos diferentes no mesmo dia** somam dia inteiro e passam a exigir cobertura? (D4, D14 só tratam meio período isolado.) Liga-se à regra 6 do texto enviado à chefia | ⏳ Mayra |
