@@ -35,6 +35,9 @@ public enum TipoDiaPonto
     FolgaEscala,
     SemRegistro,
     Ocorrencia,
+
+    /// <summary>Feriado ou ponto facultativo marcado no cartão (07/12; docs/02 DiaPontoDto.tipoInterpretado).</summary>
+    Feriado,
 }
 
 /// <summary>"Planilha" | "Ponto" | "Anexo" em ErroImportacaoDto.arquivo (docs/02 seção 3.6).</summary>

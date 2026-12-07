@@ -210,3 +210,25 @@ Os cálculos e as regras (passos 4 a 8) chegam na etapa 3.
 `solloOperaEnvio` é um parâmetro do contrato (padrão `false`: a fiscalização opera o envio; liga na Fase 3). Desligado,
 a Sollo também não processa em nenhum status. Os botões do front vêm de `acoesPermitidas`: o da competência (na lista
 e no detalhe) e o do contrato (`"criar-competencia"`).
+
+## Etapa 3a: decisões em aberto como parâmetros do contrato
+
+Cada questão ainda sem resposta virou um parâmetro (`GET/PUT /contratos/{id}/parametros`). Quando a resposta chegar,
+muda o parâmetro, não o código. Parâmetros gravados antes destes campos existirem são lidos com o padrão.
+
+| Parâmetro | Padrão | Questão | Efeito |
+|---|---|---|---|
+| `descontoVaFalta` | `true` | Q27.1 | VA só nos dias úteis do vínculo, menos falta, licença, férias e desligamento (como o Conferidor) |
+| `meioPeriodoSemBatidaEhAusencia` | `true` | Q27.2 | Meio período sem nenhuma batida no dia conta como ausência; com batida, vale a D14 |
+| `diasLicencaRegistro` | `10` | Q27.3 | Licença a partir de 10 dias no mês só é registrada; o efeito (folha e VA) é da etapa 3b |
+| `imrSobreFaturaPosGlosa` | `true` | Q18-bis | O desconto do IMR incide sobre postos + VA depois da glosa |
+| `feriasIsentasGeramGlosa` | `false` | Q28 | Férias dos cargos da R17 sem cobertura não geram glosa |
+| `feriadosExtras` | `[]` | — | Datas `AAAA-MM-DD` somadas aos feriados detectados no ponto (dia útil em que metade ou mais dos cartões marca feriado) |
+| `toleranciaValoresReais` | `0,05` | — | Diferença em R$ abaixo disso não gera R19 (como o Conferidor) |
+
+Sem parâmetro, só registro: **Q24** (dois meios períodos em turnos diferentes somam dia inteiro e exigem cobertura, R10)
+e **Q25** (e-mail da chefia negando a cobertura = dispensa, D5; o sistema não lê e-mails, então não há como distinguir).
+`toleranciaChegadaCoberturaMinutos` fica só por compatibilidade (R18 removida em 07/12).
+
+O IMR segue o modelo oficial (D29): 12 indicadores com pesos 2, 5 ou 12 e 9 faixas de 0% a 15% (C06). O seed troca
+o IMR antigo (de antes da D29) pelo oficial uma única vez; parâmetros já no modelo novo, mesmo editados, não são tocados.

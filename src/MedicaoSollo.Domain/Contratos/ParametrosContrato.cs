@@ -25,11 +25,35 @@ public sealed class ParametrosContrato
     /// <summary>Tolerância do saldo do banco de horas, em minutos (D12: zero).</summary>
     public int ToleranciaSaldoHorasMinutos { get; set; }
 
-    /// <summary>Atraso máximo da primeira batida do substituto, em minutos (R18: 60).</summary>
+    /// <summary>60. Sem efeito: a R18 foi removida (07/12). Mantido só por compatibilidade do contrato.</summary>
     public int ToleranciaChegadaCoberturaMinutos { get; set; }
 
     /// <summary>Ids dos cargos cujas férias não exigem cobertura (R17).</summary>
     public List<Guid> CargosSemCoberturaFerias { get; set; } = new();
+
+    // Etapa 3a (07/12): decisões em aberto viram parâmetros (docs/02 ParametrosDto).
+    // Os inicializadores são os padrões: parâmetros gravados antes destes campos existirem são lidos com eles.
+
+    /// <summary>Q27.1: VA só nos dias úteis do vínculo, menos falta, licença, férias e desligamento.</summary>
+    public bool DescontoVaFalta { get; set; } = true;
+
+    /// <summary>Q27.2: meio período sem nenhuma batida no dia conta como ausência. Com batida, vale a D14.</summary>
+    public bool MeioPeriodoSemBatidaEhAusencia { get; set; } = true;
+
+    /// <summary>Q27.3: a partir de quantos dias de licença no mês o fato é registrado (só registro na 3a).</summary>
+    public int DiasLicencaRegistro { get; set; } = 10;
+
+    /// <summary>Q18-bis: o desconto do IMR incide sobre a fatura (postos + VA) depois da glosa.</summary>
+    public bool ImrSobreFaturaPosGlosa { get; set; } = true;
+
+    /// <summary>Q28: férias dos cargos da R17 sem cobertura geram glosa? Padrão: não.</summary>
+    public bool FeriasIsentasGeramGlosa { get; set; }
+
+    /// <summary>Feriados além dos detectados pelo ponto (dia útil em que metade ou mais dos cartões marca feriado).</summary>
+    public List<DateOnly> FeriadosExtras { get; set; } = new();
+
+    /// <summary>Diferença em R$ abaixo disso não gera R19 (0,05, como o Conferidor).</summary>
+    public decimal ToleranciaValoresReais { get; set; } = 0.05m;
 
     /// <summary>Competência a partir da qual a dispensa gera glosa, "AAAA-MM" (D5).</summary>
     public string VigenciaGlosaDispensa { get; set; } = string.Empty;
@@ -108,6 +132,25 @@ public sealed class ParametrosContrato
             erros.Add(("toleranciaChegadaCoberturaMinutos", "Não pode ser negativa."));
         }
 
+        if (DiasLicencaRegistro < 1)
+        {
+            erros.Add(("diasLicencaRegistro", "Deve ser maior que zero."));
+        }
+
+        if (ToleranciaValoresReais < 0)
+        {
+            erros.Add(("toleranciaValoresReais", "Não pode ser negativa."));
+        }
+
+        if (FeriadosExtras is null)
+        {
+            erros.Add(("feriadosExtras", "Obrigatório (use uma lista vazia)."));
+        }
+        else if (FeriadosExtras.Count != FeriadosExtras.Distinct().Count())
+        {
+            erros.Add(("feriadosExtras", "Há datas repetidas."));
+        }
+
         if (!MesCompetencia.TryParse(VigenciaGlosaDispensa, out _))
         {
             erros.Add(("vigenciaGlosaDispensa", "Use o formato AAAA-MM, por exemplo 2026-09."));
@@ -184,7 +227,7 @@ public sealed class FaixaImr
 {
     public int De { get; set; }
 
-    /// <summary>Limite superior inclusivo. Nulo na última faixa (≥ 75).</summary>
+    /// <summary>Limite superior inclusivo. Nulo na última faixa (acima de 100, D29).</summary>
     public int? Ate { get; set; }
 
     public decimal DescontoPercentual { get; set; }

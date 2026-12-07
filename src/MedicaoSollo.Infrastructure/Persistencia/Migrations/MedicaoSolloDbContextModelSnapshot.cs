@@ -1138,6 +1138,10 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("date")
                         .HasColumnName("data");
 
+                    b.Property<bool>("Efetiva")
+                        .HasColumnType("boolean")
+                        .HasColumnName("efetiva");
+
                     b.Property<string>("Motivo")
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
@@ -1164,6 +1168,14 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("status");
 
+                    b.Property<bool>("SubstitutoComBatida")
+                        .HasColumnType("boolean")
+                        .HasColumnName("substituto_com_batida");
+
+                    b.Property<Guid?>("SubstitutoDiaPontoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("substituto_dia_ponto_id");
+
                     b.Property<Guid?>("SubstitutoId")
                         .HasColumnType("uuid")
                         .HasColumnName("substituto_id");
@@ -1174,6 +1186,10 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("substituto_nome_lido");
 
+                    b.Property<Guid?>("TitularDiaPontoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("titular_dia_ponto_id");
+
                     b.Property<Guid>("TitularId")
                         .HasColumnType("uuid")
                         .HasColumnName("titular_id");
@@ -1181,8 +1197,14 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.HasKey("Id")
                         .HasName("pk_cobertura");
 
+                    b.HasIndex("SubstitutoDiaPontoId")
+                        .HasDatabaseName("ix_cobertura_substituto_dia_ponto_id");
+
                     b.HasIndex("SubstitutoId")
                         .HasDatabaseName("ix_cobertura_substituto_id");
+
+                    b.HasIndex("TitularDiaPontoId")
+                        .HasDatabaseName("ix_cobertura_titular_dia_ponto_id");
 
                     b.HasIndex("TitularId")
                         .HasDatabaseName("ix_cobertura_titular_id");
@@ -1262,6 +1284,11 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("numeric(18,6)")
                         .HasColumnName("cobertura_dias");
 
+                    b.Property<decimal?>("CoberturaDiasSollo")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("cobertura_dias_sollo");
+
                     b.Property<Guid>("ColaboradorId")
                         .HasColumnType("uuid")
                         .HasColumnName("colaborador_id");
@@ -1275,10 +1302,25 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("numeric(18,6)")
                         .HasColumnName("dias_faturados");
 
+                    b.Property<decimal>("DiasPagosMedicao")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("dias_pagos_medicao");
+
+                    b.Property<decimal>("DiasPagosPonto")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("dias_pagos_ponto");
+
                     b.Property<decimal>("FaltaDias")
                         .HasPrecision(18, 6)
                         .HasColumnType("numeric(18,6)")
                         .HasColumnName("falta_dias");
+
+                    b.Property<decimal?>("FaltaDiasSollo")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("falta_dias_sollo");
 
                     b.Property<int>("FaltaHoras")
                         .HasColumnType("integer")
@@ -1292,6 +1334,14 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("glosa");
+
+                    b.Property<int>("LicencaDias")
+                        .HasColumnType("integer")
+                        .HasColumnName("licenca_dias");
+
+                    b.Property<int>("LinhaPlanilha")
+                        .HasColumnType("integer")
+                        .HasColumnName("linha_planilha");
 
                     b.Property<bool>("OptanteVt")
                         .HasColumnType("boolean")
@@ -1383,10 +1433,6 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<Guid?>("AnexoId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("anexo_id");
-
                     b.Property<Guid>("ColaboradorId")
                         .HasColumnType("uuid")
                         .HasColumnName("colaborador_id");
@@ -1395,6 +1441,10 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("competencia_id");
 
+                    b.Property<bool>("ContaComoAusencia")
+                        .HasColumnType("boolean")
+                        .HasColumnName("conta_como_ausencia");
+
                     b.Property<DateOnly>("DataFim")
                         .HasColumnType("date")
                         .HasColumnName("data_fim");
@@ -1402,6 +1452,15 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.Property<DateOnly>("DataInicio")
                         .HasColumnType("date")
                         .HasColumnName("data_inicio");
+
+                    b.Property<Guid?>("DiaPontoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("dia_ponto_id");
+
+                    b.Property<string>("DocumentoExigido")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("documento_exigido");
 
                     b.Property<decimal>("Fracao")
                         .HasPrecision(18, 6)
@@ -1427,6 +1486,10 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("origem");
 
+                    b.Property<Guid?>("PaginaAnexaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pagina_anexa_id");
+
                     b.Property<Guid?>("SubstitutoId")
                         .HasColumnType("uuid")
                         .HasColumnName("substituto_id");
@@ -1446,11 +1509,14 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.HasKey("Id")
                         .HasName("pk_ocorrencia");
 
-                    b.HasIndex("AnexoId")
-                        .HasDatabaseName("ix_ocorrencia_anexo_id");
-
                     b.HasIndex("ColaboradorId")
                         .HasDatabaseName("ix_ocorrencia_colaborador_id");
+
+                    b.HasIndex("DiaPontoId")
+                        .HasDatabaseName("ix_ocorrencia_dia_ponto_id");
+
+                    b.HasIndex("PaginaAnexaId")
+                        .HasDatabaseName("ix_ocorrencia_pagina_anexa_id");
 
                     b.HasIndex("SubstitutoId")
                         .HasDatabaseName("ix_ocorrencia_substituto_id");
@@ -1466,6 +1532,10 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<bool>("Advertencia")
+                        .HasColumnType("boolean")
+                        .HasColumnName("advertencia");
 
                     b.Property<DateTimeOffset>("AtualizadaEm")
                         .HasColumnType("timestamp with time zone")
@@ -1496,6 +1566,13 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("criada_em");
 
+                    b.Property<string>("Dados")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("dados")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
                     b.PrimitiveCollection<List<DateOnly>>("Datas")
                         .IsRequired()
                         .HasColumnType("date[]")
@@ -1510,6 +1587,10 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
                         .HasColumnName("indicador_imr");
+
+                    b.Property<int?>("LinhaPlanilha")
+                        .HasColumnType("integer")
+                        .HasColumnName("linha_planilha");
 
                     b.Property<int?>("PontosImr")
                         .HasColumnType("integer")
@@ -1978,11 +2059,23 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_cobertura_competencia_competencia_id");
 
+                    b.HasOne("MedicaoSollo.Domain.Importacao.DiaPonto", null)
+                        .WithMany()
+                        .HasForeignKey("SubstitutoDiaPontoId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_cobertura_dia_ponto_substituto_dia_ponto_id");
+
                     b.HasOne("MedicaoSollo.Domain.Cadastros.Colaborador", null)
                         .WithMany()
                         .HasForeignKey("SubstitutoId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_cobertura_colaborador_substituto_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Importacao.DiaPonto", null)
+                        .WithMany()
+                        .HasForeignKey("TitularDiaPontoId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_cobertura_dia_ponto_titular_dia_ponto_id");
 
                     b.HasOne("MedicaoSollo.Domain.Cadastros.Colaborador", null)
                         .WithMany()
@@ -2028,12 +2121,6 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
 
             modelBuilder.Entity("MedicaoSollo.Domain.Medicao.Ocorrencia", b =>
                 {
-                    b.HasOne("MedicaoSollo.Domain.Importacao.ArquivoImportado", null)
-                        .WithMany()
-                        .HasForeignKey("AnexoId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_ocorrencia_arquivo_importado_anexo_id");
-
                     b.HasOne("MedicaoSollo.Domain.Cadastros.Colaborador", null)
                         .WithMany()
                         .HasForeignKey("ColaboradorId")
@@ -2047,6 +2134,18 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_ocorrencia_competencia_competencia_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Importacao.DiaPonto", null)
+                        .WithMany()
+                        .HasForeignKey("DiaPontoId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_ocorrencia_dia_ponto_dia_ponto_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Importacao.PaginaAnexa", null)
+                        .WithMany()
+                        .HasForeignKey("PaginaAnexaId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_ocorrencia_pagina_anexa_pagina_anexa_id");
 
                     b.HasOne("MedicaoSollo.Domain.Cadastros.Colaborador", null)
                         .WithMany()

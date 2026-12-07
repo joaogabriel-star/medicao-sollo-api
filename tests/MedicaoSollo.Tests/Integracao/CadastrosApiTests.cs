@@ -109,20 +109,39 @@ public sealed class CadastrosApiTests(ApiFixture fixture)
 
         p!.DivisorHoraDia.ShouldBe(8.8m);
         (p.Percentuais.DecimoTerceiro + p.Percentuais.Ferias + p.Percentuais.FgtsRescisao + p.Percentuais.GrupoA).ShouldBe(32.82m);
-        p.ImrFaixas.Single(f => f.De == 66).DescontoPercentual.ShouldBe(8m);
-        p.ImrFaixas.Single(f => f.Ate == null).De.ShouldBe(75);
-        p.ImrPontos[IndicadorImr.Cobertura].ShouldBe(6);
-        p.ImrPontos[IndicadorImr.Cracha].ShouldBe(3);
-        p.ImrPontos[IndicadorImr.GestaoJornada].ShouldBe(6);
-        p.ImrPontos[IndicadorImr.AtrasoVerbas].ShouldBe(10);
-        p.ImrPontos[IndicadorImr.ExposicaoInformacao].ShouldBe(10);
-        p.ImrPontos[IndicadorImr.DocumentacaoNaoApresentada].ShouldBe(6);
-        p.ImrPontos[IndicadorImr.ControlePonto].ShouldBe(6);
+        // C06 (D29): 9 faixas, de 0% a 15%, com 66–74 = 8% (D11).
+        p.ImrFaixas.Select(f => (f.De, f.Ate, f.DescontoPercentual)).ToArray().ShouldBe(new (int, int?, decimal)[]
+        {
+            (0, 25, 0m), (26, 35, 1m), (36, 44, 2m), (45, 54, 4m), (55, 65, 6m),
+            (66, 74, 8m), (75, 90, 10m), (91, 100, 12m), (101, null, 15m),
+        });
+        // D29: os 12 indicadores do modelo oficial, com peso leve (2), médio (5) ou grave (12).
+        p.ImrPontos.Count.ShouldBe(12);
+        p.ImrPontos[IndicadorImr.Cobertura].ShouldBe(5);
+        p.ImrPontos[IndicadorImr.Cracha].ShouldBe(2);
+        p.ImrPontos[IndicadorImr.GestaoJornada].ShouldBe(5);
+        p.ImrPontos[IndicadorImr.DocumentacaoTrabalhista].ShouldBe(5);
+        p.ImrPontos[IndicadorImr.AtrasoVerbas].ShouldBe(12);
+        p.ImrPontos[IndicadorImr.ExposicaoInformacao].ShouldBe(12);
+        p.ImrPontos[IndicadorImr.DocumentacaoNaoApresentada].ShouldBe(5);
+        p.ImrPontos[IndicadorImr.ControlePonto].ShouldBe(5);
+        p.ImrPontos[IndicadorImr.PoliticaAssedio].ShouldBe(12);
+        p.ImrPontos[IndicadorImr.ReservaVagas].ShouldBe(12);
+        p.ImrPontos[IndicadorImr.QualificacaoTecnica].ShouldBe(2);
+        p.ImrPontos[IndicadorImr.Lgpd].ShouldBe(12);
         p.ToleranciaSaldoHorasMinutos.ShouldBe(0);
         p.ToleranciaChegadaCoberturaMinutos.ShouldBe(60);
         p.CargosSemCoberturaFerias.Count.ShouldBe(3);
         p.VigenciaGlosaDispensa.ShouldBe("2026-09");
         p.RestringirValoresSollo.ShouldBeFalse(); // D24: a Sollo vê glosa e medição por padrão
+        // Etapa 3a (07/12): decisões em aberto com o padrão provisório.
+        p.DescontoVaFalta.ShouldBeTrue();                 // Q27.1
+        p.MeioPeriodoSemBatidaEhAusencia.ShouldBeTrue();  // Q27.2
+        p.DiasLicencaRegistro.ShouldBe(10);               // Q27.3
+        p.ImrSobreFaturaPosGlosa.ShouldBeTrue();          // Q18-bis
+        p.FeriasIsentasGeramGlosa.ShouldBeFalse();        // Q28
+        p.FeriadosExtras.ShouldBeEmpty();
+        p.ToleranciaValoresReais.ShouldBe(0.05m);
     }
 
     [FactSkipSemBanco]

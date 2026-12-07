@@ -21,6 +21,8 @@ internal sealed class PendenciaConfiguracao : IEntityTypeConfiguration<Pendencia
         b.Property(x => x.Titulo).HasMaxLength(200).IsRequired();
         b.Property(x => x.Texto).IsRequired();
         b.Property(x => x.ChaveIdentidade).HasMaxLength(500);
+        // Default no banco para a coluna nova não quebrar ("" não é jsonb válido).
+        b.Property(x => x.Dados).ComoJsonb().IsRequired().HasDefaultValueSql("'{}'::jsonb");
 
         // Identidade da pendência automática (docs/02 seção 3.8). Nulos não colidem no Postgres.
         b.HasIndex(x => new { x.CompetenciaId, x.ChaveIdentidade }).IsUnique();

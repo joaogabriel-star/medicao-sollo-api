@@ -23,6 +23,10 @@ internal sealed class LinhaMedicaoConfiguracao : IEntityTypeConfiguration<LinhaM
         b.Property(x => x.DiasFaturados).HasPrecision(18, 6);
         b.Property(x => x.FaltaDias).HasPrecision(18, 6);
         b.Property(x => x.CoberturaDias).HasPrecision(18, 6);
+        b.Property(x => x.DiasPagosPonto).HasPrecision(18, 6);
+        b.Property(x => x.DiasPagosMedicao).HasPrecision(18, 6);
+        b.Property(x => x.FaltaDiasSollo).HasPrecision(18, 6);
+        b.Property(x => x.CoberturaDiasSollo).HasPrecision(18, 6);
     }
 }
 
@@ -34,7 +38,10 @@ internal sealed class OcorrenciaConfiguracao : IEntityTypeConfiguration<Ocorrenc
         b.HasOne<Competencia>().WithMany().HasForeignKey(x => x.CompetenciaId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Colaborador>().WithMany().HasForeignKey(x => x.ColaboradorId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Colaborador>().WithMany().HasForeignKey(x => x.SubstitutoId).OnDelete(DeleteBehavior.Restrict);
-        b.HasOne<ArquivoImportado>().WithMany().HasForeignKey(x => x.AnexoId).OnDelete(DeleteBehavior.Restrict);
+        // Página anexa e dia do cartão são recriados a cada processamento (ExecuteDelete no banco):
+        // a ligação cai sozinha (SET NULL), e as ocorrências do ponto são recriadas logo depois.
+        b.HasOne<PaginaAnexa>().WithMany().HasForeignKey(x => x.PaginaAnexaId).OnDelete(DeleteBehavior.SetNull);
+        b.HasOne<DiaPonto>().WithMany().HasForeignKey(x => x.DiaPontoId).OnDelete(DeleteBehavior.SetNull);
 
         b.Property(x => x.Fracao).HasPrecision(18, 6);
         b.Property(x => x.LocalOrigem).HasMaxLength(100);
@@ -50,6 +57,8 @@ internal sealed class CoberturaConfiguracao : IEntityTypeConfiguration<Cobertura
         b.HasOne<Competencia>().WithMany().HasForeignKey(x => x.CompetenciaId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Colaborador>().WithMany().HasForeignKey(x => x.TitularId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Colaborador>().WithMany().HasForeignKey(x => x.SubstitutoId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<DiaPonto>().WithMany().HasForeignKey(x => x.TitularDiaPontoId).OnDelete(DeleteBehavior.SetNull);
+        b.HasOne<DiaPonto>().WithMany().HasForeignKey(x => x.SubstitutoDiaPontoId).OnDelete(DeleteBehavior.SetNull);
 
         b.Property(x => x.SubstitutoNomeLido).HasMaxLength(200).IsRequired();
         b.Property(x => x.Posto).HasMaxLength(100);

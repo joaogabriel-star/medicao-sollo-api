@@ -5,12 +5,30 @@ namespace MedicaoSollo.Domain.Medicao;
 /// <summary>
 /// Linha da medição de um colaborador na competência (docs/01 seções 7 e 10).
 /// Todos os campos são calculados pelo sistema (C01–C05) na etapa 3. Dinheiro sempre decimal.
+/// Atualizada no lugar a cada processamento, pela chave (competência, colaborador): o id fica estável para o
+/// AjusteManual da etapa 4.
 /// </summary>
 public sealed class LinhaMedicao : EntidadeBase
 {
     public Guid CompetenciaId { get; set; }
     public Guid ColaboradorId { get; set; }
     public Guid CargoId { get; set; }
+
+    /// <summary>Número da linha no Excel da Sollo (comparador do passo 8 e ofício). Sem nome.</summary>
+    public int LinhaPlanilha { get; set; }
+
+    /// <summary>Dias pagos pela conta do ponto: vínculo com o posto ocupado ou coberto (Conferidor, verificação 2).</summary>
+    public decimal DiasPagosPonto { get; set; }
+
+    /// <summary>Dias pagos pela conta da medição da Sollo: K − L + O como vieram.</summary>
+    public decimal DiasPagosMedicao { get; set; }
+
+    /// <summary>L e O como vieram na planilha (R09, R19 e a proposta de correção).</summary>
+    public decimal? FaltaDiasSollo { get; set; }
+    public decimal? CoberturaDiasSollo { get; set; }
+
+    /// <summary>Q27.3: dias de licença no mês. Só registro na 3a; o efeito (folha e VA) é da 3b.</summary>
+    public int LicencaDias { get; set; }
 
     /// <summary>E: valor do posto vigente.</summary>
     public decimal ValorPosto { get; set; }

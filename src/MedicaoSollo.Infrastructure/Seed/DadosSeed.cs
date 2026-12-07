@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Contratos;
 using MedicaoSollo.Domain.Enums;
@@ -159,33 +160,70 @@ internal static class DadosSeed
             FgtsRescisao = 5.00m,
             GrupoA = 7.39m,
         },
-        ImrFaixas = // C06, com a faixa 66–74 = 8% (D11)
-        [
-            new FaixaImr { De = 0, Ate = 25, DescontoPercentual = 0m },
-            new FaixaImr { De = 26, Ate = 35, DescontoPercentual = 1m },
-            new FaixaImr { De = 36, Ate = 44, DescontoPercentual = 2m },
-            new FaixaImr { De = 45, Ate = 54, DescontoPercentual = 4m },
-            new FaixaImr { De = 55, Ate = 65, DescontoPercentual = 6m },
-            new FaixaImr { De = 66, Ate = 74, DescontoPercentual = 8m },
-            new FaixaImr { De = 75, Ate = null, DescontoPercentual = 10m },
-        ],
-        // Pontos por ocorrência de cada indicador (Anexo IV; docs/01 seção 6).
-        ImrPontos = new Dictionary<IndicadorImr, int>
-        {
-            [IndicadorImr.Cobertura] = 6,
-            [IndicadorImr.Cracha] = 3,
-            [IndicadorImr.GestaoJornada] = 6,
-            [IndicadorImr.AtrasoVerbas] = 10,
-            [IndicadorImr.ExposicaoInformacao] = 10,
-            [IndicadorImr.DocumentacaoNaoApresentada] = 6,
-            [IndicadorImr.ControlePonto] = 6,
-        },
+        ImrFaixas = FaixasImrPadrao(),
+        ImrPontos = PontosImrPadrao(),
         ToleranciaSaldoHorasMinutos = 0, // D12
         ToleranciaChegadaCoberturaMinutos = 60, // R18
         CargosSemCoberturaFerias = cargosSemCoberturaFerias.ToList(), // R17
         VigenciaGlosaDispensa = "2026-09", // D5
         RestringirValoresSollo = false, // D24: a Sollo vê glosa e medição
         SolloOperaEnvio = false, // v0.7 (revisão de 03/12): até a Fase 3, a fiscalização opera o envio
+        // Etapa 3a (07/12): decisões em aberto com o padrão provisório (docs/02 ParametrosDto).
+        DescontoVaFalta = true, // Q27.1
+        MeioPeriodoSemBatidaEhAusencia = true, // Q27.2
+        DiasLicencaRegistro = 10, // Q27.3
+        ImrSobreFaturaPosGlosa = true, // Q18-bis
+        FeriasIsentasGeramGlosa = false, // Q28
+        FeriadosExtras = [],
+        ToleranciaValoresReais = 0.05m, // R19, como o Conferidor
+    };
+
+    /// <summary>
+    /// Parâmetros gravados com o IMR antigo (sem os 12 indicadores da D29): devolve uma cópia com os pontos e as faixas
+    /// do modelo oficial e o resto igual. Já no modelo novo (inclusive editado pelo gestor): null, nada muda.
+    /// </summary>
+    public static ParametrosContrato? ComImrDoModeloOficial(ParametrosContrato atuais)
+    {
+        if (Enum.GetValues<IndicadorImr>().All(atuais.ImrPontos.ContainsKey))
+        {
+            return null;
+        }
+
+        var copia = JsonSerializer.Deserialize<ParametrosContrato>(JsonSerializer.Serialize(atuais))!;
+        copia.ImrPontos = PontosImrPadrao();
+        copia.ImrFaixas = FaixasImrPadrao();
+        return copia;
+    }
+
+    /// <summary>C06 (D29): 9 faixas, de 0% (tolerância) a 15%, com 66–74 = 8% (D11).</summary>
+    public static List<FaixaImr> FaixasImrPadrao() =>
+    [
+        new FaixaImr { De = 0, Ate = 25, DescontoPercentual = 0m },
+        new FaixaImr { De = 26, Ate = 35, DescontoPercentual = 1m },
+        new FaixaImr { De = 36, Ate = 44, DescontoPercentual = 2m },
+        new FaixaImr { De = 45, Ate = 54, DescontoPercentual = 4m },
+        new FaixaImr { De = 55, Ate = 65, DescontoPercentual = 6m },
+        new FaixaImr { De = 66, Ate = 74, DescontoPercentual = 8m },
+        new FaixaImr { De = 75, Ate = 90, DescontoPercentual = 10m },
+        new FaixaImr { De = 91, Ate = 100, DescontoPercentual = 12m },
+        new FaixaImr { De = 101, Ate = null, DescontoPercentual = 15m },
+    ];
+
+    /// <summary>Pontos por ocorrência de cada indicador (D29, docs/01 seção 6): leve 2, média 5, grave 12.</summary>
+    public static Dictionary<IndicadorImr, int> PontosImrPadrao() => new()
+    {
+        [IndicadorImr.Cobertura] = 5,
+        [IndicadorImr.Cracha] = 2,
+        [IndicadorImr.GestaoJornada] = 5,
+        [IndicadorImr.DocumentacaoTrabalhista] = 5,
+        [IndicadorImr.AtrasoVerbas] = 12,
+        [IndicadorImr.ExposicaoInformacao] = 12,
+        [IndicadorImr.DocumentacaoNaoApresentada] = 5,
+        [IndicadorImr.ControlePonto] = 5,
+        [IndicadorImr.PoliticaAssedio] = 12,
+        [IndicadorImr.ReservaVagas] = 12,
+        [IndicadorImr.QualificacaoTecnica] = 2,
+        [IndicadorImr.Lgpd] = 12,
     };
 
     /// <param name="experiencia">Experiência total mínima, em meses.</param>

@@ -25,6 +25,13 @@ public sealed record ParametrosDto(
     int ToleranciaSaldoHorasMinutos,
     int ToleranciaChegadaCoberturaMinutos,
     IReadOnlyList<Guid> CargosSemCoberturaFerias,
+    bool DescontoVaFalta,
+    bool MeioPeriodoSemBatidaEhAusencia,
+    int DiasLicencaRegistro,
+    bool ImrSobreFaturaPosGlosa,
+    bool FeriasIsentasGeramGlosa,
+    IReadOnlyList<DateOnly> FeriadosExtras,
+    decimal ToleranciaValoresReais,
     string VigenciaGlosaDispensa,
     bool RestringirValoresSollo,
     bool SolloOperaEnvio);

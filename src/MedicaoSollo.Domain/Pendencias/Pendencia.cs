@@ -21,6 +21,15 @@ public sealed class Pendencia : EntidadeBase
     /// <summary>Seção do ofício (1 a 4), na estrutura do Ofício 33.</summary>
     public int SecaoOficio { get; set; }
 
+    /// <summary>R12 a partir da 3ª falta de intervalo no mês (Q15). False nas demais regras.</summary>
+    public bool Advertencia { get; set; }
+
+    /// <summary>Número da linha da planilha da Sollo, quando a regra nasce de uma linha (comparador e ofício).</summary>
+    public int? LinhaPlanilha { get; set; }
+
+    /// <summary>Dados estruturados da regra (proposta de correção, valores da R19). Fora do DTO; jsonb.</summary>
+    public DadosPendencia Dados { get; set; } = new();
+
     public int? PontosImr { get; set; }
     public IndicadorImr? IndicadorImr { get; set; }
     public decimal? GlosaSugerida { get; set; }

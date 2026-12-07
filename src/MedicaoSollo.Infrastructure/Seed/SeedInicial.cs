@@ -88,11 +88,12 @@ public sealed class SeedInicial(
         return resultado;
     }
 
-    private static void GarantirParametros(Contrato contrato, List<Cargo> cargos)
+    private void GarantirParametros(Contrato contrato, List<Cargo> cargos)
     {
         // Só preenche se o contrato ainda não tem parâmetros (contrato novo).
         if (contrato.Parametros.ImrFaixas.Count > 0)
         {
+            AtualizarImrAntigo(contrato);
             return;
         }
 
@@ -101,6 +102,22 @@ public sealed class SeedInicial(
             .Select(d => cargos.Single(c => c.Nome == d.Nome).Id);
 
         contrato.AtualizarParametros(DadosSeed.ParametrosPadrao(semCoberturaFerias));
+    }
+
+    /// <summary>
+    /// Exceção única à regra "nunca sobrescreve" (etapa 3a, 07/12): parâmetros gravados com o IMR antigo
+    /// (menos de 12 indicadores, antes da D29) recebem os pontos e as faixas do modelo oficial. O resto fica como está.
+    /// Parâmetros já no modelo novo (inclusive editados pelo gestor) não são tocados.
+    /// </summary>
+    private void AtualizarImrAntigo(Contrato contrato)
+    {
+        if (DadosSeed.ComImrDoModeloOficial(contrato.Parametros) is not { } atualizados)
+        {
+            return;
+        }
+
+        contrato.AtualizarParametros(atualizados);
+        logger.LogInformation("Seed: IMR do contrato {Numero} atualizado para o modelo oficial (D29).", contrato.Numero);
     }
 
     private async Task GarantirUsuariosAsync(Contrato contrato, string senhaPadrao, CancellationToken ct)
