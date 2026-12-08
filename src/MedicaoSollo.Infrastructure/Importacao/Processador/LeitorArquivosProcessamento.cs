@@ -19,13 +19,34 @@ public interface ILeitorArquivosProcessamento
     Task<ResultadoLeituraPlanilha> LerPlanilhaAsync(ArquivoImportado planilha, MesCompetencia mes, CancellationToken ct);
 }
 
-/// <summary>Lê do <see cref="IArmazenamentoArquivos"/>. Copia para a memória: PdfPig e ClosedXML precisam de um fluxo posicionável.</summary>
+/// <summary>
+/// Lê do <see cref="IArmazenamentoArquivos"/>. PdfPig e ClosedXML precisam de um fluxo posicionável.
+/// O PDF (até 300 MB) NÃO é copiado para a memória: o PdfPig lê direto do arquivo, página por página, e só o que cada
+/// página usa entra na memória. Fluxo não posicionável (bucket, no futuro) vira arquivo temporário, apagado ao fechar.
+/// A planilha (até 20 MB) continua indo para a memória.
+/// </summary>
 public sealed class LeitorArquivosArmazenados(IArmazenamentoArquivos armazenamento) : ILeitorArquivosProcessamento
 {
+    private const int TamanhoBuffer = 81920;
+
     public async Task<ResultadoLeituraPonto> LerPontoAsync(ArquivoImportado pdf, CancellationToken ct)
     {
-        await using var conteudo = await AbrirAsync(pdf, ct);
-        return InterpretadorPonto.Interpretar(ExtratorPdfPonto.Extrair(conteudo));
+        var origem = await armazenamento.AbrirLeituraAsync(pdf.CaminhoStorage, ct)
+            ?? throw new FileNotFoundException("Arquivo não encontrado no armazenamento.");
+        await using (origem)
+        {
+            if (origem.CanSeek)
+            {
+                return InterpretadorPonto.Interpretar(ExtratorPdfPonto.Extrair(origem));
+            }
+
+            await using var temporario = new FileStream(
+                Path.Combine(Path.GetTempPath(), $"ponto-{Guid.NewGuid():N}.pdf"),
+                FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, TamanhoBuffer, FileOptions.DeleteOnClose);
+            await origem.CopyToAsync(temporario, ct);
+            temporario.Position = 0;
+            return InterpretadorPonto.Interpretar(ExtratorPdfPonto.Extrair(temporario));
+        }
     }
 
     public async Task<ResultadoLeituraPlanilha> LerPlanilhaAsync(ArquivoImportado planilha, MesCompetencia mes, CancellationToken ct)

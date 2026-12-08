@@ -10,7 +10,8 @@ public static class RegrasUpload
 {
     public const long Megabyte = 1024 * 1024;
     public const long LimitePlanilha = 20 * Megabyte;
-    public const long LimitePonto = 100 * Megabyte;
+    /// <summary>docs/02 3.5 (08/12): 300 MB (era 100). Vale para a validação e, com a folga, para o Kestrel e o multipart.</summary>
+    public const long LimitePonto = 300 * Megabyte;
     public const long LimiteAnexo = 10 * Megabyte;
 
     /// <summary>Folga para os cabeçalhos do multipart, no limite da requisição inteira.</summary>

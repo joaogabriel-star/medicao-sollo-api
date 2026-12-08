@@ -177,6 +177,42 @@ public sealed class ArquivosApiTests(ApiFixture fixture)
     }
 
     [FactSkipSemBanco]
+    public async Task Ponto_de_150_MB_passa_do_antigo_limite_e_e_gravado_sem_alteracao()
+    {
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+        var competenciaId = await CriarCompetenciaAsync(fiscal, "2051-01");
+        const long tamanho = 150 * RegrasUpload.Megabyte;
+        string esperado;
+        using (var conteudo = ConteudoFicticio.Pdf(tamanho))
+        {
+            esperado = ConteudoFicticio.Sha256(conteudo);
+        }
+
+        var (status, dto) = await EnviarAsync(fiscal, competenciaId, "ponto", FormGrande(ConteudoFicticio.Pdf(tamanho), "ponto-grande.pdf"));
+
+        status.ShouldBe(HttpStatusCode.Created);
+        dto!.TamanhoBytes.ShouldBe(tamanho);
+        dto.Sha256.ShouldBe(esperado);
+        var gravado = Directory.GetFiles(fixture.PastaArmazenamento, $"{dto.Id}.pdf", SearchOption.AllDirectories).ShouldHaveSingleItem();
+        new FileInfo(gravado).Length.ShouldBe(tamanho);
+        File.Delete(gravado); // não deixa 150 MB na pasta de testes
+    }
+
+    [FactSkipSemBanco]
+    public async Task Ponto_acima_de_300_MB_da_413_e_nada_e_gravado()
+    {
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+        var competenciaId = await CriarCompetenciaAsync(fiscal, "2051-02");
+        RegrasUpload.LimitePonto.ShouldBe(300 * RegrasUpload.Megabyte);
+
+        var (status, _) = await EnviarAsync(
+            fiscal, competenciaId, "ponto", FormGrande(ConteudoFicticio.Pdf(RegrasUpload.LimitePonto + 1), "ponto-enorme.pdf"));
+
+        status.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        (await ListarAsync(fiscal, competenciaId)).ShouldBeEmpty();
+    }
+
+    [FactSkipSemBanco]
     public async Task Anexo_valida_tipo_data_e_colaborador()
     {
         using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
@@ -369,6 +405,16 @@ public sealed class ArquivosApiTests(ApiFixture fixture)
             form.Add(new StringContent(valor), campo);
         }
 
+        return form;
+    }
+
+    /// <summary>Arquivo grande gerado sob demanda (não ocupa memória no teste).</summary>
+    private static MultipartFormDataContent FormGrande(Stream conteudo, string nomeArquivo)
+    {
+        var form = new MultipartFormDataContent();
+        var arquivo = new StreamContent(conteudo, 1024 * 1024);
+        arquivo.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        form.Add(arquivo, "arquivo", nomeArquivo);
         return form;
     }
 

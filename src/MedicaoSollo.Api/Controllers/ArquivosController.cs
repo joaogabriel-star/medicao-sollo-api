@@ -52,7 +52,11 @@ public sealed class ArquivosController(
     public Task<ActionResult<ArquivoDto>> EnviarPlanilha(Guid id, IFormFile? arquivo, CancellationToken ct) =>
         ReceberAsync(id, TipoArquivo.PlanilhaMedicao, arquivo, tipoAnexo: null, colaboradorId: null, data: null, ct);
 
-    /// <summary>PDF único de ponto e atestados (até 100 MB), guardado sem alteração.</summary>
+    /// <summary>
+    /// PDF único de ponto e atestados (até 300 MB), guardado sem alteração. O [RequestSizeLimit] sobe o MaxRequestBodySize
+    /// do Kestrel só nesta rota (o padrão global, 30 MB, continua nas outras); o multipart grava o arquivo em disco
+    /// temporário durante o envio, não na memória.
+    /// </summary>
     [HttpPost("api/v1/competencias/{id:guid}/arquivos/ponto")]
     [Authorize(Policy = Politicas.OperarEnvio)]
     [Auditar("Arquivo")]
