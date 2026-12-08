@@ -179,6 +179,10 @@ tests/MedicaoSollo.Tests/
   linha na medição: **só página CONFIRMADA comprova**; com página só sugerida, a pendência sai e cita a página.
   R02 = abono (exige e-mail de dispensa) sem cobertura e sem dispensa; R04 = compensação sem acordo/e-mail; R08 = demais
   documentos exigidos (coberta ou não); R15 = demissão da planilha no mês sem página confirmada como TRCT.
+- Cartão (`RegrasCartao`, só quem tem linha): R11 = saldo do mês do rodapé ≠ 0 (Q11, D12); R12 = carga de 8 h com só
+  2 marcações, uma por dia, `Advertencia` a partir da 3ª no mês (Q15); R13 = cartão sem assinatura.
+- R16 (A): diz QUAIS campos divergem (nome, admissão, cargo, matrícula), nunca os valores. R07 (seção 1, por substituto):
+  escolaridade do cadastro (padrão Médio) inferior à do cargo da linha do titular, só em cobertura efetiva (Q9).
 - R10 não gera pendência própria: meio período com batida não é ausência (nada); dois meios períodos ou meio período sem
   batida (Q24, Q27.2) já viram dia de ausência no `AvaliadorDias` e caem na R01; o atestado sai na R08.
 - Seção do ofício pelo mapa da seção 3.8; R14, R16, R19 e R20 usam `CatalogoRegras.SecaoProvisoria` (2) até a

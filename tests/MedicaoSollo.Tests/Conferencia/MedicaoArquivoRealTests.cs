@@ -210,7 +210,14 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
                 .ToList();
             var geradas = GeradorPendencias.Gerar(new EntradaRegras(
                 mes, linhas, conciliacao.Achados, new Dictionary<Guid, IReadOnlySet<DateOnly>>(), semLinha,
-                ocorrencias, anexos, desligamentos, new HashSet<Guid>()));
+                ocorrencias, anexos, desligamentos, new HashSet<Guid>(),
+                ponto.Cartoes.Where(c => donoPorPagina.ContainsKey(c.Pagina)).Select(c => new CartaoRegras(donoPorPagina[c.Pagina].Id, c)).ToList(),
+                todas.Where(l => l.StatusVinculo == StatusVinculo.Confirmado).ToList(),
+                cargos,
+                conciliacao.Coberturas,
+                colaboradores.ToDictionary(c => c.Id, c => c.Qualificacoes.Escolaridade)));
+            saida.WriteLine($"R12: {geradas.Count(g => g.Regra == RegraId.R12)} dias, {geradas.Count(g => g.Advertencia)} com advertência; " +
+                            $"R07 com a escolaridade padrão (nível médio, sem cadastro): {geradas.Count(g => g.Regra == RegraId.R07)} substitutos");
             var r08 = geradas.Where(g => g.Regra == RegraId.R08).ToList();
             saida.WriteLine($"R08: {r08.Count} períodos, {r08.Count(g => g.Texto.Contains("página sugerida"))} com página sugerida " +
                             $"(comprovam quando a fiscalização confirmar); demissões no mês: {desligamentos.Count}");

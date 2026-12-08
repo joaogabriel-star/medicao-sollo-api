@@ -166,7 +166,12 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             paginasAnexas
                 .Where(p => p.Status == StatusVinculo.Confirmado && p.TipoAnexo == TipoAnexo.Trct && p.ColaboradorId is not null)
                 .Select(p => p.ColaboradorId!.Value)
-                .ToHashSet()));
+                .ToHashSet(),
+            ponto.Cartoes.Where(c => donoPorPagina.ContainsKey(c.Pagina)).Select(c => new CartaoRegras(donoPorPagina[c.Pagina].Id, c)).ToList(),
+            linhas.Where(l => l.StatusVinculo == StatusVinculo.Confirmado).ToList(),
+            cargos,
+            conciliacao.Coberturas,
+            donoPorPagina.Values.DistinctBy(c => c.Id).ToDictionary(c => c.Id, c => c.Qualificacoes.Escolaridade)));
         var existentes = await db.Pendencias
             .Where(p => p.CompetenciaId == competencia.Id && p.ChaveIdentidade != null)
             .ToListAsync(ct);

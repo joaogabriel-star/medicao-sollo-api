@@ -1,4 +1,7 @@
+using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Comum;
+using MedicaoSollo.Domain.Enums;
+using MedicaoSollo.Domain.Importacao;
 using MedicaoSollo.Domain.Medicao;
 
 namespace MedicaoSollo.Infrastructure.Conferencia.Regras;
@@ -18,12 +21,18 @@ public sealed record EntradaRegras(
     IReadOnlyList<Ocorrencia>? Ocorrencias = null,
     IReadOnlyDictionary<Guid, AnexoResumo>? Anexos = null,
     IReadOnlyList<Desligamento>? Desligamentos = null,
-    IReadOnlySet<Guid>? ComTrct = null);
+    IReadOnlySet<Guid>? ComTrct = null,
+    IReadOnlyList<CartaoRegras>? Cartoes = null,
+    IReadOnlyList<LancamentoPlanilha>? Lancamentos = null,
+    IReadOnlyList<Cargo>? Cargos = null,
+    IReadOnlyList<Cobertura>? Coberturas = null,
+    IReadOnlyDictionary<Guid, Escolaridade>? Escolaridades = null);
 
 /// <summary>
 /// Passo 7 da seção 3.6: roda as regras e devolve as pendências e avisos automáticos, um por chave
 /// (<see cref="ChavePendencia"/>). Duas regras que achassem a mesma chave ficariam com o primeiro achado.
-/// Regras até aqui (etapa 3a, passo 5): R01, R02, R04, R05, R06, R08, R09, R14, R15, R19 e R21.
+/// Regras (etapa 3a, passo 5): R01, R02, R04 a R09, R11 a R16, R19 e R21. Sem pendência própria: R03 (só glosa),
+/// R10 (cai na R01 e na R08), R17 (isenta a R01), R18 (removida) e R20 (critério em aberto, Q16).
 /// </summary>
 public static class GeradorPendencias
 {
@@ -45,6 +54,13 @@ public static class GeradorPendencias
         geradas.AddRange(RegrasDocumento.Gerar(
             e.Ocorrencias ?? Array.Empty<Ocorrencia>(), e.Anexos ?? new Dictionary<Guid, AnexoResumo>(), medidos));
         geradas.AddRange(RegrasDocumento.R15(e.Desligamentos ?? Array.Empty<Desligamento>(), e.ComTrct ?? new HashSet<Guid>()));
+
+        var cartoes = e.Cartoes ?? Array.Empty<CartaoRegras>();
+        var cargos = e.Cargos ?? Array.Empty<Cargo>();
+        geradas.AddRange(RegrasCartao.Gerar(cartoes, medidos));
+        geradas.AddRange(RegraR16.Gerar(e.Linhas, e.Lancamentos ?? Array.Empty<LancamentoPlanilha>(), cartoes, cargos));
+        geradas.AddRange(RegraR07.Gerar(
+            e.Coberturas ?? Array.Empty<Cobertura>(), e.Linhas, cargos, e.Escolaridades ?? new Dictionary<Guid, Escolaridade>()));
 
         return geradas.DistinctBy(g => g.Chave).ToList();
     }
