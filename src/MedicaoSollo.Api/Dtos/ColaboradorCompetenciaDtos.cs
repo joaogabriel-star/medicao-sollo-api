@@ -1,0 +1,85 @@
+using MedicaoSollo.Domain.Enums;
+
+namespace MedicaoSollo.Api.Dtos;
+
+// docs/02 seção 3.7 (visão do colaborador no mês, T06) e 3.9 (AjusteManualDto)
+
+/// <summary>{ id, nome } de titular, substituto e ocorrência.</summary>
+public sealed record PessoaDto(Guid Id, string Nome);
+
+/// <summary>Substituto da cobertura: o id é null quando o nome lido não casou com ninguém.</summary>
+public sealed record SubstitutoCoberturaDto(Guid? Id, string Nome);
+
+/// <param name="SaldoMes">Saldo do mês do rodapé, "-03:15" / "01:20". "" quando ilegível.</param>
+public sealed record RodapeCartaoDto(
+    int DiasTrabalhados, string SaldoMes, int Faltas, int? FaltasInjustificadas, int? FaltasJustificadas);
+
+public sealed record CartaoColaboradorDto(
+    LayoutCartao Layout, string Lotacao, string Jornada, bool Assinado, RodapeCartaoDto Rodape, int PaginaPdf, Guid ArquivoId);
+
+public sealed record BatidaDto(string Hora, bool Ajustada);
+
+public sealed record CoberturaDiaDto(TipoCoberturaPonto Tipo, string NomeLido, Guid? ColaboradorId);
+
+/// <param name="TipoInterpretado">Um TipoOcorrencia ou "FolgaEscala", "Feriado", "Normal", "SemRegistro" (string única).</param>
+public sealed record DiaPontoDto(
+    DateOnly Data,
+    string DiaSemana,
+    string Posto,
+    string? Carga,
+    IReadOnlyList<BatidaDto> Batidas,
+    string? SaldoNegativo,
+    string? SaldoPositivo,
+    string? BancoSaldo,
+    string? ObservacaoBruta,
+    string TipoInterpretado,
+    CoberturaDiaDto? Cobertura);
+
+/// <param name="Fracao">1 ou 0,5.</param>
+/// <param name="AnexoId">Página anexa (do PDF único) ligada à ocorrência; aponta para um item de <c>paginasAnexas</c>.</param>
+public sealed record OcorrenciaDto(
+    Guid Id,
+    OrigemOcorrencia Origem,
+    TipoOcorrencia Tipo,
+    DateOnly DataInicio,
+    DateOnly DataFim,
+    decimal Fracao,
+    int Horas,
+    int Minutos,
+    Tratamento Tratamento,
+    PessoaDto? Substituto,
+    Guid? AnexoId);
+
+/// <param name="PrimeiraBatidaSubstituto">"HH:mm" ou null (era da R18, removida; mantido por compatibilidade).</param>
+public sealed record CoberturaDto(
+    Guid Id,
+    DateOnly Data,
+    PessoaDto Titular,
+    SubstitutoCoberturaDto Substituto,
+    TipoOcorrencia? Motivo,
+    StatusConciliacaoCobertura Status,
+    string? PrimeiraBatidaSubstituto);
+
+/// <param name="Campo">"faltaDias" | "faltaHoras" | "faltaMinutos" | "coberturaDias" | "vaDias" | "vtValor" (camelCase, docs/02 3.9).</param>
+public sealed record AjusteManualDto(
+    Guid Id,
+    Guid LinhaMedicaoId,
+    string Campo,
+    decimal ValorCalculado,
+    decimal ValorAjustado,
+    string Justificativa,
+    string Autor,
+    DateTimeOffset Em,
+    bool Revertido);
+
+public sealed record ColaboradorCompetenciaDto(
+    LinhaMedicaoDto Linha,
+    CartaoColaboradorDto? Cartao,
+    IReadOnlyList<DiaPontoDto> Dias,
+    IReadOnlyList<OcorrenciaDto> Ocorrencias,
+    IReadOnlyList<CoberturaDto> CoberturasRecebidas,
+    IReadOnlyList<CoberturaDto> CoberturasRealizadas,
+    IReadOnlyList<ArquivoDto> Anexos,
+    IReadOnlyList<PaginaAnexaDto> PaginasAnexas,
+    IReadOnlyList<PendenciaDto> Pendencias,
+    IReadOnlyList<AjusteManualDto> Ajustes);

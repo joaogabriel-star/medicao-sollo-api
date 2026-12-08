@@ -1,6 +1,7 @@
 using MedicaoSollo.Api.Auditoria;
 using MedicaoSollo.Api.Comum;
 using MedicaoSollo.Api.Dtos;
+using MedicaoSollo.Domain.Contratos;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Infrastructure.Persistencia;
 using Microsoft.AspNetCore.Mvc;
@@ -62,6 +63,32 @@ public sealed class MedicaoController(MedicaoSolloDbContext db) : ApiControllerB
 
         var itens = ordenadas.Skip((pagina - 1) * tamanho).Take(tamanho).Select(l => l.Dto).ToList();
         return Ok(new PaginaDto<LinhaMedicaoDto>(itens, pagina, tamanho, ordenadas.Count));
+    }
+
+    /// <summary>
+    /// Visão completa do colaborador no mês (T06): linha, cartão, dias, ocorrências, coberturas, anexos, páginas
+    /// anexas, pendências e ajustes. 404 se ele não tem linha na medição desta competência. Mesmas restrições da
+    /// Sollo das outras leituras; páginas anexas só para quem pode vê-las (<c>solloOperaEnvio</c>, regra 10).
+    /// </summary>
+    [HttpGet("api/v1/competencias/{id:guid}/colaboradores/{colaboradorId:guid}")]
+    [Auditar("Colaborador", RegistrarLeitura = true, ParametroId = "colaboradorId")]
+    [ProducesResponseType<ColaboradorCompetenciaDto>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<ColaboradorCompetenciaDto>> ObterColaborador(Guid id, Guid colaboradorId, CancellationToken ct)
+    {
+        var competencia = await db.Competencias.AsNoTracking().SingleOrDefaultAsync(c => c.Id == id, ct);
+        if (competencia is null || !PodeAcessarContrato(competencia.ContratoId))
+        {
+            return NaoEncontrado("Competência");
+        }
+
+        var (restringir, solloOperaEnvio) = await db.ParametrosDeFaseAsync(competencia.ContratoId, ct);
+        var dto = await db.MontarAsync(
+            id, colaboradorId,
+            competencia.ValoresVisiveisPara(PerfilUsuario, restringir),
+            OperacaoEnvio.PodeVerVinculosEPaginas(PerfilUsuario, solloOperaEnvio),
+            ct);
+
+        return dto is null ? NaoEncontrado("Colaborador na medição desta competência") : Ok(dto);
     }
 
     /// <summary>

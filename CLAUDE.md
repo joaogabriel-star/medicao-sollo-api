@@ -208,6 +208,22 @@ tests/MedicaoSollo.Tests/
   (mesmo com zero ocorrências); itens manuais nunca são tocados.
 - Base do desconto (Q18-bis, provisória): `imrSobreFaturaPosGlosa` → soma de P + VA; senão E + VA. Desconto a 2 casas.
 
+## Leituras (etapa 3a, passo 7)
+
+- Montagem em `Api/Comum/Consultas*.cs` (controllers só fazem 404, 403 e chamam): `ConsultasMedicao` (totais, por cargo,
+  por regra, IMR), `ConsultasLinhasMedicao` (linhas: monta tudo em memória, `Filtrar` e `Ordenar` são puros),
+  `ConsultasPendencias` (`ParaDtoAsync`, em lote) e `ConsultasColaboradorCompetencia` (T06).
+- Totais: valor cheio = Σ E, faturável = Σ P, glosa = Σ (E − P), sem VA; sem linhas = null ("não processada").
+  `porRegra`: pendências e avisos Aberta, Respondida ou Mantida; glosa = Σ `glosaSugerida`.
+- GET /imr: itens gravados na ordem do enum + `CalculadoraImr.Calcular`. Sollo segue a D24 (403 só com a restrição ligada).
+- Semáforo (`Semaforo`, ordem Verde < Amarelo < Vermelho): vermelho = pendência Aberta/Respondida; amarelo = só avisos.
+  `ajustada` = AjusteManual não revertido (registros de reversão, `ReverteAjusteId`, ficam fora).
+- Sollo restrita: além dos campos null, `?comGlosa=true` e `?sort=glosa|totalPosto` na medição dão 403.
+- T06: 404 se o colaborador não tem linha na medição; `paginasAnexas` vazia para quem não pode vê-las (regra 10);
+  `anexoId` da ocorrência = id da página anexa; `AjusteManualDto.campo` em camelCase (docs/02 3.9).
+- Testes: meses 2094/2097 (`MedicaoImrApiTests`), 2095 (`PendenciasApiTests`), 2098 (`ColaboradorCompetenciaApiTests`);
+  CPFs 103.*, 105.*, 107.*; restrição em `RestricaoValoresSolloTests` (2036, 2039; CPF 104.* derivado do mês).
+
 ## Convenções de código
 
 - Ids: `Guid.CreateVersion7()` gerado no código; o EF está com `ValueGenerated.Never` (ver `ConvencoesModelo`).

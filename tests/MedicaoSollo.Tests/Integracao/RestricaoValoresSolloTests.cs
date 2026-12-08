@@ -170,6 +170,29 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
         (await sollo.GetAsync($"/api/v1/competencias/{competenciaId}/medicao{consulta}")).StatusCode.ShouldBe(esperado);
     }
 
+    [TheorySkipSemBanco]
+    [InlineData("sollo@teste.local", "2036-09", true, true)]
+    [InlineData("fiscal@teste.local", "2036-10", true, false)]
+    [InlineData("leitura@teste.local", "2036-11", true, false)]
+    [InlineData("sollo@teste.local", "2036-12", false, false)]
+    public async Task Visao_do_colaborador_sem_total_nem_glosa_so_para_a_sollo_restrita(
+        string email, string mes, bool ligarParametro, bool restrito)
+    {
+        await using var restricao = ligarParametro ? await LigarRestricaoAsync() : new RestricaoTemporaria(() => Task.CompletedTask);
+        var competenciaId = await CriarCompetenciaComImrAsync(mes);
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+        var colaboradorId = (await fiscal.GetFromJsonAsync<PaginaDto<LinhaMedicaoDto>>(
+            $"/api/v1/competencias/{competenciaId}/medicao", ApiFixture.Json))!.Items.Single().Colaborador.Id;
+        using var cliente = await fixture.CriarClienteAutenticadoAsync(email);
+
+        var dto = (await cliente.GetFromJsonAsync<ColaboradorCompetenciaDto>(
+            $"/api/v1/competencias/{competenciaId}/colaboradores/{colaboradorId}", ApiFixture.Json))!;
+
+        (dto.Linha.TotalPosto, dto.Linha.Glosa)
+            .ShouldBe(restrito ? ((decimal?)null, (decimal?)null) : ((decimal?)900m, (decimal?)100m), $"{email}, parâmetro {ligarParametro}");
+        dto.Linha.ValorPosto.ShouldBe(1000m);
+    }
+
     [FactSkipSemBanco]
     public async Task Com_o_padrao_desligado_a_sollo_ve_e_ordena_a_medicao_por_glosa()
     {
