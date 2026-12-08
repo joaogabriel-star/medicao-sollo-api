@@ -5,6 +5,7 @@ using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Competencias;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Medicao;
+using MedicaoSollo.Domain.Pendencias;
 using Microsoft.EntityFrameworkCore;
 
 namespace MedicaoSollo.Tests.Integracao;
@@ -96,6 +97,38 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
         }
     }
 
+    [TheorySkipSemBanco]
+    [InlineData("sollo@teste.local", "2039-06", true)]
+    [InlineData("operador@teste.local", "2039-07", false)]
+    [InlineData("fiscal@teste.local", "2039-08", false)]
+    [InlineData("gestor@teste.local", "2039-09", false)]
+    [InlineData("leitura@teste.local", "2039-10", false)]
+    public async Task Pendencias_sem_pontos_imr_nem_glosa_sugerida_so_para_a_sollo_antes_de_fechada_com_o_parametro_ligado(
+        string email, string mes, bool restrito)
+    {
+        await using var restricao = await LigarRestricaoAsync();
+        var competenciaId = await CriarCompetenciaComImrAsync(mes);
+        var pendenciaId = await GravarPendenciaComValoresAsync(competenciaId);
+        using var cliente = await fixture.CriarClienteAutenticadoAsync(email);
+
+        var lista = (await cliente.GetFromJsonAsync<List<PendenciaDto>>($"/api/v1/competencias/{competenciaId}/pendencias", ApiFixture.Json))!;
+        var detalhe = (await cliente.GetFromJsonAsync<PendenciaDto>($"/api/v1/pendencias/{pendenciaId}", ApiFixture.Json))!;
+
+        foreach (var dto in new[] { lista.Single(p => p.Id == pendenciaId), detalhe })
+        {
+            (dto.PontosImr, dto.GlosaSugerida)
+                .ShouldBe(restrito ? ((int?)null, (decimal?)null) : ((int?)5, (decimal?)193.55m), email);
+            dto.IndicadorImr.ShouldBe(IndicadorImr.Cobertura); // o fato (qual indicador) continua visível
+        }
+
+        if (restrito)
+        {
+            var json = await cliente.GetStringAsync($"/api/v1/pendencias/{pendenciaId}");
+            json.ShouldContain("\"pontosImr\":null");
+            json.ShouldContain("\"glosaSugerida\":null");
+        }
+    }
+
     [FactSkipSemBanco]
     public async Task A_partir_de_fechada_a_sollo_ve_o_imr_e_os_totais_mesmo_com_o_parametro_ligado()
     {
@@ -115,6 +148,10 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
 
         (await sollo.GetAsync($"/api/v1/competencias/{competenciaId}/medicao/totais")).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await sollo.GetAsync($"/api/v1/competencias/{competenciaId}/imr")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var pendenciaId = await GravarPendenciaComValoresAsync(competenciaId);
+        var pendencia = (await sollo.GetFromJsonAsync<PendenciaDto>($"/api/v1/pendencias/{pendenciaId}", ApiFixture.Json))!;
+        (pendencia.PontosImr, pendencia.GlosaSugerida).ShouldBe(((int?)5, (decimal?)193.55m));
     }
 
     [FactSkipSemBanco]
@@ -126,9 +163,9 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
         using var sollo = await fixture.CriarClienteAutenticadoAsync("sollo@teste.local");
 
         // A lista tem competências de outros testes, algumas já Fechada (e essas a Sollo vê). Confere uma a uma.
-        var lista = await sollo.GetFromJsonAsync<List<CompetenciaResumoDto>>($"/api/v1/contratos/{contratoId}/competencias", ApiFixture.Json);
+        var lista = (await sollo.GetFromJsonAsync<List<CompetenciaResumoDto>>($"/api/v1/contratos/{contratoId}/competencias", ApiFixture.Json))!;
 
-        lista!.Single(c => c.Id == competenciaId).Totais.ShouldBeNull();
+        lista.Single(c => c.Id == competenciaId).Totais.ShouldBeNull();
         foreach (var competencia in lista.Where(c => !Competencia.EstaFechadaOuAlem(c.Status)))
         {
             competencia.Totais.ShouldBeNull($"{competencia.Mes} ({competencia.Status})");
@@ -164,8 +201,8 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
             var detalhe = await cliente.GetFromJsonAsync<CompetenciaDetalheDto>($"/api/v1/competencias/{competenciaId}", ApiFixture.Json);
             detalhe!.ValoresRestritos.ShouldBe(esperado, $"detalhe, {email}, {status}");
 
-            var lista = await cliente.GetFromJsonAsync<List<CompetenciaResumoDto>>($"/api/v1/contratos/{contratoId}/competencias", ApiFixture.Json);
-            lista!.Single(c => c.Id == competenciaId).ValoresRestritos.ShouldBe(esperado, $"lista, {email}, {status}");
+            var lista = (await cliente.GetFromJsonAsync<List<CompetenciaResumoDto>>($"/api/v1/contratos/{contratoId}/competencias", ApiFixture.Json))!;
+            lista.Single(c => c.Id == competenciaId).ValoresRestritos.ShouldBe(esperado, $"lista, {email}, {status}");
 
             // Coerência com o resto da restrição: restrito ⇒ imr e totais nulos (há uma linha gravada, então não é
             // "não processada"); senão, os totais da linha.
@@ -217,6 +254,11 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
         (await sollo.GetAsync($"/api/v1/competencias/{competenciaId}/medicao/totais")).StatusCode.ShouldBe(HttpStatusCode.OK);
         var imr = await sollo.GetFromJsonAsync<ImrDto>($"/api/v1/competencias/{competenciaId}/imr", ApiFixture.Json);
         imr!.PontosTotal.ShouldBe(12);
+
+        var pendenciaId = await GravarPendenciaComValoresAsync(competenciaId);
+        var pendencias = (await sollo.GetFromJsonAsync<List<PendenciaDto>>($"/api/v1/competencias/{competenciaId}/pendencias", ApiFixture.Json))!;
+        var pendencia = pendencias.Single(p => p.Id == pendenciaId);
+        (pendencia.PontosImr, pendencia.GlosaSugerida).ShouldBe(((int?)5, (decimal?)193.55m));
 
         var lista = await sollo.GetFromJsonAsync<List<CompetenciaResumoDto>>($"/api/v1/contratos/{contratoId}/competencias", ApiFixture.Json);
         var resumo = lista!.Single(c => c.Id == competenciaId);
@@ -314,6 +356,22 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
         fixture.NoBancoAsync(db => db.Competencias
             .Where(c => c.Id == competenciaId)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, status)));
+
+    /// <summary>Uma R01 sem colaborador com 5 pontos de IMR e 193,55 de glosa sugerida, direto no banco.</summary>
+    private Task<Guid> GravarPendenciaComValoresAsync(Guid competenciaId) =>
+        fixture.NoBancoAsync(async db =>
+        {
+            var pendencia = new Pendencia
+            {
+                CompetenciaId = competenciaId, Regra = RegraId.R01, Severidade = Severidade.Pendencia,
+                Datas = [new DateOnly(2026, 11, 5)], Titulo = "Título fictício", Texto = "Texto fictício.", SecaoOficio = 3,
+                PontosImr = 5, IndicadorImr = IndicadorImr.Cobertura, GlosaSugerida = 193.55m,
+                CriadaEm = DateTimeOffset.UtcNow, AtualizadaEm = DateTimeOffset.UtcNow,
+            };
+            db.Pendencias.Add(pendencia);
+            await db.SaveChangesAsync();
+            return pendencia.Id;
+        });
 
     /// <summary>Totais da única linha fictícia gravada por <see cref="CriarCompetenciaComImrAsync"/>.</summary>
     private static readonly TotaisCompetenciaDto TotaisDaLinha = new(1000m, 900m, 100m);

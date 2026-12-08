@@ -53,8 +53,8 @@ public sealed class MedicaoImrApiTests(ApiFixture fixture)
         var detalhe = await fiscal.GetFromJsonAsync<CompetenciaDetalheDto>($"/api/v1/competencias/{b.CompetenciaId}", ApiFixture.Json);
         detalhe!.Totais.ShouldBe(new TotaisCompetenciaDto(15000m, 14700m, 300m));
 
-        var lista = await fiscal.GetFromJsonAsync<List<CompetenciaResumoDto>>($"/api/v1/contratos/{contratoId}/competencias", ApiFixture.Json);
-        lista!.Single(c => c.Id == b.CompetenciaId).Totais.ShouldBe(new TotaisCompetenciaDto(15000m, 14700m, 300m));
+        var lista = (await fiscal.GetFromJsonAsync<List<CompetenciaResumoDto>>($"/api/v1/contratos/{contratoId}/competencias", ApiFixture.Json))!;
+        lista.Single(c => c.Id == b.CompetenciaId).Totais.ShouldBe(new TotaisCompetenciaDto(15000m, 14700m, 300m));
         lista.Single(c => c.Id == vazia).Totais.ShouldBeNull();
 
         var totaisVazia = await fiscal.GetFromJsonAsync<TotaisMedicaoDto>($"/api/v1/competencias/{vazia}/medicao/totais", ApiFixture.Json);
