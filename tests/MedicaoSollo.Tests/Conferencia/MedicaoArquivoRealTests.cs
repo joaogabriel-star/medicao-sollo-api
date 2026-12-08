@@ -25,20 +25,31 @@ namespace MedicaoSollo.Tests.Conferencia;
 public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
 {
     [FactSkipSemDadosLocais(DadosLocais.PontoAgosto, DadosLocais.PlanilhaAgosto)]
-    public void Medicao_real_de_agosto_em_memoria()
+    public void Medicao_real_de_agosto_em_memoria() =>
+        Rodar(MesCompetencia.De(2026, 8), DadosLocais.PontoAgosto, DadosLocais.PlanilhaAgosto);
+
+    /// <summary>Novembro real (D31), nas mesmas condições: em memória e só contagens.</summary>
+    [FactSkipSemDadosLocais(DadosLocais.PontoNovembro, DadosLocais.PlanilhaNovembro)]
+    public void Medicao_real_de_novembro_em_memoria() =>
+        Rodar(MesCompetencia.De(2026, 11), DadosLocais.PontoNovembro, DadosLocais.PlanilhaNovembro);
+
+    private void Rodar(MesCompetencia mes, string arquivoPonto, string arquivoPlanilha)
     {
-        var mes = MesCompetencia.De(2026, 8);
+        saida.WriteLine($"Competência {mes}");
         ResultadoLeituraPonto ponto;
-        using (var pdf = File.OpenRead(DadosLocais.Caminho(DadosLocais.PontoAgosto)))
+        using (var pdf = File.OpenRead(DadosLocais.Caminho(arquivoPonto)))
         {
             ponto = InterpretadorPonto.Interpretar(ExtratorPdfPonto.Extrair(pdf));
         }
 
         ResultadoLeituraPlanilha planilha;
-        using (var xlsx = File.OpenRead(DadosLocais.Caminho(DadosLocais.PlanilhaAgosto)))
+        using (var xlsx = File.OpenRead(DadosLocais.Caminho(arquivoPlanilha)))
         {
             planilha = LeitorPlanilha.Ler(xlsx, mes);
         }
+
+        saida.WriteLine($"Ponto: {ponto.Cartoes.Count} cartões, {ponto.PaginasNaoCartao.Count} páginas anexas; avisos de leitura: " +
+                        $"{Contagem(ponto.Avisos.Select(a => a.Codigo))}");
 
         // Cargos e parâmetros do seed (D15: valores vigentes a partir de 08/2026).
         var contratoId = Guid.NewGuid();
