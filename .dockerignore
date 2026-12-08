@@ -1,0 +1,19 @@
+# Nada de dado real nem segredo na imagem (D8, D31). A imagem só precisa de src/, docker/ e dos arquivos da raiz do build.
+dados-locais/
+usuarios-producao.json
+**/secrets.json
+.env
+*.env.local
+appsettings.*.local.json
+
+.git/
+.github/
+.vs/
+.vscode/
+.idea/
+**/bin/
+**/obj/
+tests/
+docs/
+TestResults/
+docker-compose.yml
