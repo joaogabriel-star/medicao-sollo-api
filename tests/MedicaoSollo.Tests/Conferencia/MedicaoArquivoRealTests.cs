@@ -231,7 +231,7 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
             saida.WriteLine($"R12 por colaborador: {r12.Select(g => g.ColaboradorId).Distinct().Count()} colaboradores; " +
                             $"com 5 ou mais dias: {r12.GroupBy(g => g.ColaboradorId).Count(g => g.Count() >= 5)}");
             var r08 = geradas.Where(g => g.Regra == RegraId.R08).ToList();
-            saida.WriteLine($"R08: {r08.Count} períodos, {r08.Count(g => g.Texto.Contains("página sugerida"))} com página sugerida " +
+            saida.WriteLine($"R08: {r08.Count} períodos, {r08.Count(g => g.Texto.Contains("sugestão de página"))} com página sugerida " +
                             $"(comprovam quando a fiscalização confirmar); demissões no mês: {desligamentos.Count}");
             saida.WriteLine($"Pendências (P) por regra: {Contagem(geradas.Where(g => g.Severidade == Severidade.Pendencia).Select(Rotulo))}");
             saida.WriteLine($"Avisos (A) por regra: {Contagem(geradas.Where(g => g.Severidade == Severidade.Aviso).Select(Rotulo))}");
