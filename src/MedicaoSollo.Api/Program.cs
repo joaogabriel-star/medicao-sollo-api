@@ -15,10 +15,13 @@ var builder = WebApplication.CreateBuilder(args);
 
 // ---- Perfil Producao (D31): Railway + Supabase de produção ----
 // Servindo: configuração só por variáveis de ambiente (fora do Development o ASP.NET não lê user-secrets).
-// Comando "seed" (máquina do responsável): também o cofre de user-secrets do seed (id medicao-sollo-api-producao).
+// Comandos locais "seed" e "redefinir-senha" (máquina do responsável): também o cofre de user-secrets do seed
+// (id medicao-sollo-api-producao). Eles não servem HTTP, então dispensam as travas de CORS, chaves e pasta.
 var producao = AmbienteProducao.EhProducao(builder.Environment.EnvironmentName);
 var comandoSeed = args.Contains("seed", StringComparer.OrdinalIgnoreCase);
-if (producao && comandoSeed)
+var comandoRedefinirSenha = args.Contains(ComandoRedefinirSenha.Nome, StringComparer.OrdinalIgnoreCase);
+var comandoLocal = comandoSeed || comandoRedefinirSenha;
+if (producao && comandoLocal)
 {
     AmbienteProducao.AdicionarSegredosDoSeed(builder.Configuration);
 }
@@ -57,7 +60,7 @@ builder.Services.AddLimiteLogin();
 builder.Services.AddHealthChecks().AddCheck<ChecagemSaude>("banco-e-pasta");
 
 // CORS: origens separadas por vírgula em Cors__Origins. Em Producao, obrigatórias e só https (padrão fora dela: Vite local).
-var origensCors = producao && comandoSeed
+var origensCors = producao && comandoLocal
     ? new List<string>()
     : TravasProducao.OrigensCors(builder.Configuration, producao);
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
@@ -82,6 +85,15 @@ if (comandoSeed)
 
     await InicializacaoBanco.AplicarMigrationsESeedAsync(app.Services, app.Configuration["SEED_DEFAULT_PASSWORD"]);
     app.Logger.LogInformation("Migrations aplicadas e seed executado (ambiente dev).");
+    return;
+}
+
+// ---- Modo "redefinir-senha": troca a senha de um usuário (sem eco, auditada) e sai ----
+// Producao: dotnet run --project src/MedicaoSollo.Api --launch-profile Producao -- redefinir-senha <email>
+if (comandoRedefinirSenha)
+{
+    var email = ComandoRedefinirSenha.EmailDosArgumentos(args);
+    Environment.ExitCode = await ComandoRedefinirSenha.ExecutarAsync(app.Services, email, producao) ? 0 : 1;
     return;
 }
 

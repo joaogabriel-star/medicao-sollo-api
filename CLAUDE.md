@@ -48,7 +48,7 @@ anônima de propósito (o navegador abre sem `Authorization`), com `Cache-Contro
 
 ## Produção (D31, substitui o piloto da D30)
 
-- API na Railway (imagem do `Dockerfile`: Debian 13 slim, usuário `app`, porta 8080, ICU, `TZ=America/Sao_Paulo`; o
+- API na Railway (imagem do `Dockerfile`: Debian 12 slim, usuário `app`, porta 8080, ICU, `TZ=America/Sao_Paulo`; o
   `docker/entrypoint.sh` entrega o volume ao `app` e baixa de root), banco num Supabase de produção, front na Vercel,
   4 usuários nomeados. O `docker-compose` da VM da TI fica para depois. Upload para fora (bucket) continua desligado.
 - Perfil `Producao` (`ASPNETCORE_ENVIRONMENT=Producao`). Servindo, lê só variáveis de ambiente (e o appsettings.json,
@@ -67,6 +67,10 @@ anônima de propósito (o navegador abre sem `Authorization`), com `Cache-Contro
      (arquivo local fora do Git e do OneDrive; formato em `usuarios-producao.example.json`). O arquivo é validado inteiro antes;
      a senha de cada usuário novo é digitada sem eco, duas vezes, mínimo 12. Usuário existente não é tocado. A tela e o log
      mostram só posição e perfil. A API na Railway não cria usuários.
+  5. Troca de senha sem tela: `-- redefinir-senha <email>` (mesmo cofre do seed; `Producao/ComandoRedefinirSenha.cs` +
+     `Seed/RedefinicaoSenha.cs`). Confere o marcador, acha só usuário ativo, senha sem eco duas vezes (mínimo 12, diferente
+     da atual) e grava `LogAcesso` (Ip `comando-local`, operador do SO em `Detalhes`). Tokens já emitidos continuam válidos
+     até expirar: para derrubá-los, troque `Jwt__Chave` na Railway (todos precisam entrar de novo).
 - Segurança para a internet (`Api/Seguranca/`): `ForwardedHeaders` em Producao (X-Forwarded-For e Proto, `ForwardLimit` 1,
   listas de proxies limpas; nos testes, `ForwardedHeaders:Habilitar`); `GET /health` anônimo (banco + escrita na pasta;
   só "Healthy"/"Unhealthy"); limite de login por IP (política `login-por-ip`) e por e-mail (`LimitadorLoginPorEmail`),

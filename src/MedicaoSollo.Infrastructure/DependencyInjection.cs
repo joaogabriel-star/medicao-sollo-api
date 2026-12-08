@@ -50,6 +50,7 @@ public static class DependencyInjection
         services.AddScoped<IPasswordHasher<Usuario>, PasswordHasher<Usuario>>();
         services.AddScoped<SeedInicial>();
         services.AddScoped<CadastroUsuarioProducao>();
+        services.AddScoped<RedefinicaoSenha>();
         return services;
     }
 }

@@ -1,4 +1,3 @@
-using System.Text;
 using MedicaoSollo.Infrastructure;
 using MedicaoSollo.Infrastructure.Ambientes;
 using MedicaoSollo.Infrastructure.Seed;
@@ -13,8 +12,6 @@ namespace MedicaoSollo.Api.Producao;
 /// </summary>
 public static class ComandoSeedProducao
 {
-    private const int TentativasPorSenha = 3;
-
     public static async Task<bool> ExecutarAsync(IServiceProvider services, IConfiguration configuracao, CancellationToken ct = default)
     {
         if (Console.IsInputRedirected)
@@ -61,63 +58,7 @@ public static class ComandoSeedProducao
         return true;
     }
 
-    /// <summary>Pede a senha duas vezes, sem eco; até 3 tentativas, senão interrompe (os usuários anteriores ficam gravados).</summary>
-    private static string PedirSenha(string quem)
-    {
-        for (var tentativa = 1; tentativa <= TentativasPorSenha; tentativa++)
-        {
-            var senha = LerSenha($"{quem} - senha (mínimo de {CadastroUsuarioProducao.TamanhoMinimoSenha} caracteres): ");
-            try
-            {
-                CadastroUsuarioProducao.ExigirSenhaValida(senha);
-            }
-            catch (InvalidOperationException ex)
-            {
-                Console.Error.WriteLine(ex.Message);
-                continue;
-            }
-
-            if (senha == LerSenha($"{quem} - repita a senha: "))
-            {
-                return senha;
-            }
-
-            Console.Error.WriteLine("As senhas não conferem.");
-        }
-
-        throw new InvalidOperationException($"{quem}: senha não definida depois de {TentativasPorSenha} tentativas. Rode o seed de novo para continuar.");
-    }
-
-    /// <summary>Lê sem mostrar o que é digitado (nem asteriscos). Backspace apaga.</summary>
-    private static string LerSenha(string rotulo)
-    {
-        Console.Write(rotulo);
-        var senha = new StringBuilder();
-        while (true)
-        {
-            var tecla = Console.ReadKey(intercept: true);
-            if (tecla.Key == ConsoleKey.Enter)
-            {
-                break;
-            }
-
-            if (tecla.Key == ConsoleKey.Backspace)
-            {
-                if (senha.Length > 0)
-                {
-                    senha.Length--;
-                }
-
-                continue;
-            }
-
-            if (!char.IsControl(tecla.KeyChar))
-            {
-                senha.Append(tecla.KeyChar);
-            }
-        }
-
-        Console.WriteLine();
-        return senha.ToString();
-    }
+    /// <summary>Senha sem eco; se desistir, os usuários anteriores ficam gravados.</summary>
+    private static string PedirSenha(string quem) =>
+        EntradaSenha.Pedir(quem, "Rode o seed de novo para continuar.");
 }
