@@ -10,12 +10,13 @@ public sealed record PessoaDto(Guid Id, string Nome);
 /// <summary>Substituto da cobertura: o id é null quando o nome lido não casou com ninguém.</summary>
 public sealed record SubstitutoCoberturaDto(Guid? Id, string Nome);
 
-/// <param name="SaldoMes">Saldo do mês do rodapé, "-03:15" / "01:20". "" quando ilegível.</param>
+/// <param name="SaldoMes">Saldo do mês do rodapé, "-03:15" / "01:20".</param>
 public sealed record RodapeCartaoDto(
     int DiasTrabalhados, string SaldoMes, int Faltas, int? FaltasInjustificadas, int? FaltasJustificadas);
 
+/// <param name="Rodape">08/12: null = rodapé ilegível (a tela mostra "não lido").</param>
 public sealed record CartaoColaboradorDto(
-    LayoutCartao Layout, string Lotacao, string Jornada, bool Assinado, RodapeCartaoDto Rodape, int PaginaPdf, Guid ArquivoId);
+    LayoutCartao Layout, string Lotacao, string Jornada, bool Assinado, RodapeCartaoDto? Rodape, int PaginaPdf, Guid ArquivoId);
 
 public sealed record BatidaDto(string Hora, bool Ajustada);
 
@@ -36,7 +37,8 @@ public sealed record DiaPontoDto(
     CoberturaDiaDto? Cobertura);
 
 /// <param name="Fracao">1 ou 0,5.</param>
-/// <param name="AnexoId">Página anexa (do PDF único) ligada à ocorrência; aponta para um item de <c>paginasAnexas</c>.</param>
+/// <param name="AnexoId">ArquivoDto ("Outros documentos") que comprova a ocorrência.</param>
+/// <param name="PaginaAnexaId">08/12: ou a PaginaAnexa confirmada do PDF único. Os dois podem ser null (R08).</param>
 public sealed record OcorrenciaDto(
     Guid Id,
     OrigemOcorrencia Origem,
@@ -48,7 +50,8 @@ public sealed record OcorrenciaDto(
     int Minutos,
     Tratamento Tratamento,
     PessoaDto? Substituto,
-    Guid? AnexoId);
+    Guid? AnexoId,
+    Guid? PaginaAnexaId);
 
 /// <param name="PrimeiraBatidaSubstituto">"HH:mm" ou null (era da R18, removida; mantido por compatibilidade).</param>
 public sealed record CoberturaDto(
@@ -72,8 +75,9 @@ public sealed record AjusteManualDto(
     DateTimeOffset Em,
     bool Revertido);
 
+/// <param name="Linha">08/12: null = cartão sem linha na planilha (R14).</param>
 public sealed record ColaboradorCompetenciaDto(
-    LinhaMedicaoDto Linha,
+    LinhaMedicaoDto? Linha,
     CartaoColaboradorDto? Cartao,
     IReadOnlyList<DiaPontoDto> Dias,
     IReadOnlyList<OcorrenciaDto> Ocorrencias,

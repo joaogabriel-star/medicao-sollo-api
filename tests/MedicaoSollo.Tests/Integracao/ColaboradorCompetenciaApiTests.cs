@@ -28,7 +28,8 @@ public sealed class ColaboradorCompetenciaApiTests(ApiFixture fixture)
 
         var dto = (await fiscal.GetFromJsonAsync<ColaboradorCompetenciaDto>(Url(b, b.Alfa), ApiFixture.Json))!;
 
-        (dto.Linha.Colaborador.Id, dto.Linha.TotalPosto, dto.Linha.Glosa, dto.Linha.Ajustada).ShouldBe((b.Alfa, (decimal?)5800m, (decimal?)200m, true));
+        var linha = dto.Linha.ShouldNotBeNull();
+        (linha.Colaborador.Id, linha.TotalPosto, linha.Glosa, linha.Ajustada).ShouldBe((b.Alfa, (decimal?)5800m, (decimal?)200m, true));
 
         var cartao = dto.Cartao.ShouldNotBeNull();
         (cartao.Layout, cartao.Lotacao, cartao.Jornada, cartao.Assinado, cartao.PaginaPdf, cartao.ArquivoId)
@@ -50,7 +51,8 @@ public sealed class ColaboradorCompetenciaApiTests(ApiFixture fixture)
         dia4.Cobertura.ShouldBe(new CoberturaDiaDto(TipoCoberturaPonto.Cob, "BETA EXEMP", b.Beta));
 
         var ocorrencia = dto.Ocorrencias.ShouldHaveSingleItem();
-        (ocorrencia.Tipo, ocorrencia.Fracao, ocorrencia.Tratamento, ocorrencia.AnexoId).ShouldBe((TipoOcorrencia.AtestadoMedico, 1m, Tratamento.Cobertura, (Guid?)b.PaginaAlfa));
+        (ocorrencia.Tipo, ocorrencia.Fracao, ocorrencia.Tratamento, ocorrencia.PaginaAnexaId).ShouldBe((TipoOcorrencia.AtestadoMedico, 1m, Tratamento.Cobertura, (Guid?)b.PaginaAlfa));
+        ocorrencia.AnexoId.ShouldBeNull(); // a prova é a página do PDF único, não um "Outros documentos"
         ocorrencia.Substituto.ShouldBe(new PessoaDto(b.Beta, "BETA EXEMPLAR 2098-01"));
 
         var cobertura = dto.CoberturasRecebidas.ShouldHaveSingleItem();
@@ -101,7 +103,8 @@ public sealed class ColaboradorCompetenciaApiTests(ApiFixture fixture)
                      "\"linha\":{", "\"cartao\":{\"layout\":\"Estendido\"", "\"rodape\":{\"diasTrabalhados\":21,\"saldoMes\":\"-03:15\"",
                      "\"dias\":[{\"data\":\"2098-03-03\"", "\"batidas\":[{\"hora\":\"07:58\",\"ajustada\":true}",
                      "\"tipoInterpretado\":\"AtestadoMedico\"", "\"cobertura\":{\"tipo\":\"Cob\"", "\"ocorrencias\":[",
-                     "\"fracao\":1", "\"tratamento\":\"Cobertura\"", "\"anexoId\":", "\"coberturasRecebidas\":[", "\"coberturasRealizadas\":[]",
+                     "\"fracao\":1", "\"tratamento\":\"Cobertura\"", "\"anexoId\":null", $"\"paginaAnexaId\":\"{b.PaginaAlfa}\"",
+                     "\"coberturasRecebidas\":[", "\"coberturasRealizadas\":[]",
                      "\"primeiraBatidaSubstituto\":\"08:05\"", "\"anexos\":[", "\"paginasAnexas\":[", "\"pendencias\":[", "\"ajustes\":[",
                      "\"campo\":\"faltaDias\"",
                  })
@@ -133,7 +136,26 @@ public sealed class ColaboradorCompetenciaApiTests(ApiFixture fixture)
     }
 
     [FactSkipSemBanco]
-    public async Task Colaborador_sem_linha_na_competencia_ou_inexistente_e_404()
+    public async Task Cartao_sem_linha_na_planilha_abre_com_linha_null_e_rodape_ilegivel_vem_null()
+    {
+        var b = await PrepararAsync("2098-06", 6);
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+
+        var resposta = await fiscal.GetAsync(Url(b, b.SoCartao));
+        resposta.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var json = await resposta.Content.ReadAsStringAsync();
+        json.ShouldContain("\"linha\":null");
+        json.ShouldContain("\"rodape\":null");
+
+        var dto = (await resposta.Content.ReadFromJsonAsync<ColaboradorCompetenciaDto>(ApiFixture.Json))!;
+        dto.Linha.ShouldBeNull();
+        var cartao = dto.Cartao.ShouldNotBeNull();
+        (cartao.PaginaPdf, cartao.Rodape).ShouldBe((9, (RodapeCartaoDto?)null));
+        dto.Ajustes.ShouldBeEmpty();
+    }
+
+    [FactSkipSemBanco]
+    public async Task Sem_linha_e_sem_cartao_ou_inexistente_e_404()
     {
         var b = await PrepararAsync("2098-05", 5);
         using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
@@ -156,7 +178,9 @@ public sealed class ColaboradorCompetenciaApiTests(ApiFixture fixture)
 
     // ---------- Apoio ----------
 
-    private sealed record Base(Guid CompetenciaId, Guid Alfa, Guid Beta, Guid SemLinha, Guid Pdf, Guid PaginaAlfa);
+    /// <param name="SemLinha">Sem linha e sem cartão (404).</param>
+    /// <param name="SoCartao">Cartão (pág. 9, rodapé ilegível) sem linha na planilha: o caso da R14.</param>
+    private sealed record Base(Guid CompetenciaId, Guid Alfa, Guid Beta, Guid SemLinha, Guid SoCartao, Guid Pdf, Guid PaginaAlfa);
 
     private async Task<Base> PrepararAsync(string mes, int n)
     {
@@ -178,7 +202,8 @@ public sealed class ColaboradorCompetenciaApiTests(ApiFixture fixture)
             var alfa = new Colaborador(contratoId, $"107.000.{n:000}-XX", $"ALFA FICTICIA {mes}", null);
             var beta = new Colaborador(contratoId, $"107.001.{n:000}-XX", $"BETA EXEMPLAR {mes}", null);
             var semLinha = new Colaborador(contratoId, $"107.002.{n:000}-XX", $"GAMA INVENTADA {mes}", null);
-            db.Colaboradores.AddRange(alfa, beta, semLinha);
+            var soCartao = new Colaborador(contratoId, $"107.003.{n:000}-XX", $"DELTA FICTICIA {mes}", null);
+            db.Colaboradores.AddRange(alfa, beta, semLinha, soCartao);
 
             var pdf = NovoArquivo(competenciaId, contratoId, TipoArquivo.PontoPdf, "ponto.pdf", 'c', fiscalId, null);
             var outro = NovoArquivo(competenciaId, contratoId, TipoArquivo.Anexo, "outro-documento.pdf", 'd', fiscalId, alfa.Id);
@@ -215,6 +240,11 @@ public sealed class ColaboradorCompetenciaApiTests(ApiFixture fixture)
                 CompetenciaId = competenciaId, ArquivoId = pdf.Id, ColaboradorId = alfa.Id, PaginaPdf = 7, Layout = LayoutCartao.Estendido,
                 Lotacao = "LOTACAO FICTICIA", Jornada = "08:00 AS 17:00", Assinado = true,
                 DiasTrabalhados = 21, SaldoMesMinutos = -195, Faltas = 1, FaltasInjustificadas = 1, Dias = [dia4, dia3],
+            });
+            db.CartoesPonto.Add(new CartaoPonto
+            {
+                CompetenciaId = competenciaId, ArquivoId = pdf.Id, ColaboradorId = soCartao.Id, PaginaPdf = 9,
+                Layout = LayoutCartao.Simples, Assinado = true, DiasTrabalhados = 20, // saldo e faltas ilegíveis
             });
 
             var paginaAlfa = new PaginaAnexa(competenciaId, pdf.Id, 300, 300);
@@ -257,7 +287,7 @@ public sealed class ColaboradorCompetenciaApiTests(ApiFixture fixture)
             });
 
             await db.SaveChangesAsync();
-            return new Base(competenciaId, alfa.Id, beta.Id, semLinha.Id, pdf.Id, paginaAlfa.Id);
+            return new Base(competenciaId, alfa.Id, beta.Id, semLinha.Id, soCartao.Id, pdf.Id, paginaAlfa.Id);
         });
     }
 

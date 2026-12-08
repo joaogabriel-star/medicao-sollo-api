@@ -17,22 +17,26 @@ public static class ConsultasColaboradorCompetencia
 {
     /// <param name="valoresVisiveis"><c>Competencia.ValoresVisiveisPara</c>: falso anula totalPosto, glosa, pontosImr e glosaSugerida.</param>
     /// <param name="podeVerPaginas"><c>OperacaoEnvio.PodeVerVinculosEPaginas</c>: falso devolve paginasAnexas vazia.</param>
-    /// <returns>null se o colaborador não tem linha na medição desta competência.</returns>
+    /// <returns>
+    /// null (404) só se o colaborador não tem nem linha na medição nem cartão nesta competência (docs/02, 08/12).
+    /// Cartão sem linha (R14) volta com <c>linha: null</c>.
+    /// </returns>
     public static async Task<ColaboradorCompetenciaDto?> MontarAsync(
         this MedicaoSolloDbContext db, Guid competenciaId, Guid colaboradorId, bool valoresVisiveis, bool podeVerPaginas,
         CancellationToken ct)
     {
         var linha = (await db.LinhasAsync(competenciaId, valoresVisiveis, colaboradorId, ct)).SingleOrDefault();
-        if (linha is null)
-        {
-            return null;
-        }
 
         var cartao = await db.CartoesPonto.AsNoTracking()
             .Include(c => c.Dias)
             .Where(c => c.CompetenciaId == competenciaId && c.ColaboradorId == colaboradorId)
             .OrderBy(c => c.PaginaPdf)
             .FirstOrDefaultAsync(ct);
+
+        if (linha is null && cartao is null)
+        {
+            return null;
+        }
 
         var ocorrencias = await db.Ocorrencias.AsNoTracking()
             .Where(o => o.CompetenciaId == competenciaId && o.ColaboradorId == colaboradorId)
@@ -63,10 +67,12 @@ public static class ConsultasColaboradorCompetencia
             .AsSplitQuery()
             .ToListAsync(ct);
 
-        var ajustes = await db.AjustesManuais.AsNoTracking()
-            .Where(a => a.LinhaMedicaoId == linha.Dto.Id && a.ReverteAjusteId == null)
-            .OrderBy(a => a.Em)
-            .ToListAsync(ct);
+        var ajustes = linha is null
+            ? new List<AjusteManual>()
+            : await db.AjustesManuais.AsNoTracking()
+                .Where(a => a.LinhaMedicaoId == linha.Dto.Id && a.ReverteAjusteId == null)
+                .OrderBy(a => a.Em)
+                .ToListAsync(ct);
 
         // Nomes: colaboradores citados (coberturas, ocorrências, páginas) e usuários (enviou anexo, autor de ajuste).
         var pessoas = await db.ColaboradoresRefAsync(
@@ -84,13 +90,15 @@ public static class ConsultasColaboradorCompetencia
         PessoaDto? Pessoa(Guid? id) => pessoas.Ref(id) is { } r ? new PessoaDto(r.Id, r.Nome) : null;
 
         return new ColaboradorCompetenciaDto(
-            linha.Dto,
+            linha?.Dto,
             cartao is null ? null : ParaCartaoDto(cartao),
             cartao is null ? new List<DiaPontoDto>() : cartao.Dias.OrderBy(d => d.Data).Select(ParaDiaDto).ToList(),
             ocorrencias
                 .Select(o => new OcorrenciaDto(
                     o.Id, o.Origem, o.Tipo, o.DataInicio, o.DataFim, o.Fracao, o.Horas, o.Minutos, o.Tratamento,
-                    Pessoa(o.SubstitutoId), o.PaginaAnexaId))
+                    Pessoa(o.SubstitutoId),
+                    AnexoId: null, // a Ocorrencia ainda não guarda o ArquivoDto avulso que a comprova (só a página)
+                    o.PaginaAnexaId))
                 .ToList(),
             coberturas.Where(c => c.TitularId == colaboradorId).Select(ParaCoberturaDto).ToList(),
             coberturas.Where(c => c.SubstitutoId == colaboradorId).Select(ParaCoberturaDto).ToList(),
@@ -115,11 +123,18 @@ public static class ConsultasColaboradorCompetencia
         c.Lotacao ?? string.Empty,
         c.Jornada ?? string.Empty,
         c.Assinado,
-        new RodapeCartaoDto(
-            c.DiasTrabalhados ?? 0, Horas(c.SaldoMesMinutos) ?? string.Empty, c.Faltas ?? 0, c.FaltasInjustificadas,
-            c.FaltasJustificadas),
+        Rodape(c),
         c.PaginaPdf,
         c.ArquivoId);
+
+    /// <summary>
+    /// null quando o rodapé é ilegível: falta algum dos campos que o contrato não aceita nulos (dias trabalhados,
+    /// saldo do mês, faltas). Nunca inventa zero (D2).
+    /// </summary>
+    public static RodapeCartaoDto? Rodape(CartaoPonto c) =>
+        c.DiasTrabalhados is { } dias && Horas(c.SaldoMesMinutos) is { } saldo && c.Faltas is { } faltas
+            ? new RodapeCartaoDto(dias, saldo, faltas, c.FaltasInjustificadas, c.FaltasJustificadas)
+            : null;
 
     private static DiaPontoDto ParaDiaDto(DiaPonto d) => new(
         d.Data,

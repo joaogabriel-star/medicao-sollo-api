@@ -67,7 +67,7 @@ public sealed class MedicaoController(MedicaoSolloDbContext db) : ApiControllerB
 
     /// <summary>
     /// Visão completa do colaborador no mês (T06): linha, cartão, dias, ocorrências, coberturas, anexos, páginas
-    /// anexas, pendências e ajustes. 404 se ele não tem linha na medição desta competência. Mesmas restrições da
+    /// anexas, pendências e ajustes. Cartão sem linha (R14) vem com linha null; 404 só sem linha e sem cartão. Mesmas restrições da
     /// Sollo das outras leituras; páginas anexas só para quem pode vê-las (<c>solloOperaEnvio</c>, regra 10).
     /// </summary>
     [HttpGet("api/v1/competencias/{id:guid}/colaboradores/{colaboradorId:guid}")]
@@ -88,7 +88,7 @@ public sealed class MedicaoController(MedicaoSolloDbContext db) : ApiControllerB
             OperacaoEnvio.PodeVerVinculosEPaginas(PerfilUsuario, solloOperaEnvio),
             ct);
 
-        return dto is null ? NaoEncontrado("Colaborador na medição desta competência") : Ok(dto);
+        return dto is null ? NaoEncontrado("Colaborador nesta competência") : Ok(dto);
     }
 
     /// <summary>

@@ -188,9 +188,10 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
         var dto = (await cliente.GetFromJsonAsync<ColaboradorCompetenciaDto>(
             $"/api/v1/competencias/{competenciaId}/colaboradores/{colaboradorId}", ApiFixture.Json))!;
 
-        (dto.Linha.TotalPosto, dto.Linha.Glosa)
+        var linha = dto.Linha.ShouldNotBeNull();
+        (linha.TotalPosto, linha.Glosa)
             .ShouldBe(restrito ? ((decimal?)null, (decimal?)null) : ((decimal?)900m, (decimal?)100m), $"{email}, parâmetro {ligarParametro}");
-        dto.Linha.ValorPosto.ShouldBe(1000m);
+        linha.ValorPosto.ShouldBe(1000m);
     }
 
     [FactSkipSemBanco]
