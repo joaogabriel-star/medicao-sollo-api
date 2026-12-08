@@ -33,7 +33,7 @@ public sealed record ResultadoImr(
 /// <list type="bullet">
 /// <item>Cobertura: R01, uma ocorrência por dia sem cobertura (a R01 já é uma pendência por dia; dispensa e férias
 /// isentas pela R17 não geram R01).</item>
-/// <item>GestaoJornada: R11, por colaborador, SÓ com a pendência <c>Mantida</c> (Q30, provisório). Aberta e Respondida
+/// <item>GestaoJornada: R11, por colaborador, SÓ com a pendência <c>Mantida</c> (Q30, resolvida pela Mayra: mantida depois da resposta da Sollo). Aberta e Respondida
 /// viram "ocorrências possíveis", à parte.</item>
 /// <item>ControlePonto: R13 e R14, por funcionário (quem tem as duas conta uma vez).</item>
 /// <item>QualificacaoTecnica: R07, por funcionário.</item>

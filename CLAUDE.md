@@ -202,7 +202,7 @@ tests/MedicaoSollo.Tests/
   (R11, por colaborador), ControlePonto (R13 e R14, por funcionário: quem tem as duas conta uma vez), QualificacaoTecnica (R07).
   Os outros são manuais (PUT da etapa 4) ou da 3b. Peso por indicador em `imrPontos`; faixa em `imrFaixas` (C06, índice 0 a 8).
 - Contam só pendências (não avisos) com status Aberta, Respondida ou Mantida.
-- Q30 (provisório): GestaoJornada só pontua com a R11 `Mantida`; Aberta e Respondida vão para `OcorrenciasPossiveis`
+- Q30 (resolvida, Mayra): GestaoJornada só pontua com a R11 `Mantida`; Aberta e Respondida vão para `OcorrenciasPossiveis`
   (item) e `PontosPossiveis` (total), fora do subtotal e da faixa.
 - O processamento grava `Pendencia.IndicadorImr`/`PontosImr` e refaz no lugar um `ItemImr` por indicador automático
   (mesmo com zero ocorrências); itens manuais nunca são tocados.
