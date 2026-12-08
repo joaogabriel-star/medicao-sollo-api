@@ -47,11 +47,11 @@ public sealed record CompetenciaDetalheDto(
     ImrResumoDto? Imr,
     IReadOnlyList<HistoricoStatusDto> Historico);
 
-/// <summary>
-/// Resposta de GET /competencias/{id}/medicao/totais. O docs/02 diz só "Totais e contagens por cargo"
-/// e não define o DTO; este formato é uma PROPOSTA a confirmar no docs/02.
-/// </summary>
-public sealed record TotaisMedicaoDto(TotaisCompetenciaDto? Totais, IReadOnlyList<TotaisCargoDto> PorCargo);
+/// <summary>Resposta de GET /competencias/{id}/medicao/totais (docs/02 seção 3.7). Totais null = ainda não processada.</summary>
+public sealed record TotaisMedicaoDto(
+    TotaisCompetenciaDto? Totais,
+    IReadOnlyList<TotaisCargoDto> PorCargo,
+    IReadOnlyList<TotaisRegraDto> PorRegra);
 
 public sealed record TotaisCargoDto(
     CargoResumoDto Cargo,
@@ -60,6 +60,30 @@ public sealed record TotaisCargoDto(
     decimal TotalFaturavel,
     decimal Glosa);
 
+/// <summary>07/12 (etapa 3a): pendências de pé (Aberta, Respondida, Mantida) e a soma da glosa sugerida, por regra.</summary>
+public sealed record TotaisRegraDto(RegraId Regra, int Pendencias, decimal Glosa);
+
 public sealed record ImrResumoDto(int Pontos, decimal DescontoPercentual);
+
+// docs/02 seção 3.10
+
+public sealed record ImrDto(
+    IReadOnlyList<ItemImrDto> Itens,
+    int PontosTotal,
+    int PontosPossiveis,
+    int Faixa,
+    decimal DescontoPercentual,
+    decimal ValorDesconto,
+    decimal BaseDesconto);
+
+public sealed record ItemImrDto(
+    IndicadorImr Indicador,
+    int PontosPorOcorrencia,
+    int Ocorrencias,
+    int Subtotal,
+    OrigemItemImr Origem,
+    IReadOnlyList<Guid> PendenciaIds,
+    string? Observacao,
+    int OcorrenciasPossiveis);
 
 public sealed record HistoricoStatusDto(StatusCompetencia? De, StatusCompetencia Para, string Por, DateTimeOffset Em);

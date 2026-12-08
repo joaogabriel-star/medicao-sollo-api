@@ -32,7 +32,9 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
             .OrderByDescending(c => c.Mes)
             .ToListAsync(ct);
 
-        var contagens = await ContarPendenciasAsync(competencias.Select(c => c.Id).ToList(), ct);
+        var ids = competencias.Select(c => c.Id).ToList();
+        var contagens = await ContarPendenciasAsync(ids, ct);
+        var totais = await db.TotaisAsync(ids, ct);
         var (restringir, solloOperaEnvio) = await db.ParametrosDeFaseAsync(contratoId, ct);
 
         return Ok(competencias
@@ -41,7 +43,7 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
                 c.Mes,
                 c.Status,
                 c.AcoesPermitidas(PerfilUsuario, solloOperaEnvio),
-                Totais(c, restringir),
+                Totais(c, restringir, totais),
                 contagens.GetValueOrDefault(c.Id, SemPendencias),
                 c.AtualizadaEm,
                 !c.ValoresVisiveisPara(PerfilUsuario, restringir)))
@@ -221,19 +223,19 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
         db.Competencias.AnyAsync(c => c.ContratoId == contratoId && c.Mes == mes, ct);
 
     /// <summary>
-    /// Totais (valor cheio, faturável, glosa) dependem dos cálculos C01–C02, que chegam na etapa 3,
-    /// então por enquanto são nulos para todos. A restrição já está aqui: com restringirValoresSollo ligado,
-    /// para a Sollo antes de Fechada o resultado é sempre nulo, porque glosa = valorCheio − totalFaturavel
-    /// (docs/02 seção 3.7).
+    /// Totais (valor cheio, faturável, glosa) somados das LinhaMedicao (C01–C02); null sem linhas ("não processada").
+    /// Com restringirValoresSollo ligado, para a Sollo antes de Fechada é sempre nulo, porque
+    /// glosa = valorCheio − totalFaturavel (docs/02 seção 3.7).
     /// </summary>
-    private TotaisCompetenciaDto? Totais(Competencia competencia, bool restringirValoresSollo)
+    private TotaisCompetenciaDto? Totais(
+        Competencia competencia, bool restringirValoresSollo, IReadOnlyDictionary<Guid, TotaisCompetenciaDto> totais)
     {
         if (!competencia.ValoresVisiveisPara(PerfilUsuario, restringirValoresSollo))
         {
             return null;
         }
 
-        return null; // etapa 3: preencher a partir das LinhaMedicao
+        return totais.GetValueOrDefault(competencia.Id);
     }
 
     private async Task<Dictionary<Guid, ContagemPendenciasDto>> ContarPendenciasAsync(List<Guid> competenciaIds, CancellationToken ct)
@@ -300,13 +302,14 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
         var colaboradores = await db.ColaboradoresRefAsync(arquivos.Select(a => a.ColaboradorId), ct);
 
         var contagens = await ContarPendenciasAsync([id], ct);
+        var totais = await db.TotaisAsync([id], ct);
 
         return new CompetenciaDetalheDto(
             competencia.Id,
             competencia.Mes,
             competencia.Status,
             competencia.AcoesPermitidas(perfil, solloOperaEnvio),
-            Totais(competencia, restringir),
+            Totais(competencia, restringir, totais),
             contagens.GetValueOrDefault(id, SemPendencias),
             competencia.AtualizadaEm,
             !competencia.ValoresVisiveisPara(perfil, restringir),
