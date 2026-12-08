@@ -10,6 +10,7 @@ using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Importacao;
 using MedicaoSollo.Domain.Medicao;
 using MedicaoSollo.Infrastructure.Conferencia;
+using MedicaoSollo.Infrastructure.Conferencia.Imr;
 using MedicaoSollo.Infrastructure.Conferencia.Regras;
 using MedicaoSollo.Infrastructure.Importacao.Planilha;
 using MedicaoSollo.Infrastructure.Importacao.Ponto;
@@ -177,6 +178,17 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             .ToListAsync(ct);
         var pendencias = ReconciliadorPendencias.Reconciliar(competencia.Id, existentes, geradas, agora);
         db.Pendencias.AddRange(pendencias.Novas);
+
+        // Passo 8: IMR automático (C06). As pendências levam o indicador e os pontos; os itens automáticos são refeitos.
+        var automaticas = existentes.Concat(pendencias.Novas).DistinctBy(p => p.Id).ToList();
+        foreach (var p in automaticas)
+        {
+            p.IndicadorImr = CalculadoraImr.Indicador(p.Regra);
+            p.PontosImr = CalculadoraImr.PontosDaRegra(p.Regra, parametros.ImrPontos);
+        }
+
+        await GravarItensImrAsync(competencia.Id, CalculadoraImr.ItensAutomaticos(
+            automaticas.Select(p => new PendenciaImr(p.Id, p.Regra, p.Severidade, p.Status, p.ColaboradorId)), parametros.ImrPontos), ct);
         var anexosSemOcorrencia = AnexosSemOcorrencia(paginasAnexas, ligacao);
         var avisosAnexos = anexosSemOcorrencia.Select(p => new ErroImportacao
         {
@@ -538,6 +550,31 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         var comAjuste = await db.AjustesManuais.Where(a => sumiram.Contains(a.LinhaMedicaoId)).Select(a => a.LinhaMedicaoId).Distinct().ToListAsync(ct);
         db.LinhasMedicao.RemoveRange(porColaborador.Values.Where(l => !comAjuste.Contains(l.Id)));
         return conferidas;
+    }
+
+    /// <summary>
+    /// Atualiza no lugar os itens automáticos do IMR, um por indicador (índice único competência + indicador).
+    /// Itens manuais nunca são tocados.
+    /// </summary>
+    private async Task GravarItensImrAsync(Guid competenciaId, IReadOnlyList<ItemImrCalculado> calculados, CancellationToken ct)
+    {
+        var gravados = await db.ItensImr.Where(i => i.CompetenciaId == competenciaId).ToDictionaryAsync(i => i.Indicador, ct);
+        foreach (var c in calculados)
+        {
+            if (!gravados.TryGetValue(c.Indicador, out var item))
+            {
+                item = new ItemImr { CompetenciaId = competenciaId, Indicador = c.Indicador, Origem = OrigemItemImr.Automatico };
+                db.ItensImr.Add(item);
+            }
+            else if (item.Origem == OrigemItemImr.Manual)
+            {
+                continue;
+            }
+
+            item.PontosPorOcorrencia = c.PontosPorOcorrencia;
+            item.Ocorrencias = c.Ocorrencias;
+            item.PendenciaIds = c.PendenciaIds.ToList();
+        }
     }
 
     /// <summary>Por colaborador, as datas em que a ausência ficou com tratamento Dispensa (Q5): D5 no montador, R01/R03 nas regras.</summary>

@@ -4,6 +4,7 @@ using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Importacao;
 using MedicaoSollo.Infrastructure.Conferencia;
+using MedicaoSollo.Infrastructure.Conferencia.Imr;
 using MedicaoSollo.Infrastructure.Conferencia.Regras;
 using MedicaoSollo.Infrastructure.Importacao.Planilha;
 using MedicaoSollo.Infrastructure.Importacao.Ponto;
@@ -234,7 +235,20 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
             saida.WriteLine($"Pendências (P) por regra: {Contagem(geradas.Where(g => g.Severidade == Severidade.Pendencia).Select(Rotulo))}");
             saida.WriteLine($"Avisos (A) por regra: {Contagem(geradas.Where(g => g.Severidade == Severidade.Aviso).Select(Rotulo))}");
             saida.WriteLine($"Colaboradores com alguma pendência (P): {geradas.Where(g => g.Severidade == Severidade.Pendencia).Select(g => g.ColaboradorId).Distinct().Count()}");
+
+            // Passo 6: IMR automático (todas as pendências como Aberta). Só pontos, faixa e percentual; nenhum valor em R$.
+            var paraImr = geradas.Select(g => new PendenciaImr(Guid.NewGuid(), g.Regra, g.Severidade, StatusPendencia.Aberta, g.ColaboradorId)).ToList();
+            ImprimirImr("IMR", paraImr);
+            ImprimirImr("IMR sem a R11 (só para comparar)", paraImr.Where(p => p.Regra != RegraId.R11).ToList());
             return linhas.Count;
+
+            void ImprimirImr(string rotulo, List<PendenciaImr> pendencias)
+            {
+                var itens = CalculadoraImr.ItensAutomaticos(pendencias, parametros.ImrPontos);
+                var imr = CalculadoraImr.Calcular(itens, parametros.ImrFaixas, 0m);
+                saida.WriteLine($"{rotulo}: {string.Join("; ", itens.Select(i => $"{i.Indicador} {i.Ocorrencias} × {i.PontosPorOcorrencia} = {i.Subtotal}"))}; " +
+                                $"total {imr.PontosTotal} pts, faixa {imr.Faixa}, desconto {imr.DescontoPercentual}%");
+            }
 
             static string Rotulo(PendenciaGerada g) => g.Variante is null ? g.Regra.ToString() : $"{g.Regra}:{g.Variante}";
         }

@@ -394,6 +394,16 @@ public sealed class ProcessadorCompetenciaTests(ApiFixture fixture, ITestOutputH
         r01.ShouldAllBe(p => p.SecaoOficio == 3 && p.GlosaSugerida > 0);
         pendencias.ShouldNotContain(p => p.Texto.Contains("ALFA", StringComparison.OrdinalIgnoreCase)); // sem nome no texto
 
+        // Passo 6: IMR automático. A R01 leva o indicador e os pontos; a R05 não gera IMR.
+        r01.ShouldAllBe(p => p.IndicadorImr == IndicadorImr.Cobertura && p.PontosImr == 5);
+        pendencias.Single(p => p.Regra == RegraId.R05).PontosImr.ShouldBeNull();
+        var todasR01 = pendencias.Where(p => p.Regra == RegraId.R01).Select(p => p.Id).Order().ToArray();
+        var itensImr = await fixture.NoBancoAsync(db => db.ItensImr.AsNoTracking().Where(i => i.CompetenciaId == b.CompetenciaId).ToListAsync());
+        itensImr.Count.ShouldBe(4);
+        var cobertura = itensImr.Single(i => i.Indicador == IndicadorImr.Cobertura);
+        (cobertura.Origem, cobertura.PontosPorOcorrencia, cobertura.Ocorrencias).ShouldBe((OrigemItemImr.Automatico, 5, todasR01.Length));
+        cobertura.PendenciaIds.Order().ToArray().ShouldBe(todasR01);
+
         // Documentos de Alfa: o atestado do dia 4 está ligado à pág. 3, mas só sugerida (R08 cita a página); a compensação
         // do dia 5 não tem o e-mail da chefia (R04); o abono do dia 11 não tem e-mail de dispensa (R02, além da R01).
         var r08 = pendencias.Single(p => p.Regra == RegraId.R08 && p.ColaboradorId == alfaId);
@@ -428,6 +438,11 @@ public sealed class ProcessadorCompetenciaTests(ApiFixture fixture, ITestOutputH
             pendencias.Select(p => p.Id).ShouldAllBe(id => depois.Any(d => d.Id == id)); // ids estáveis
             depois.Single(p => p.Regra == RegraId.R06).Status.ShouldBe(StatusPendencia.Respondida);
             depois.Single(p => p.ChaveIdentidade == $"R01|{alfaId}|2090-12-01").Status.ShouldBe(StatusPendencia.ResolvidaPorReprocessamento);
+
+            // IMR refeito no lugar: ainda 4 itens; a R01 antiga, resolvida, não conta.
+            var itens = await db.ItensImr.AsNoTracking().Where(i => i.CompetenciaId == b.CompetenciaId).ToListAsync();
+            itens.Count.ShouldBe(4);
+            itens.Single(i => i.Indicador == IndicadorImr.Cobertura).PendenciaIds.Order().ToArray().ShouldBe(todasR01);
             return 0;
         });
         await fixture.NoBancoAsync(async db =>
