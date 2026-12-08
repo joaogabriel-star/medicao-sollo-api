@@ -218,6 +218,16 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
                 colaboradores.ToDictionary(c => c.Id, c => c.Qualificacoes.Escolaridade)));
             saida.WriteLine($"R12: {geradas.Count(g => g.Regra == RegraId.R12)} dias, {geradas.Count(g => g.Advertencia)} com advertência; " +
                             $"R07 com a escolaridade padrão (nível médio, sem cadastro): {geradas.Count(g => g.Regra == RegraId.R07)} substitutos");
+            // Diagnóstico da R11 (só faixas, nenhum valor individual): o saldo do 1º cartão de quem tem R11.
+            var comR11 = geradas.Where(g => g.Regra == RegraId.R11).Select(g => g.ColaboradorId).ToHashSet();
+            var saldos = ponto.Cartoes.Where(c => donoPorPagina.ContainsKey(c.Pagina) && comR11.Contains(donoPorPagina[c.Pagina].Id))
+                .GroupBy(c => donoPorPagina[c.Pagina].Id).Select(g => g.OrderBy(c => c.Pagina).First().Rodape.SaldoMesMinutos!.Value).ToList();
+            saida.WriteLine($"R11 por faixa do saldo: até 10 min {saldos.Count(s => Math.Abs(s) <= 10)}; 11 a 60 min " +
+                            $"{saldos.Count(s => Math.Abs(s) is > 10 and <= 60)}; mais de 60 min {saldos.Count(s => Math.Abs(s) > 60)}; " +
+                            $"positivos {saldos.Count(s => s > 0)}, negativos {saldos.Count(s => s < 0)}");
+            var r12 = geradas.Where(g => g.Regra == RegraId.R12).ToList();
+            saida.WriteLine($"R12 por colaborador: {r12.Select(g => g.ColaboradorId).Distinct().Count()} colaboradores; " +
+                            $"com 5 ou mais dias: {r12.GroupBy(g => g.ColaboradorId).Count(g => g.Count() >= 5)}");
             var r08 = geradas.Where(g => g.Regra == RegraId.R08).ToList();
             saida.WriteLine($"R08: {r08.Count} períodos, {r08.Count(g => g.Texto.Contains("página sugerida"))} com página sugerida " +
                             $"(comprovam quando a fiscalização confirmar); demissões no mês: {desligamentos.Count}");
