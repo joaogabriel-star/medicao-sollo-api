@@ -34,6 +34,9 @@ public sealed class CadastroUsuarioProducao(
     {
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        // O arquivo é editado à mão: vírgula sobrando no fim e comentários não são erro.
+        AllowTrailingCommas = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
     };
 
     /// <summary>Formato do arquivo, tudo anulável: campo ausente vira erro de validação, nunca um padrão (perfil 0 = Sollo).</summary>
@@ -50,11 +53,16 @@ public sealed class CadastroUsuarioProducao(
         {
             lidos = JsonSerializer.Deserialize<List<ItemArquivo?>>(json, Json);
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
+            // Só a posição e o caminho do campo (ex.: $[2].perfil), nunca o texto do arquivo.
+            var onde = ex.LineNumber is { } linha
+                ? $" Problema na linha {linha + 1}, posição {(ex.BytePositionInLine ?? 0) + 1}" +
+                  (string.IsNullOrEmpty(ex.Path) || ex.Path == "$" ? "." : $", campo {ex.Path}.")
+                : string.Empty;
             throw new InvalidOperationException(
                 "O arquivo de usuários não é um JSON válido no formato do usuarios-producao.example.json " +
-                "(lista de { nome, email, perfil }).");
+                $"(lista de {{ nome, email, perfil }}).{onde} Perfis aceitos: {string.Join(", ", Enum.GetNames<Perfil>())}.");
         }
 
         if (lidos is null || lidos.Count == 0)

@@ -52,6 +52,52 @@ public sealed class CadastroUsuarioProducaoTests
     }
 
     [Fact]
+    public void Json_invalido_diz_linha_e_campo_sem_mostrar_o_conteudo()
+    {
+        const string json = """
+            [
+              { "nome": "Fulana Ficticia", "email": "a@exemplo.invalid", "perfil": "Fiscal" },
+              { "nome": "Beltrano Ficticio", "email": "b@exemplo.invalid", "perfil": "Fiscalizacao" }
+            ]
+            """;
+
+        var erro = Should.Throw<InvalidOperationException>(() => CadastroUsuarioProducao.LerArquivo(json));
+
+        erro.Message.ShouldContain("linha 3");
+        erro.Message.ShouldContain("$[1].perfil");
+        erro.Message.ShouldContain("Perfis aceitos: Sollo, Operador, Fiscal, Gestor, Leitura");
+        erro.Message.ShouldNotContain("Fiscalizacao");
+        erro.Message.ShouldNotContain("Beltrano");
+    }
+
+    [Fact]
+    public void Virgula_sobrando_e_comentario_sao_aceitos()
+    {
+        const string json = """
+            [
+              // equipe da fiscalização
+              { "nome": "Fulana Ficticia", "email": "a@exemplo.invalid", "perfil": "Fiscal", },
+            ]
+            """;
+
+        CadastroUsuarioProducao.LerArquivo(json).Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Falta_de_virgula_entre_itens_diz_a_linha()
+    {
+        const string json = """
+            [
+              { "nome": "Fulana Ficticia", "email": "a@exemplo.invalid", "perfil": "Fiscal" }
+              { "nome": "Beltrano Ficticio", "email": "b@exemplo.invalid", "perfil": "Gestor" }
+            ]
+            """;
+
+        Should.Throw<InvalidOperationException>(() => CadastroUsuarioProducao.LerArquivo(json))
+            .Message.ShouldContain("linha 3");
+    }
+
+    [Fact]
     public void Email_repetido_no_arquivo_e_recusado()
     {
         const string json = """
