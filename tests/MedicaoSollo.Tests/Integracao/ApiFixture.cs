@@ -135,6 +135,9 @@ public sealed class ApiFixture : IAsyncLifetime
                 ["SEED_DEFAULT_PASSWORD"] = SenhaSeed,
                 ["Armazenamento:Pasta"] = pastaArmazenamento,
                 ["Armazenamento:ChaveUrl"] = ChaveUrl,
+                // Os testes fazem muitos logins com o mesmo e-mail; o limite real é testado em SegurancaApiTests.
+                ["LimiteLogin:PorIp"] = "100000",
+                ["LimiteLogin:PorEmail"] = "100000",
             }));
         }
     }

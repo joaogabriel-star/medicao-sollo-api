@@ -4,11 +4,30 @@ using MedicaoSollo.Api.Auditoria;
 using MedicaoSollo.Api.Autenticacao;
 using MedicaoSollo.Api.Erros;
 using MedicaoSollo.Api.OpenApi;
+using MedicaoSollo.Api.Producao;
+using MedicaoSollo.Api.Seguranca;
 using MedicaoSollo.Domain.Competencias;
 using MedicaoSollo.Infrastructure;
+using MedicaoSollo.Infrastructure.Ambientes;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// ---- Perfil Producao (D31): Railway + Supabase de produção ----
+// Servindo: configuração só por variáveis de ambiente (fora do Development o ASP.NET não lê user-secrets).
+// Comando "seed" (máquina do responsável): também o cofre de user-secrets do seed (id medicao-sollo-api-producao).
+var producao = AmbienteProducao.EhProducao(builder.Environment.EnvironmentName);
+var comandoSeed = args.Contains("seed", StringComparer.OrdinalIgnoreCase);
+if (producao && comandoSeed)
+{
+    AmbienteProducao.AdicionarSegredosDoSeed(builder.Configuration);
+}
+else if (producao)
+{
+    TravasProducao.ExigirChavesProprias(builder.Configuration["Jwt:Chave"], builder.Configuration["Armazenamento:ChaveUrl"]);
+    TravasProducao.ExigirCaminhoSeguro(
+        builder.Configuration["Armazenamento:Pasta"], TravasProducao.PastasOneDriveDaMaquina(), "Armazenamento__Pasta");
+}
 
 // ---- Serviços ----
 builder.Services.AddInfraestrutura(); // DbContext, PasswordHasher, seed e TimeProvider
@@ -32,11 +51,17 @@ builder.Services.AddPoliticasAutorizacao();
 // URLs temporárias de download com a pasta local (docs/02 seção 3.5). O armazenamento vem do AddInfraestrutura.
 builder.Services.AddSingleton<AssinadorUrlDownload>();
 
-// CORS: origens separadas por vírgula em Cors__Origins (padrão: front do Vite).
-var origensCors = (builder.Configuration["Cors:Origins"] ?? "http://localhost:5173")
-    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+// Segurança mínima para a internet (D31): proxy da Railway, limite de login, /health.
+builder.Services.AddProxyReverso(producao);
+builder.Services.AddLimiteLogin();
+builder.Services.AddHealthChecks().AddCheck<ChecagemSaude>("banco-e-pasta");
+
+// CORS: origens separadas por vírgula em Cors__Origins. Em Producao, obrigatórias e só https (padrão fora dela: Vite local).
+var origensCors = producao && comandoSeed
+    ? new List<string>()
+    : TravasProducao.OrigensCors(builder.Configuration, producao);
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
-    .WithOrigins(origensCors)
+    .WithOrigins([.. origensCors])
     .AllowAnyHeader()
     .AllowAnyMethod()));
 
@@ -45,17 +70,28 @@ builder.Services.AddOpenApi(o => o.AddDocumentTransformer<TransformadorSeguranca
 var app = builder.Build();
 
 // ---- Modo "seed": aplica migrations, roda o seed e sai ----
-// Uso: dotnet run --project src/MedicaoSollo.Api -- seed
-if (args.Contains("seed", StringComparer.OrdinalIgnoreCase))
+// Dev: dotnet run --project src/MedicaoSollo.Api -- seed
+// Producao: dotnet run --project src/MedicaoSollo.Api --launch-profile Producao -- seed (usuários do arquivo local)
+if (comandoSeed)
 {
+    if (producao)
+    {
+        Environment.ExitCode = await ComandoSeedProducao.ExecutarAsync(app.Services, app.Configuration) ? 0 : 1;
+        return;
+    }
+
     await InicializacaoBanco.AplicarMigrationsESeedAsync(app.Services, app.Configuration["SEED_DEFAULT_PASSWORD"]);
-    app.Logger.LogInformation("Migrations aplicadas e seed executado.");
+    app.Logger.LogInformation("Migrations aplicadas e seed executado (ambiente dev).");
     return;
 }
 
+// ---- Travas ao subir: marcador do banco ("producao" só em Producao, nunca fora dela) e, em Producao, nenhum @teste.local ----
+await TravasMarcador.VerificarAoSubirAsync(app.Services, producao);
+
 // ---- Pipeline HTTP ----
+app.UseForwardedHeaders(); // antes de tudo que lê o IP ou o esquema (no-op fora de Producao, salvo configuração)
 app.UseExceptionHandler();
-// Converte respostas de erro sem corpo (ex.: 401 e 403 do JWT, 404 de rota) em ProblemDetails.
+// Converte respostas de erro sem corpo (ex.: 401 e 403 do JWT, 404 de rota, 429 do limite) em ProblemDetails.
 app.UseStatusCodePages();
 
 if (app.Environment.IsDevelopment())
@@ -65,8 +101,10 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapHealthChecks(ChecagemSaude.Rota).AllowAnonymous();
 app.MapControllers();
 
 app.Run();

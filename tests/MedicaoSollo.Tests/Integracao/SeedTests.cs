@@ -46,15 +46,17 @@ public sealed class SeedTests(ApiFixture fixture)
 
     private static async Task<Contagens> ContarAsync(MedicaoSolloDbContext db)
     {
-        // Filtra pelos dados do seed: outros testes criam contratos e vigências próprias.
+        // Filtra pelos dados do seed: outros testes criam contratos, vigências e usuários próprios
+        // (ProducaoIntegracaoTests cria usuários fictícios com acesso a este contrato).
         var contrato = await db.Contratos.SingleAsync(c => c.Numero == "22/2025");
         var cargoIds = await db.Cargos.Where(c => c.ContratoId == contrato.Id).Select(c => c.Id).ToListAsync();
+        var usuariosSeed = await db.Usuarios.Where(u => u.Email.EndsWith("@teste.local")).Select(u => u.Id).ToListAsync();
 
         return new Contagens(
             await db.Contratos.CountAsync(c => c.Numero == "22/2025"),
             cargoIds.Count,
             await db.ValoresCargo.CountAsync(v => cargoIds.Contains(v.CargoId)),
-            await db.Usuarios.CountAsync(u => u.Email.EndsWith("@teste.local")),
-            await db.UsuariosContratos.CountAsync(v => v.ContratoId == contrato.Id));
+            usuariosSeed.Count,
+            await db.UsuariosContratos.CountAsync(v => v.ContratoId == contrato.Id && usuariosSeed.Contains(v.UsuarioId)));
     }
 }

@@ -2,12 +2,14 @@ using MedicaoSollo.Api.Auditoria;
 using MedicaoSollo.Api.Autenticacao;
 using MedicaoSollo.Api.Comum;
 using MedicaoSollo.Api.Dtos;
+using MedicaoSollo.Api.Seguranca;
 using MedicaoSollo.Domain.Auditoria;
 using MedicaoSollo.Domain.Usuarios;
 using MedicaoSollo.Infrastructure.Persistencia;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace MedicaoSollo.Api.Controllers;
@@ -17,17 +19,31 @@ public sealed class AuthController(
     MedicaoSolloDbContext db,
     IPasswordHasher<Usuario> hasher,
     ServicoToken servicoToken,
+    LimitadorLoginPorEmail limitePorEmail,
     TimeProvider tempo) : ApiControllerBase
 {
-    /// <summary>Login por e-mail e senha. Devolve o JWT e o usuário.</summary>
+    /// <summary>
+    /// Login por e-mail e senha. Devolve o JWT e o usuário. Limite de tentativas por IP (política da rota) e por
+    /// e-mail (aqui): estourou → 429, com ou sem a senha certa.
+    /// </summary>
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting(LimiteLogin.PoliticaPorIp)]
     [Auditar("Usuario", Ignorar = true)] // o próprio método grava o log (ainda não há usuário no token)
     [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<LoginResponse>> Login(LoginRequest requisicao, CancellationToken ct)
     {
         var email = Usuario.NormalizarEmail(requisicao.Email);
+        if (!limitePorEmail.Permitir(email))
+        {
+            return Problem(
+                statusCode: StatusCodes.Status429TooManyRequests,
+                title: "Muitas tentativas",
+                detail: "Muitas tentativas de login para este e-mail. Tente de novo em alguns minutos.");
+        }
+
         var usuario = await db.Usuarios
             .Include(u => u.Contratos)
             .SingleOrDefaultAsync(u => u.Email == email, ct);
