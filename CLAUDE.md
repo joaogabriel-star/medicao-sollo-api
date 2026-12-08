@@ -46,6 +46,32 @@ o bucket entra na etapa 6. Caminho `{contratoId}/{competenciaId}/{arquivoId}.{ex
 Download: `GET /arquivos/{id}/download` (autenticado, auditado) devolve uma URL `/arquivos/conteudo?t=` com token HMAC de 5 min,
 anônima de propósito (o navegador abre sem `Authorization`), com `Cache-Control: no-store` e `Referrer-Policy: no-referrer`.
 
+## Produção (D31, substitui o piloto da D30)
+
+- API na Railway (imagem do `Dockerfile`: Debian 13 slim, usuário `app`, porta 8080, ICU, `TZ=America/Sao_Paulo`; o
+  `docker/entrypoint.sh` entrega o volume ao `app` e baixa de root), banco num Supabase de produção, front na Vercel,
+  4 usuários nomeados. O `docker-compose` da VM da TI fica para depois. Upload para fora (bucket) continua desligado.
+- Perfil `Producao` (`ASPNETCORE_ENVIRONMENT=Producao`). Servindo, lê só variáveis de ambiente (e o appsettings.json,
+  sem segredo). O `-- seed` de produção roda da máquina do responsável e lê também o cofre `--id medicao-sollo-api-producao`.
+- Travas (`Infrastructure/Ambientes/`, testes em `tests/.../Ambientes/`, `ProducaoIntegracaoTests` e `SegurancaApiTests`):
+  1. `TravasBanco`: Producao lê **só** `ConnectionStrings:Producao` (nunca a `Default`), exige `Supabase:RefDev` e recusa
+     o projeto de dev e o `neon.tech`. O ref vem do usuário do pooler (`postgres.<ref>`) ou do servidor direto (`db.<ref>.supabase.co`).
+     `Supabase:RefProducao` é opcional: em Producao precisa bater; fora dela (cofre de dev), a `Default` e o `TESTS_DB` o recusam.
+  2. `TravasMarcador`: tabela `marcador_ambiente` (linha única, `producao` ou `dev`; testes contam como dev). O seed confere antes
+     de migrar e grava se faltar; a API confere ao subir. Producao exige `producao`; os outros recusam `producao`. A fixture dos
+     testes também se recusa a apagar um banco marcado `producao`.
+  3. `TravasProducao`: nenhum `@teste.local` no banco (ao subir); `Cors__Origins` obrigatória, só https, sem `*` e sem caminho;
+     `Jwt__Chave` e `Armazenamento__ChaveUrl` obrigatórias e diferentes; `Armazenamento__Pasta` absoluta, fora de git e OneDrive
+     (na Railway, o volume em `/data/arquivos`).
+  4. Seed de produção: contrato, cargos e parâmetros, sem `SEED_DEFAULT_PASSWORD`, e os usuários de `Producao:ArquivoUsuarios`
+     (arquivo local fora do Git e do OneDrive; formato em `usuarios-producao.example.json`). O arquivo é validado inteiro antes;
+     a senha de cada usuário novo é digitada sem eco, duas vezes, mínimo 12. Usuário existente não é tocado. A tela e o log
+     mostram só posição e perfil. A API na Railway não cria usuários.
+- Segurança para a internet (`Api/Seguranca/`): `ForwardedHeaders` em Producao (X-Forwarded-For e Proto, `ForwardLimit` 1,
+  listas de proxies limpas; nos testes, `ForwardedHeaders:Habilitar`); `GET /health` anônimo (banco + escrita na pasta;
+  só "Healthy"/"Unhealthy"); limite de login por IP (política `login-por-ip`) e por e-mail (`LimitadorLoginPorEmail`),
+  ambos 429, configuráveis em `LimiteLogin` (a fixture sobe os limites).
+
 ## Estrutura
 
 ```
@@ -219,8 +245,10 @@ tests/MedicaoSollo.Tests/
 - Semáforo (`Semaforo`, ordem Verde < Amarelo < Vermelho): vermelho = pendência Aberta/Respondida; amarelo = só avisos.
   `ajustada` = AjusteManual não revertido (registros de reversão, `ReverteAjusteId`, ficam fora).
 - Sollo restrita: além dos campos null, `?comGlosa=true` e `?sort=glosa|totalPosto` na medição dão 403.
-- T06: 404 se o colaborador não tem linha na medição; `paginasAnexas` vazia para quem não pode vê-las (regra 10);
-  `anexoId` da ocorrência = id da página anexa; `AjusteManualDto.campo` em camelCase (docs/02 3.9).
+- T06 (decisões de 08/12): cartão sem linha na planilha (R14) → 200 com `linha: null`; 404 só sem linha e sem cartão.
+  Rodapé ilegível (falta dias trabalhados, saldo ou faltas) → `rodape: null`, nunca zero (D2). `OcorrenciaDto.anexoId`
+  = ArquivoDto avulso (hoje sempre null: a Ocorrencia ainda não guarda esse vínculo); `paginaAnexaId` = página do PDF
+  único. `paginasAnexas` vazia para quem não pode vê-las (regra 10). `AjusteManualDto.campo` em camelCase (docs/02 3.9).
 - Testes: meses 2094/2097 (`MedicaoImrApiTests`), 2095 (`PendenciasApiTests`), 2098 (`ColaboradorCompetenciaApiTests`);
   CPFs 103.*, 105.*, 107.*; restrição em `RestricaoValoresSolloTests` (2036, 2039; CPF 104.* derivado do mês).
 
@@ -238,8 +266,6 @@ tests/MedicaoSollo.Tests/
 
 - **Auditar login falho e acesso negado (403).** Hoje só ações autenticadas e autorizadas geram `LogAcesso`
   (o login bem-sucedido é gravado pelo próprio `AuthController`).
-- **`ForwardedHeaders`.** Atrás do proxy do Railway, `RemoteIpAddress` será o IP do proxy, não o do usuário.
-  Configurar `UseForwardedHeaders` (com `KnownProxies`/`KnownNetworks`) antes de ir para produção; o IP vai no `LogAcesso`.
 - **Controle de concorrência** (token de concorrência, p. ex. `xmin` do Postgres) em `Competencia` e `Pendencia`,
   para duas pessoas não decidirem sobre o mesmo item ao mesmo tempo.
 
