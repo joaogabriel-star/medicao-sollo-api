@@ -8,17 +8,23 @@ namespace MedicaoSollo.Infrastructure.Conferencia.Imr;
 public sealed record PendenciaImr(Guid Id, RegraId Regra, Severidade Severidade, StatusPendencia Status, Guid? ColaboradorId);
 
 /// <summary>Um indicador do IMR já contado (vira <see cref="ItemImr"/> e o item do ImrDto).</summary>
+/// <param name="OcorrenciasPossiveis">
+/// Q30 (08/12): pendências ainda não decididas de um indicador que só conta com a pendência <c>Mantida</c> (hoje só
+/// GestaoJornada). Não entram em <see cref="Ocorrencias"/>, no subtotal nem na faixa.
+/// </param>
 public sealed record ItemImrCalculado(
     IndicadorImr Indicador, int PontosPorOcorrencia, int Ocorrencias, OrigemItemImr Origem,
-    IReadOnlyList<Guid> PendenciaIds, string? Observacao = null)
+    IReadOnlyList<Guid> PendenciaIds, string? Observacao = null, int OcorrenciasPossiveis = 0)
 {
     public int Subtotal => PontosPorOcorrencia * Ocorrencias;
+    public int SubtotalPossivel => PontosPorOcorrencia * OcorrenciasPossiveis;
 }
 
 /// <param name="Faixa">0 = tolerância; 1 a 8 = "Ajuste 1" a "Ajuste 8" do modelo oficial (ordem das faixas por <c>de</c>).</param>
+/// <param name="PontosPossiveis">Soma das ocorrências possíveis × peso (Q30), mostrada à parte; fora da faixa.</param>
 /// <param name="BaseDesconto">Valor sobre o qual o percentual incide (Q18-bis).</param>
 public sealed record ResultadoImr(
-    IReadOnlyList<ItemImrCalculado> Itens, int PontosTotal, int Faixa, decimal DescontoPercentual,
+    IReadOnlyList<ItemImrCalculado> Itens, int PontosTotal, int PontosPossiveis, int Faixa, decimal DescontoPercentual,
     decimal BaseDesconto, decimal ValorDesconto);
 
 /// <summary>
@@ -27,7 +33,8 @@ public sealed record ResultadoImr(
 /// <list type="bullet">
 /// <item>Cobertura: R01, uma ocorrência por dia sem cobertura (a R01 já é uma pendência por dia; dispensa e férias
 /// isentas pela R17 não geram R01).</item>
-/// <item>GestaoJornada: R11, por colaborador.</item>
+/// <item>GestaoJornada: R11, por colaborador, SÓ com a pendência <c>Mantida</c> (Q30, provisório). Aberta e Respondida
+/// viram "ocorrências possíveis", à parte.</item>
 /// <item>ControlePonto: R13 e R14, por funcionário (quem tem as duas conta uma vez).</item>
 /// <item>QualificacaoTecnica: R07, por funcionário.</item>
 /// </list>
@@ -51,6 +58,9 @@ public static class CalculadoraImr
         _ => null,
     };
 
+    /// <summary>Q30: indicadores que só pontuam com a pendência <c>Mantida</c>.</summary>
+    public static bool SoComMantida(IndicadorImr indicador) => indicador == IndicadorImr.GestaoJornada;
+
     public static bool Conta(StatusPendencia status) =>
         status is StatusPendencia.Aberta or StatusPendencia.Respondida or StatusPendencia.Mantida;
 
@@ -69,14 +79,17 @@ public static class CalculadoraImr
         return Automaticos.Select(indicador =>
         {
             var doIndicador = validas.Where(p => Indicador(p.Regra) == indicador).OrderBy(p => p.Id).ToList();
-            var ocorrencias = indicador == IndicadorImr.Cobertura
-                ? doIndicador.Count
-                : doIndicador.Select(p => p.ColaboradorId ?? p.Id).Distinct().Count();
+            var contam = SoComMantida(indicador) ? doIndicador.Where(p => p.Status == StatusPendencia.Mantida).ToList() : doIndicador;
+            var possiveis = SoComMantida(indicador) ? doIndicador.Where(p => p.Status != StatusPendencia.Mantida).ToList() : new List<PendenciaImr>();
             return new ItemImrCalculado(
-                indicador, pontos.GetValueOrDefault(indicador), ocorrencias, OrigemItemImr.Automatico,
-                doIndicador.Select(p => p.Id).ToList());
+                indicador, pontos.GetValueOrDefault(indicador), Contar(indicador, contam), OrigemItemImr.Automatico,
+                doIndicador.Select(p => p.Id).ToList(), OcorrenciasPossiveis: Contar(indicador, possiveis));
         }).ToList();
     }
+
+    /// <summary>Cobertura conta por dia (uma R01 por dia); os demais, por colaborador.</summary>
+    private static int Contar(IndicadorImr indicador, List<PendenciaImr> pendencias) =>
+        indicador == IndicadorImr.Cobertura ? pendencias.Count : pendencias.Select(p => p.ColaboradorId ?? p.Id).Distinct().Count();
 
     /// <summary>C06: soma, faixa, percentual e valor do desconto (arredondado a 2 casas, AwayFromZero).</summary>
     public static ResultadoImr Calcular(IReadOnlyList<ItemImrCalculado> itens, IReadOnlyList<FaixaImr> faixas, decimal baseDesconto)
@@ -86,7 +99,7 @@ public static class CalculadoraImr
         var indice = ordenadas.FindIndex(f => total >= f.De && (f.Ate is null || total <= f.Ate));
         var percentual = indice >= 0 ? ordenadas[indice].DescontoPercentual : 0m;
         return new ResultadoImr(
-            itens, total, Math.Max(indice, 0), percentual, baseDesconto,
+            itens, total, itens.Sum(i => i.SubtotalPossivel), Math.Max(indice, 0), percentual, baseDesconto,
             CalculadoraMedicao.Arredondar(baseDesconto * percentual / 100m));
     }
 

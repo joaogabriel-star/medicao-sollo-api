@@ -52,7 +52,7 @@ public sealed class MontadorLinhaMedicaoTests
 
     private static LinhaConferida Montar(
         LancamentoPlanilha lancamento, Func<DateOnly, DiaLido?>? trocar = null, bool semCartao = false, ParametrosContrato? p = null,
-        IReadOnlySet<DateOnly>? dispensas = null)
+        IReadOnlySet<DateOnly>? dispensas = null, TabelaCargoMes? tabela = null)
     {
         var cartao = Cartao(20, trocar ?? CartaoPadrao);
         var calendario = CalendarioCompetencia.Montar(Novembro, [cartao], []);
@@ -64,8 +64,61 @@ public sealed class MontadorLinhaMedicaoTests
             [new Cobertura { TitularId = Colaborador.Id, Data = Nov(3), Efetiva = true }], [], 0);
 
         return MontadorLinhaMedicao.Montar(
-            Competencia, Novembro, lancamento, Colaborador, Cargo.Id, Tabela, semCartao ? null : conferencia,
-            conciliacao, p ?? Parametros(), Agora, dispensas);
+            Competencia, Novembro, lancamento, Colaborador, Cargo.Id, tabela ?? ValoresCargoNoMes.Fixa(Tabela, Novembro),
+            semCartao ? null : conferencia, conciliacao, p ?? Parametros(), Agora, dispensas);
+    }
+
+    // ---------- Q29: vigência nova no dia 15 ----------
+
+    /// <summary>Dias 1 a 14: posto 6000, remuneração 3000, VA 46,38. Dias 15 a 30: 6600, 3300, 50,00.</summary>
+    private static TabelaCargoMes RepactuadoNoDia15()
+    {
+        var cargo = new Cargo(Guid.NewGuid(), "Cargo Repactuado", null, null);
+        cargo.DefinirNovaVigencia(6000m, 3000m, 46.38m, new DateOnly(2026, 1, 1));
+        cargo.DefinirNovaVigencia(6600m, 3300m, 50m, Nov(15));
+        return ValoresCargoNoMes.NoMes(cargo, Novembro)!;
+    }
+
+    [Fact]
+    public void Q29_vigencia_no_dia_15_media_ponderada_no_posto_e_va_dia_a_dia()
+    {
+        var tabela = RepactuadoNoDia15();
+
+        // Sem E, F e VA/dia na planilha: valem os do sistema (nada a comparar com "o menor").
+        var r = Montar(Lancamento(l: 3, o: 1, e: null, f: null, vaDia: null, vaDias: null), tabela: tabela);
+
+        var e = (6000m * 14 + 6600m * 16) / 30; // 6.320,00
+        e.ShouldBe(6320m);
+        r.Linha.ValorPosto.ShouldBe(6320m);
+        r.Linha.Remuneracao.ShouldBe((3000m * 14 + 3300m * 16) / 30);
+        r.Linha.TotalPosto.ShouldBe(CalculadoraMedicao.Arredondar(28m * e / 30)); // 28 dias pagos × diária média
+        r.Linha.Glosa.ShouldBe(6320m - r.Linha.TotalPosto);
+
+        // VA: cada dia com o seu valor.
+        var diasVa = r.Conta!.DiasComVa;
+        diasVa.Count.ShouldBe(r.Linha.VaDias);
+        diasVa.ShouldContain(d => d.Day < 15);
+        diasVa.ShouldContain(d => d.Day >= 15);
+        var somaDiaADia = diasVa.Sum(d => d.Day < 15 ? 46.38m : 50m);
+        r.Linha.VaTotal.ShouldBe(CalculadoraMedicao.Arredondar(somaDiaADia));
+    }
+
+    [Theory]
+    [InlineData(6000, false)]    // valor da 1ª vigência: aceito
+    [InlineData(6600, false)]    // valor da 2ª vigência: aceito
+    [InlineData(6320, false)]    // média ponderada: aceita
+    [InlineData(6320.04, false)] // dentro da tolerância de 0,05
+    [InlineData(6500, true)]     // nenhum dos três: R19 (b)
+    public void Q29_R19b_aceita_qualquer_valor_vigente_no_mes_ou_a_media(double valorPosto, bool diverge)
+    {
+        var r = Montar(Lancamento(l: 3, o: 1, e: (decimal)valorPosto, f: null, vaDia: null), tabela: RepactuadoNoDia15());
+
+        var divergencia = r.ValoresCargo.SingleOrDefault(d => d.Campo == CampoPlanilha.ValorPosto);
+        (divergencia is not null).ShouldBe(diverge);
+        if (diverge)
+        {
+            (divergencia!.Tabela, divergencia.Sollo).ShouldBe((6320m, 6500m)); // o aviso mostra a média
+        }
     }
 
     [Theory]

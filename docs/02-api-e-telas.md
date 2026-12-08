@@ -552,7 +552,7 @@ interface PendenciaDto {
 | Seção | Título | Regras |
 |---|---|---|
 | 1 | Desvio de função / requisito na cobertura | R07 |
-| 2 | Complementação de documentação comprobatória | R02, R04, R05, R06, R08, R09, R13, R15, R21 |
+| 2 | Complementação de documentação comprobatória | R02, R04, R05, R06, R08, R09 (só a pendência), R13, **R14**, R15, R21. Pendência manual promovida de um aviso (R16, R19, R20) também entra aqui |
 | 3 | Ausência de cobertura nos postos | R01, R10 (quando o dia soma inteiro) |
 | 4 | Saldo de horas e ausência de intervalo | R11, R12 |
 
@@ -587,8 +587,10 @@ Os ajustes **sobrevivem ao reprocessamento**. Se o valor calculado mudar depois 
 ```ts
 interface ImrDto {
   itens: { indicador: IndicadorImr; pontosPorOcorrencia: number; ocorrencias: number; subtotal: number;
-           origem: "Automatico" | "Manual"; pendenciaIds: string[]; observacao: string | null }[];
+           origem: "Automatico" | "Manual"; pendenciaIds: string[]; observacao: string | null;
+           ocorrenciasPossiveis: number }[]; // 08/12: pendências ainda não decididas que só contam se a fiscalização as mantiver (hoje só GestaoJornada, Q30). Não entram em `ocorrencias` nem no subtotal
   pontosTotal: number;
+  pontosPossiveis: number;    // 08/12: soma de ocorrenciasPossiveis × peso, mostrada à parte na tela
   faixa: number;              // 07/12: número do ajuste do modelo oficial. 0 = tolerância, 1 a 8 = "Ajuste 1" a "Ajuste 8" (D29)
   descontoPercentual: number; valorDesconto: number;
   baseDesconto: number;       // 07/12: valor sobre o qual o percentual incide (Q18-bis)
@@ -760,8 +762,6 @@ Menu lateral: T09 Cadastros · T10 Auditoria (Gestor)
 
 ## 5. Códigos de erro de importação
 
-| Código | Arquivo | Bloqueia? | Exemplo de mensagem |
-|---|---|---|---|
 Refeita na v0.7 para a planilha atual (D18) e o PDF único.
 
 | Código | Arquivo | Bloqueia? | Exemplo de mensagem |
@@ -772,6 +772,8 @@ Refeita na v0.7 para a planilha atual (D18) e o PDF único.
 | `PLAN_NOME_DUPLICADO` | Planilha | Não | "Linhas 37 e 112 têm o mesmo nome. Confira o vínculo das duas." |
 | `PLAN_NOME_SEM_VINCULO` | Planilha | Não | "Linha 37: 'MARIA S. LIMA' sem colaborador correspondente no ponto. Confirme na T03." |
 | `PLAN_CARGO_DESCONHECIDO` | Planilha | Não | "Linha 20: o cargo 'ASS. ADM' não corresponde a nenhum cargo nem alias. A linha fica fora do cálculo até ser corrigida." |
+| `CARGO_SEM_VALOR_VIGENTE` | Planilha | Não | "Linha 20: o cargo 'Recepcionista' não tem valor vigente em 08/2026. A linha fica fora do cálculo e da R19 (b) até o gestor cadastrar a vigência." (07/12; sai no processamento, etapa 3a) |
+| `CARGO_VIGENCIA_NO_MES` | Planilha | Não | "O cargo 'Recepcionista' tem nova vigência a partir de 15/08/2026. O cálculo foi proporcional aos dias de cada vigência." (**um aviso por cargo**, não por linha; Q29 resolvida em 08/12) |
 | `PLAN_DATA_FORA_COMPETENCIA` | Planilha | Não | "Linha 30: demissão em 05/09/2026, fora de 08/2026." |
 | `PONTO_ADMISSAO_AUSENTE` | Ponto | Não | "Pág. 118: cartão sem data de admissão legível; colaborador criado sem admissão." (sem nome nem CPF na mensagem) |
 | `PONTO_NAO_PDF_TEXTO` | Ponto | Sim | "Nenhuma página do PDF tem texto extraível. Envie o arquivo original emitido pelo sistema de ponto, não um scan." |

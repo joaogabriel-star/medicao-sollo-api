@@ -158,7 +158,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         var geradas = GeradorPendencias.Gerar(new EntradaRegras(
             mes, linhasConferidas, conciliacao.Achados, dispensas, CartoesSemLinha(ponto, donoPorPagina, citados),
             ocorrencias,
-            paginasAnexas.ToDictionary(p => p.Id, p => new AnexoResumo(p.PaginaInicial, p.Status == StatusVinculo.Confirmado)),
+            paginasAnexas.ToDictionary(p => p.Id, p => new AnexoResumo(p.PaginaInicial, p.Status == StatusVinculo.Confirmado, p.ColaboradorId, p.TipoAnexo)),
             linhas
                 .Where(l => l.StatusVinculo == StatusVinculo.Confirmado && l.ColaboradorId is { } id && medidos.Contains(id)
                             && l.Demissao is { } d && d >= mes.PrimeiroDia && d <= mes.UltimoDia)
@@ -172,7 +172,8 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             linhas.Where(l => l.StatusVinculo == StatusVinculo.Confirmado).ToList(),
             cargos,
             conciliacao.Coberturas,
-            donoPorPagina.Values.DistinctBy(c => c.Id).ToDictionary(c => c.Id, c => c.Qualificacoes.Escolaridade)));
+            donoPorPagina.Values.DistinctBy(c => c.Id).ToDictionary(c => c.Id, c => c.Qualificacoes.Escolaridade),
+            donoPorPagina.Values.DistinctBy(c => c.Id).Where(c => c.CargoAtualId is not null).ToDictionary(c => c.Id, c => c.CargoAtualId!.Value)));
         var existentes = await db.Pendencias
             .Where(p => p.CompetenciaId == competencia.Id && p.ChaveIdentidade != null)
             .ToListAsync(ct);
@@ -518,7 +519,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
                 continue; // o vínculo já avisou (PLAN_CARGO_DESCONHECIDO)
             }
 
-            if (ValoresCargoNoMes.Vigente(cargo, mes) is not { } tabela)
+            if (ValoresCargoNoMes.NoMes(cargo, mes) is not { } tabela)
             {
                 avisos.Add(DaPlanilha(ValoresCargoNoMes.SemValorVigente(lancamento.LinhaPlanilha, mes)));
                 continue;
@@ -573,6 +574,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
 
             item.PontosPorOcorrencia = c.PontosPorOcorrencia;
             item.Ocorrencias = c.Ocorrencias;
+            item.OcorrenciasPossiveis = c.OcorrenciasPossiveis;
             item.PendenciaIds = c.PendenciaIds.ToList();
         }
     }

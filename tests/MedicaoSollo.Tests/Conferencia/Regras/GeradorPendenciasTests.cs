@@ -229,8 +229,10 @@ public sealed class GeradorPendenciasTests
     [InlineData(RegraId.R10, 3)]
     [InlineData(RegraId.R11, 4)]
     [InlineData(RegraId.R12, 4)]
-    [InlineData(RegraId.R14, CatalogoRegras.SecaoProvisoria)]
-    [InlineData(RegraId.R19, CatalogoRegras.SecaoProvisoria)]
+    [InlineData(RegraId.R14, 2)] // coordenação, 08/12
+    [InlineData(RegraId.R16, 2)] // avisos: só entram promovidos a manual, na seção 2
+    [InlineData(RegraId.R19, 2)]
+    [InlineData(RegraId.R20, 2)]
     public void Secao_do_oficio_pelo_mapa_da_secao_3_8(RegraId regra, int secao)
     {
         CatalogoRegras.SecaoOficio(regra).ShouldBe(secao);
@@ -243,7 +245,7 @@ public sealed class GeradorPendenciasTests
     [InlineData(RegraId.R12, true)]
     [InlineData(RegraId.R21, true)]
     [InlineData(RegraId.R02, true)]
-    [InlineData(RegraId.R04, true)]
+    [InlineData(RegraId.R04, false)] // por colaborador desde 08/12
     [InlineData(RegraId.R08, true)]
     [InlineData(RegraId.R10, true)]
     [InlineData(RegraId.R07, false)]

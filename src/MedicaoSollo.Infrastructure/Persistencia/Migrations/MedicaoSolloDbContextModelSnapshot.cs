@@ -1240,6 +1240,10 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("ocorrencias");
 
+                    b.Property<int>("OcorrenciasPossiveis")
+                        .HasColumnType("integer")
+                        .HasColumnName("ocorrencias_possiveis");
+
                     b.Property<string>("Origem")
                         .IsRequired()
                         .HasMaxLength(40)

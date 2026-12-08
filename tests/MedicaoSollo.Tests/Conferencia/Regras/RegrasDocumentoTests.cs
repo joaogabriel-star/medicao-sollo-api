@@ -63,7 +63,7 @@ public sealed class RegrasDocumentoTests
         var r08 = Gerar(Atestado(3, Sugerida)).ShouldHaveSingleItem();
 
         r08.Texto.ShouldBe("Ocorrência em 03/11/2026 sem o documento exigido anexado (atestado médico). " +
-                           "Há página sugerida (pág. 301) aguardando a confirmação da fiscalização.");
+                           "Há sugestão de página (pág. 301) aguardando confirmação na T03.");
     }
 
     [Fact]
@@ -95,6 +95,49 @@ public sealed class RegrasDocumentoTests
 
         (r04.Regra, r04.Titulo, r04.SecaoOficio).ShouldBe((RegraId.R04, "Compensação sem comprovação", 2));
         r04.Texto.ShouldBe("Compensação em 05/11/2026 sem o e-mail da chefia autorizando a compensação das horas.");
+    }
+
+    private static Ocorrencia Compensacao(int dia, Guid? anexo = null, Guid? colaborador = null) =>
+        Nova(dia, TipoOcorrencia.Compensacao, TipoAnexo.AcordoCompensacao, anexo, Tratamento.Compensacao, colaborador);
+
+    [Fact]
+    public void R04_uma_por_colaborador_com_a_lista_de_datas()
+    {
+        // Três períodos separados (dias 3, 12 e 24) viram UMA pendência (08/12), com chave por colaborador.
+        var r04 = Gerar(Compensacao(12), Compensacao(3), Compensacao(24)).ShouldHaveSingleItem();
+
+        r04.Datas.ToArray().ShouldBe(new[] { Dia(3), Dia(12), Dia(24) });
+        r04.Texto.ShouldBe("Compensação nos dias 03/11/2026, 12/11/2026 e 24/11/2026 sem o e-mail da chefia autorizando a compensação das horas.");
+        r04.Chave.ShouldBe($"R04|{Ana}|");
+    }
+
+    [Fact]
+    public void R04_um_email_confirmado_do_colaborador_comprova_todas_as_compensacoes_do_mes()
+    {
+        // A autorização está numa página confirmada que não foi ligada a nenhuma das ocorrências.
+        var anexos = new Dictionary<Guid, AnexoResumo>
+        {
+            [Guid.NewGuid()] = new AnexoResumo(150, true, Ana, TipoAnexo.AcordoCompensacao),
+            [Guid.NewGuid()] = new AnexoResumo(160, true, Bruno, TipoAnexo.AcordoCompensacao), // de outro colaborador
+        };
+        var medidos = new HashSet<Guid> { Ana, Bruno };
+
+        var geradas = RegrasDocumento.Gerar([Compensacao(3), Compensacao(12), Compensacao(4, colaborador: Bruno)], anexos, medidos).ToList();
+
+        geradas.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, TipoAnexo.AcordoCompensacao)] // só sugerida: não comprova
+    [InlineData(true, TipoAnexo.AtestadoMedico)]     // confirmada, mas de outro tipo
+    public void R04_nao_comprova_sem_autorizacao_confirmada(bool confirmada, TipoAnexo tipo)
+    {
+        var anexos = new Dictionary<Guid, AnexoResumo> { [Guid.NewGuid()] = new AnexoResumo(150, confirmada, Ana, tipo) };
+
+        var r04 = RegrasDocumento.Gerar([Compensacao(3)], anexos, new HashSet<Guid> { Ana }).ShouldHaveSingleItem();
+
+        r04.Regra.ShouldBe(RegraId.R04);
+        r04.Texto.EndsWith("aguardando confirmação na T03.").ShouldBe(!confirmada); // a sugerida é citada
     }
 
     [Fact]

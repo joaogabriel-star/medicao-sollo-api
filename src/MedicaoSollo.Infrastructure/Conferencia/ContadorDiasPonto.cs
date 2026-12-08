@@ -23,6 +23,9 @@ public sealed record ContaPonto(
 {
     /// <summary>K − L + O.</summary>
     public int DiasPagos => DiasVinculo - Faltas + Coberturas;
+
+    /// <summary>As datas dos <see cref="VaDias"/> (Q29: o VA usa o valor/dia vigente em cada dia).</summary>
+    public IReadOnlyList<DateOnly> DiasComVa { get; init; } = [];
 }
 
 public static class ContadorDiasPonto
@@ -39,6 +42,7 @@ public static class ContadorDiasPonto
         var isentas = new List<DateOnly>();
         var uteis = 0;
         var semVa = 0;
+        var comVa = new List<DateOnly>();
 
         foreach (var dia in dias.OrderBy(d => d.Data))
         {
@@ -61,6 +65,11 @@ public static class ContadorDiasPonto
             if (dia.SemVa)
             {
                 semVa++;
+            }
+
+            if (!dia.SemVa || !descontoVaFalta)
+            {
+                comVa.Add(dia.Data);
             }
 
             if (!dia.Ausente)
@@ -87,6 +96,9 @@ public static class ContadorDiasPonto
             semCobertura.Count + cobertas.Count,
             cobertas.Count + foraDoVinculo.Count,
             uteis - (descontoVaFalta ? semVa : 0),
-            semCobertura, cobertas, foraDoVinculo, isentas);
+            semCobertura, cobertas, foraDoVinculo, isentas)
+        {
+            DiasComVa = comVa,
+        };
     }
 }

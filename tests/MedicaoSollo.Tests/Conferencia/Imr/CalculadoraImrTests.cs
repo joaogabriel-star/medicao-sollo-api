@@ -86,7 +86,44 @@ public sealed class CalculadoraImrTests
         controle.PendenciaIds.ShouldContain(r13.Id);
         controle.PendenciaIds.ShouldContain(r14.Id);
         Item(itens, IndicadorImr.QualificacaoTecnica).Subtotal.ShouldBe(2);
-        Item(itens, IndicadorImr.GestaoJornada).Subtotal.ShouldBe(10);
+        Item(itens, IndicadorImr.GestaoJornada).OcorrenciasPossiveis.ShouldBe(2); // Q30: abertas, só possíveis
+    }
+
+    [Fact]
+    public void Q30_gestao_de_jornada_so_pontua_com_a_pendencia_mantida()
+    {
+        var mantida = P(RegraId.R11, Ana, StatusPendencia.Mantida);
+        var aberta = P(RegraId.R11, Bruno);
+        var respondida = P(RegraId.R11, Guid.NewGuid(), StatusPendencia.Respondida);
+        var sanada = P(RegraId.R11, Guid.NewGuid(), StatusPendencia.Sanada);
+        var itens = CalculadoraImr.ItensAutomaticos([mantida, aberta, respondida, sanada, P(RegraId.R01, Ana)], Pontos);
+
+        var jornada = Item(itens, IndicadorImr.GestaoJornada);
+        (jornada.Ocorrencias, jornada.Subtotal, jornada.OcorrenciasPossiveis, jornada.SubtotalPossivel).ShouldBe((1, 5, 2, 10));
+        jornada.PendenciaIds.OrderBy(i => i).ToArray().ShouldBe(new[] { mantida.Id, aberta.Id, respondida.Id }.OrderBy(i => i).ToArray());
+
+        var imr = CalculadoraImr.Calcular(itens, DadosSeed.FaixasImrPadrao(), 0m);
+        (imr.PontosTotal, imr.PontosPossiveis).ShouldBe((10, 10)); // R01 5 + R11 mantida 5; possíveis à parte, fora da faixa
+    }
+
+    [Fact]
+    public void Possiveis_nao_mudam_a_faixa()
+    {
+        // 30 colaboradores com R11 aberta = 150 pontos possíveis; a faixa continua a de 0 ponto.
+        var abertas = Enumerable.Range(0, 30).Select(_ => P(RegraId.R11, Guid.NewGuid())).ToList();
+
+        var imr = CalculadoraImr.Calcular(CalculadoraImr.ItensAutomaticos(abertas, Pontos), DadosSeed.FaixasImrPadrao(), 1_000m);
+
+        (imr.PontosTotal, imr.PontosPossiveis, imr.Faixa, imr.DescontoPercentual, imr.ValorDesconto).ShouldBe((0, 150, 0, 0m, 0m));
+    }
+
+    [Theory]
+    [InlineData(IndicadorImr.Cobertura)]
+    [InlineData(IndicadorImr.ControlePonto)]
+    [InlineData(IndicadorImr.QualificacaoTecnica)]
+    public void Demais_indicadores_nao_tem_possiveis(IndicadorImr indicador)
+    {
+        CalculadoraImr.SoComMantida(indicador).ShouldBeFalse();
     }
 
     [Theory]

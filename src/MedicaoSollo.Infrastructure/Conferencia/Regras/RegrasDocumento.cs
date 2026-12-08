@@ -3,8 +3,11 @@ using MedicaoSollo.Domain.Medicao;
 
 namespace MedicaoSollo.Infrastructure.Conferencia.Regras;
 
-/// <summary>Página anexa vista pelas regras: a primeira página do item e se a fiscalização já confirmou o dono e o tipo.</summary>
-public sealed record AnexoResumo(int PaginaInicial, bool Confirmado);
+/// <summary>
+/// Página anexa vista pelas regras: a primeira página do item, se a fiscalização já confirmou o dono e o tipo, e o dono
+/// e o tipo (confirmados ou sugeridos). A R04 procura qualquer autorização de compensação CONFIRMADA do colaborador.
+/// </summary>
+public sealed record AnexoResumo(int PaginaInicial, bool Confirmado, Guid? ColaboradorId = null, TipoAnexo? Tipo = null);
 
 /// <summary>Demissão lançada na planilha dentro da competência (R15).</summary>
 public sealed record Desligamento(Guid ColaboradorId, int LinhaPlanilha, DateOnly Data);
@@ -16,7 +19,9 @@ public sealed record Desligamento(Guid ColaboradorId, int LinhaPlanilha, DateOnl
 /// <list type="bullet">
 /// <item><b>R02</b>: abono (documento exigido = e-mail de dispensa) que ficou sem cobertura e sem dispensa, ou seja, sem
 /// e-mail CONFIRMADO com a data (Q5). A ausência também sai na R01 (são itens diferentes do ofício);</item>
-/// <item><b>R04</b>: compensação sem o e-mail da chefia autorizando (D25);</item>
+/// <item><b>R04</b> (por colaborador, 08/12): compensação sem o e-mail da chefia autorizando (D25). Um e-mail pode
+/// autorizar vários períodos: basta UMA página confirmada como <see cref="TipoAnexo.AcordoCompensacao"/> do colaborador
+/// na competência. Sem ela, uma pendência com a lista de datas;</item>
 /// <item><b>R08</b>: atestado, declaração ou outro documento exigido pelo tipo da ocorrência, sem anexo (coberta ou não);</item>
 /// <item><b>R15</b> (por colaborador): demissão da planilha dentro do mês sem página CONFIRMADA como TRCT.</item>
 /// </list>
@@ -34,15 +39,17 @@ public static class RegrasDocumento
     {
         var relevantes = ocorrencias
             .Where(o => o.DocumentoExigido is not null && medidos.Contains(o.ColaboradorId))
-            .Where(o => o.DocumentoExigido != TipoAnexo.EmailDispensa || o.Tratamento == Tratamento.SemCobertura);
+            .Where(o => o.DocumentoExigido != TipoAnexo.EmailDispensa || o.Tratamento == Tratamento.SemCobertura)
+            .ToList();
 
-        foreach (var grupo in relevantes.GroupBy(o => (o.ColaboradorId, Documento: o.DocumentoExigido!.Value)).OrderBy(g => g.Min(o => o.DataInicio)))
+        var porDocumento = relevantes
+            .Where(o => o.DocumentoExigido != TipoAnexo.AcordoCompensacao)
+            .GroupBy(o => (o.ColaboradorId, Documento: o.DocumentoExigido!.Value));
+        foreach (var grupo in porDocumento.OrderBy(g => g.Min(o => o.DataInicio)))
         {
             foreach (var periodo in VinculadorAnexos.Periodos(grupo))
             {
-                var paginas = periodo
-                    .Select(o => o.PaginaAnexaId is { } id ? anexos.GetValueOrDefault(id) : null)
-                    .ToList();
+                var paginas = Paginas(periodo, anexos);
                 var documento = grupo.Key.Documento;
                 if (documento != TipoAnexo.EmailDispensa && paginas.All(p => p is { Confirmado: true }))
                 {
@@ -50,25 +57,55 @@ public static class RegrasDocumento
                 }
 
                 var datas = periodo.SelectMany(Dias).Distinct().Order().ToList();
-                var sugerida = paginas.FirstOrDefault(p => p is { Confirmado: false });
-                var nota = sugerida is null ? "" : $" Há página sugerida (pág. {sugerida.PaginaInicial}) aguardando a confirmação da fiscalização.";
+                var nota = Nota(paginas.FirstOrDefault(p => p is { Confirmado: false }));
                 var quando = Periodo(datas);
 
-                yield return documento switch
-                {
-                    TipoAnexo.EmailDispensa => new PendenciaGerada(
+                yield return documento == TipoAnexo.EmailDispensa
+                    ? new PendenciaGerada(
                         RegraId.R02, null, Severidade.Pendencia, grupo.Key.ColaboradorId, datas, TituloR02,
-                        $"Abono {quando} sem cobertura e sem o e-mail da chefia imediata com a data da dispensa.{nota}"),
-                    TipoAnexo.AcordoCompensacao => new PendenciaGerada(
-                        RegraId.R04, null, Severidade.Pendencia, grupo.Key.ColaboradorId, datas, TituloR04,
-                        $"Compensação {quando} sem o e-mail da chefia autorizando a compensação das horas.{nota}"),
-                    _ => new PendenciaGerada(
+                        $"Abono {quando} sem cobertura e sem o e-mail da chefia imediata com a data da dispensa.{nota}")
+                    : new PendenciaGerada(
                         RegraId.R08, null, Severidade.Pendencia, grupo.Key.ColaboradorId, datas, TituloR08,
-                        $"Ocorrência {quando} sem o documento exigido anexado ({Documento(documento)}).{nota}"),
-                };
+                        $"Ocorrência {quando} sem o documento exigido anexado ({Documento(documento)}).{nota}");
             }
         }
+
+        foreach (var r04 in R04(relevantes.Where(o => o.DocumentoExigido == TipoAnexo.AcordoCompensacao), anexos))
+        {
+            yield return r04;
+        }
     }
+
+    /// <summary>R04, uma por colaborador: comprovada por qualquer autorização de compensação CONFIRMADA dele no mês.</summary>
+    private static IEnumerable<PendenciaGerada> R04(IEnumerable<Ocorrencia> compensacoes, IReadOnlyDictionary<Guid, AnexoResumo> anexos)
+    {
+        foreach (var grupo in compensacoes.GroupBy(o => o.ColaboradorId).OrderBy(g => g.Min(o => o.DataInicio)))
+        {
+            var doColaborador = anexos.Values
+                .Where(a => a.ColaboradorId == grupo.Key && a.Tipo == TipoAnexo.AcordoCompensacao)
+                .ToList();
+            var ligadas = Paginas(grupo, anexos);
+            if (doColaborador.Any(a => a.Confirmado) || ligadas.All(p => p is { Confirmado: true }))
+            {
+                continue; // comprovado
+            }
+
+            var datas = grupo.SelectMany(Dias).Distinct().Order().ToList();
+            var sugerida = ligadas.FirstOrDefault(p => p is { Confirmado: false })
+                           ?? doColaborador.OrderBy(a => a.PaginaInicial).FirstOrDefault();
+            yield return new PendenciaGerada(
+                RegraId.R04, null, Severidade.Pendencia, grupo.Key, datas, TituloR04,
+                $"Compensação {(datas.Count == 1 ? "em" : "nos dias")} {TextoPendencia.Lista(datas)} sem o e-mail da chefia " +
+                $"autorizando a compensação das horas.{Nota(sugerida)}");
+        }
+    }
+
+    private static List<AnexoResumo?> Paginas(IEnumerable<Ocorrencia> ocorrencias, IReadOnlyDictionary<Guid, AnexoResumo> anexos) =>
+        ocorrencias.Select(o => o.PaginaAnexaId is { } id ? anexos.GetValueOrDefault(id) : null).ToList();
+
+    /// <summary>Página só sugerida não comprova, mas o texto avisa (08/12). Cita só o número da página.</summary>
+    private static string Nota(AnexoResumo? sugerida) =>
+        sugerida is null ? "" : $" Há sugestão de página (pág. {sugerida.PaginaInicial}) aguardando confirmação na T03.";
 
     public static IEnumerable<PendenciaGerada> R15(IEnumerable<Desligamento> desligamentos, IReadOnlySet<Guid> comTrct) =>
         desligamentos

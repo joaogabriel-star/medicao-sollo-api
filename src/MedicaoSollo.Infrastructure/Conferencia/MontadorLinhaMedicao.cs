@@ -62,6 +62,14 @@ public static class MontadorLinhaMedicao
     public static LinhaConferida Montar(
         Guid competenciaId, MesCompetencia mes, LancamentoPlanilha lancamento, Colaborador colaborador, Guid cargoId,
         ValorCargo tabela, CartaoConferencia? cartao, ResultadoConciliacao conciliacao, ParametrosContrato p,
+        DateTimeOffset agora, IReadOnlySet<DateOnly>? dispensas = null) =>
+        Montar(competenciaId, mes, lancamento, colaborador, cargoId, ValoresCargoNoMes.Fixa(tabela, mes), cartao, conciliacao,
+            p, agora, dispensas);
+
+    /// <param name="tabela">Valores do cargo no mês (Q29: média ponderada com duas vigências; VA dia a dia).</param>
+    public static LinhaConferida Montar(
+        Guid competenciaId, MesCompetencia mes, LancamentoPlanilha lancamento, Colaborador colaborador, Guid cargoId,
+        TabelaCargoMes tabela, CartaoConferencia? cartao, ResultadoConciliacao conciliacao, ParametrosContrato p,
         DateTimeOffset agora, IReadOnlySet<DateOnly>? dispensas = null)
     {
         var c = lancamento.Calculados;
@@ -105,7 +113,7 @@ public static class MontadorLinhaMedicao
 
         // 3. Valores.
         var valorPosto = Menor(tabela.ValorPosto, c.ValorPosto);
-        var vaDia = Menor(tabela.VaDia, c.ValorVaDia);
+        var vaDia = Menor(tabela.VaDiaMedio(conta?.DiasComVa), c.ValorVaDia);
         var vaDias = conta is null ? c.DiasVa ?? 0 : Menor(conta.VaDias, c.DiasVa);
         var entrada = new EntradaCalculo(
             mes.DiasNoMes, valorPosto, tabela.Remuneracao, k, l, lancamento.FaltaHoras ?? 0, lancamento.FaltaMinutos ?? 0,
@@ -152,24 +160,26 @@ public static class MontadorLinhaMedicao
             ValoresForaDaTabela(c, tabela, p.ToleranciaValoresReais));
     }
 
-    /// <summary>R19 (b): valor do posto, remuneração e VA/dia da linha contra o <see cref="ValorCargo"/> vigente.</summary>
-    public static IReadOnlyList<DivergenciaValorCargo> ValoresForaDaTabela(ValoresPlanilhaSollo c, ValorCargo tabela, decimal tolerancia)
+    /// <summary>
+    /// R19 (b): valor do posto, remuneração e VA/dia da linha contra a tabela do cargo. Com duas vigências no mês (Q29),
+    /// a linha é aceita se bater com QUALQUER valor vigente ou com a média ponderada; o aviso mostra a média.
+    /// </summary>
+    public static IReadOnlyList<DivergenciaValorCargo> ValoresForaDaTabela(ValoresPlanilhaSollo c, TabelaCargoMes tabela, decimal tolerancia)
     {
         var lista = new List<DivergenciaValorCargo>();
-        void Comparar(CampoPlanilha campo, decimal valorTabela, decimal? sollo)
+        void Comparar(CampoPlanilha campo, Func<ValorCargo, decimal> doValor, decimal media, decimal? sollo)
         {
-            if (sollo is { } s && Math.Abs(s - valorTabela) >= tolerancia)
+            if (sollo is { } s && tabela.Aceitos(doValor, media).All(aceito => Math.Abs(s - aceito) >= tolerancia))
             {
-                lista.Add(new DivergenciaValorCargo(campo, valorTabela, s));
+                lista.Add(new DivergenciaValorCargo(campo, CalculadoraMedicao.Arredondar(media), s));
             }
         }
 
-        Comparar(CampoPlanilha.ValorPosto, tabela.ValorPosto, c.ValorPosto);
-        Comparar(CampoPlanilha.Remuneracao, tabela.Remuneracao, c.Remuneracao);
-        Comparar(CampoPlanilha.ValorVaDia, tabela.VaDia, c.ValorVaDia);
+        Comparar(CampoPlanilha.ValorPosto, v => v.ValorPosto, tabela.ValorPosto, c.ValorPosto);
+        Comparar(CampoPlanilha.Remuneracao, v => v.Remuneracao, tabela.Remuneracao, c.Remuneracao);
+        Comparar(CampoPlanilha.ValorVaDia, v => v.VaDia, tabela.VaDiaCorrido, c.ValorVaDia);
         return lista;
     }
-
     /// <summary>
     /// Proposta do Conferidor: primeiro tira a cobertura lançada que o ponto não comprova (até o O do ponto), depois
     /// aumenta a falta com o que sobrar.

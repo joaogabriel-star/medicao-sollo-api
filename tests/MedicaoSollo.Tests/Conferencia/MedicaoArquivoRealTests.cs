@@ -116,7 +116,7 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
         ConciliadorCoberturas.AplicarNasOcorrencias(ocorrencias, conciliacao);
         var lidas = ponto.PaginasNaoCartao.ToDictionary(p => p.Pagina);
         VinculadorAnexos.Ligar(ocorrencias, paginasAnexas.Select(p => AnexoCandidato.De(p, lidas)).OfType<AnexoCandidato>().ToList());
-        var anexos = paginasAnexas.ToDictionary(p => p.Id, p => new AnexoResumo(p.PaginaInicial, p.Status == StatusVinculo.Confirmado));
+        var anexos = paginasAnexas.ToDictionary(p => p.Id, p => new AnexoResumo(p.PaginaInicial, p.Status == StatusVinculo.Confirmado, p.ColaboradorId, p.TipoAnexo));
         cronometro.Stop();
 
         saida.WriteLine($"Leitura + conferência em memória: {cronometro.ElapsedMilliseconds} ms (sem o cálculo das linhas)");
@@ -162,7 +162,7 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
                     continue;
                 }
 
-                if (ValoresCargoNoMes.Vigente(cargo, mes) is not { } tabela)
+                if (ValoresCargoNoMes.NoMes(cargo, mes) is not { } tabela)
                 {
                     avisos.Add(CodigosAvisoPlanilha.CargoSemValorVigente);
                     continue;
@@ -216,9 +216,10 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
                 todas.Where(l => l.StatusVinculo == StatusVinculo.Confirmado).ToList(),
                 cargos,
                 conciliacao.Coberturas,
-                colaboradores.ToDictionary(c => c.Id, c => c.Qualificacoes.Escolaridade)));
+                colaboradores.ToDictionary(c => c.Id, c => c.Qualificacoes.Escolaridade),
+                colaboradores.Where(c => c.CargoAtualId is not null).ToDictionary(c => c.Id, c => c.CargoAtualId!.Value)));
             saida.WriteLine($"R12: {geradas.Count(g => g.Regra == RegraId.R12)} dias, {geradas.Count(g => g.Advertencia)} com advertência; " +
-                            $"R07 com a escolaridade padrão (nível médio, sem cadastro): {geradas.Count(g => g.Regra == RegraId.R07)} substitutos");
+                            $"R07 (escolaridade presumida pelo cargo do substituto): {geradas.Count(g => g.Regra == RegraId.R07)} substitutos");
             // Diagnóstico da R11 (só faixas, nenhum valor individual): o saldo do 1º cartão de quem tem R11.
             var comR11 = geradas.Where(g => g.Regra == RegraId.R11).Select(g => g.ColaboradorId).ToHashSet();
             var saldos = ponto.Cartoes.Where(c => donoPorPagina.ContainsKey(c.Pagina) && comR11.Contains(donoPorPagina[c.Pagina].Id))
@@ -238,17 +239,12 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
 
             // Passo 6: IMR automático (todas as pendências como Aberta). Só pontos, faixa e percentual; nenhum valor em R$.
             var paraImr = geradas.Select(g => new PendenciaImr(Guid.NewGuid(), g.Regra, g.Severidade, StatusPendencia.Aberta, g.ColaboradorId)).ToList();
-            ImprimirImr("IMR", paraImr);
-            ImprimirImr("IMR sem a R11 (só para comparar)", paraImr.Where(p => p.Regra != RegraId.R11).ToList());
+            var itensImr = CalculadoraImr.ItensAutomaticos(paraImr, parametros.ImrPontos);
+            var imr = CalculadoraImr.Calcular(itensImr, parametros.ImrFaixas, 0m);
+            saida.WriteLine($"IMR: {string.Join("; ", itensImr.Select(i => $"{i.Indicador} {i.Ocorrencias} × {i.PontosPorOcorrencia} = {i.Subtotal}"))}; " +
+                            $"total {imr.PontosTotal} pts, faixa {imr.Faixa}, desconto {imr.DescontoPercentual}%; " +
+                            $"possíveis (Q30, fora da faixa) {imr.PontosPossiveis} pts");
             return linhas.Count;
-
-            void ImprimirImr(string rotulo, List<PendenciaImr> pendencias)
-            {
-                var itens = CalculadoraImr.ItensAutomaticos(pendencias, parametros.ImrPontos);
-                var imr = CalculadoraImr.Calcular(itens, parametros.ImrFaixas, 0m);
-                saida.WriteLine($"{rotulo}: {string.Join("; ", itens.Select(i => $"{i.Indicador} {i.Ocorrencias} × {i.PontosPorOcorrencia} = {i.Subtotal}"))}; " +
-                                $"total {imr.PontosTotal} pts, faixa {imr.Faixa}, desconto {imr.DescontoPercentual}%");
-            }
 
             static string Rotulo(PendenciaGerada g) => g.Variante is null ? g.Regra.ToString() : $"{g.Regra}:{g.Variante}";
         }

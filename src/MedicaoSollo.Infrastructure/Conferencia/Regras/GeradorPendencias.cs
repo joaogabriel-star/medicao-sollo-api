@@ -12,6 +12,7 @@ namespace MedicaoSollo.Infrastructure.Conferencia.Regras;
 /// <param name="Anexos">Páginas anexas por id (R02, R04, R08).</param>
 /// <param name="Desligamentos">Demissões da planilha dentro do mês (R15).</param>
 /// <param name="ComTrct">Colaboradores com página CONFIRMADA como TRCT (R15).</param>
+/// <param name="CargosCadastro">Cargo atual do cadastro por colaborador (R07, para o substituto sem linha na medição).</param>
 public sealed record EntradaRegras(
     MesCompetencia Mes,
     IReadOnlyList<LinhaConferida> Linhas,
@@ -26,7 +27,8 @@ public sealed record EntradaRegras(
     IReadOnlyList<LancamentoPlanilha>? Lancamentos = null,
     IReadOnlyList<Cargo>? Cargos = null,
     IReadOnlyList<Cobertura>? Coberturas = null,
-    IReadOnlyDictionary<Guid, Escolaridade>? Escolaridades = null);
+    IReadOnlyDictionary<Guid, Escolaridade>? Escolaridades = null,
+    IReadOnlyDictionary<Guid, Guid>? CargosCadastro = null);
 
 /// <summary>
 /// Passo 7 da seção 3.6: roda as regras e devolve as pendências e avisos automáticos, um por chave
@@ -60,7 +62,7 @@ public static class GeradorPendencias
         geradas.AddRange(RegrasCartao.Gerar(cartoes, medidos));
         geradas.AddRange(RegraR16.Gerar(e.Linhas, e.Lancamentos ?? Array.Empty<LancamentoPlanilha>(), cartoes, cargos));
         geradas.AddRange(RegraR07.Gerar(
-            e.Coberturas ?? Array.Empty<Cobertura>(), e.Linhas, cargos, e.Escolaridades ?? new Dictionary<Guid, Escolaridade>()));
+            e.Coberturas ?? Array.Empty<Cobertura>(), e.Linhas, cargos, e.Escolaridades ?? new Dictionary<Guid, Escolaridade>(), e.CargosCadastro));
 
         return geradas.DistinctBy(g => g.Chave).ToList();
     }

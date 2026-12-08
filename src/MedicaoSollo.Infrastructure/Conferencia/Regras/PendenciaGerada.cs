@@ -53,28 +53,24 @@ public static class ChavePendencia
 public static class CatalogoRegras
 {
     /// <summary>
-    /// R14 não está no mapa da seção 3.8, e R16, R19 e R20 são avisos sem seção. O DTO exige 1 a 4: usamos 2
-    /// (documentação comprobatória) até a coordenação definir. PROVISÓRIO.
+    /// Mapa da seção 3.8 (coordenação, 08/12): a R14 vai para a seção 2, e os avisos R16, R19 e R20 também, porque só
+    /// entram no ofício quando promovidos a pendência manual, e aí vão para a seção 2.
     /// </summary>
-    public const int SecaoProvisoria = 2;
-
     public static int SecaoOficio(RegraId regra) => regra switch
     {
         RegraId.R07 => 1,
-        RegraId.R02 or RegraId.R04 or RegraId.R05 or RegraId.R06 or RegraId.R08 or RegraId.R09
-            or RegraId.R13 or RegraId.R15 or RegraId.R21 => 2,
         RegraId.R01 or RegraId.R10 => 3,
         RegraId.R11 or RegraId.R12 => 4,
-        _ => SecaoProvisoria,
+        _ => 2, // R02, R04, R05, R06, R08, R09, R13, R14, R15, R21; avisos R16, R19, R20
     };
 
     /// <summary>
-    /// Q4: por dia (R01, R05, R06, R12, R21) e por período contínuo (R02, R04, R08, R10) levam as datas na chave;
-    /// por colaborador (R07, R09, R11, R13, R14, R15, R16, R19) não.
+    /// Q4: por dia (R01, R05, R06, R12, R21) e por período contínuo (R02, R08, R10) levam as datas na chave;
+    /// por colaborador (R04 desde 08/12, R07, R09, R11, R13, R14, R15, R16, R19) não.
     /// </summary>
     public static bool ChaveComDatas(RegraId regra) => regra is
         RegraId.R01 or RegraId.R05 or RegraId.R06 or RegraId.R12 or RegraId.R21 or
-        RegraId.R02 or RegraId.R04 or RegraId.R08 or RegraId.R10;
+        RegraId.R02 or RegraId.R08 or RegraId.R10;
 }
 
 /// <summary>Formatação dos textos padrão (pt-BR), igual em todas as regras.</summary>
@@ -83,6 +79,12 @@ internal static class TextoPendencia
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
     public static string Data(DateOnly data) => data.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+
+    /// <summary>"03/11/2026", "03/11/2026 e 05/11/2026" ou "03/11/2026, 05/11/2026 e 06/11/2026".</summary>
+    public static string Lista(IReadOnlyList<DateOnly> datas) =>
+        datas.Count <= 1
+            ? string.Join("", datas.Select(Data))
+            : $"{string.Join(", ", datas.Take(datas.Count - 1).Select(Data))} e {Data(datas[^1])}";
 
     public static string Dias(decimal dias) => dias == 1m ? "1 dia" : $"{dias.ToString("0.##", PtBr)} dias";
 

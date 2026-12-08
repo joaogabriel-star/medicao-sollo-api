@@ -140,7 +140,7 @@ public sealed class RegrasCartaoECadastroTests
 
         (r07.Regra, r07.ColaboradorId, r07.SecaoOficio, r07.Titulo).ShouldBe((RegraId.R07, (Guid?)Bruno, 1, "Requisito do substituto"));
         r07.Datas.ToArray().ShouldBe(new[] { Dia(3), Dia(5) }); // a do dia 6 não foi efetiva
-        r07.Texto.ShouldBe("Cobertura de posto de Secretário Executivo I em 03/11/2026, 05/11/2026 por colaborador com " +
+        r07.Texto.ShouldBe("Cobertura de posto de Secretário Executivo I em 03/11/2026 e 05/11/2026 por colaborador com " +
                            "escolaridade nível técnico, inferior à exigida (nível superior).");
         r07.Chave.ShouldBe($"R07|{Bruno}|"); // por colaborador (Q4)
     }
@@ -153,6 +153,48 @@ public sealed class RegrasCartaoECadastroTests
         var escolaridades = new Dictionary<Guid, Escolaridade> { [Bruno] = doSubstituto };
 
         RegraR07.Gerar([Cob(3, Ana, Bruno)], [LinhaDaAna(Secretario)], [Secretario], escolaridades).ShouldBeEmpty();
+    }
+
+    private static readonly Cargo Tecnico = new(Guid.NewGuid(), "Técnico em Secretariado", null, new RequisitosCargo { Escolaridade = Escolaridade.Tecnico });
+    private static readonly Cargo Assessor = new(Guid.NewGuid(), "Assessor Fictício", null, new RequisitosCargo { Escolaridade = Escolaridade.PosGraduacao });
+
+    [Fact]
+    public void R07_sem_cadastro_presume_a_escolaridade_exigida_pelo_cargo_do_proprio_substituto()
+    {
+        // Coordenação, 08/12. Bruno é Secretário (superior) pelo cadastro: cobrir Secretário não gera R07.
+        var cargosCadastro = new Dictionary<Guid, Guid> { [Bruno] = Secretario.Id };
+        var semCadastro = new Dictionary<Guid, Escolaridade>();
+
+        RegraR07.Gerar([Cob(3, Ana, Bruno)], [LinhaDaAna(Secretario)], [Secretario, Assessor], semCadastro, cargosCadastro)
+            .ShouldBeEmpty();
+
+        // Cobrir um cargo que exige MAIS (pós-graduação) gera, e o texto diz que a escolaridade foi presumida.
+        RegraR07.Gerar([Cob(3, Ana, Bruno)], [LinhaDaAna(Assessor)], [Secretario, Assessor], semCadastro, cargosCadastro)
+            .ShouldHaveSingleItem().Texto.ShouldBe(
+                "Cobertura de posto de Assessor Fictício em 03/11/2026 por colaborador com escolaridade nível superior " +
+                "(a exigida pelo cargo dele), inferior à exigida (pós-graduação).");
+    }
+
+    [Fact]
+    public void R07_o_cargo_do_substituto_na_medicao_vale_antes_do_cadastro()
+    {
+        var linhaDoBruno = new LinhaConferida(new LinhaMedicao { ColaboradorId = Bruno, LinhaPlanilha = 9, CargoId = Tecnico.Id }, null, null, [], []);
+        var cargosCadastro = new Dictionary<Guid, Guid> { [Bruno] = Secretario.Id }; // desatualizado
+
+        var r07 = RegraR07.Gerar([Cob(3, Ana, Bruno)], [LinhaDaAna(Secretario), linhaDoBruno], [Secretario, Tecnico],
+            new Dictionary<Guid, Escolaridade>(), cargosCadastro).ShouldHaveSingleItem();
+
+        r07.Texto.ShouldContain("nível técnico (a exigida pelo cargo dele)");
+    }
+
+    [Fact]
+    public void R07_cadastro_maior_que_o_do_cargo_vale_o_cadastro()
+    {
+        var escolaridades = new Dictionary<Guid, Escolaridade> { [Bruno] = Escolaridade.PosGraduacao };
+        var cargosCadastro = new Dictionary<Guid, Guid> { [Bruno] = Recepcionista.Id };
+
+        RegraR07.Gerar([Cob(3, Ana, Bruno)], [LinhaDaAna(Assessor)], [Recepcionista, Assessor], escolaridades, cargosCadastro)
+            .ShouldBeEmpty();
     }
 
     [Fact]

@@ -152,10 +152,14 @@ tests/MedicaoSollo.Tests/
   não, menos isentas; O = cobertas + cobertas fora do vínculo; K − L + O = `pagosPonto` do Conferidor; VA pela Q27.1).
 - R19 (`ConferenciaFormulasPlanilha`) refaz cada coluna com as colunas da PRÓPRIA linha (provisões sobre o Y da Sollo), para
   cada erro aparecer só na coluna em que nasceu. Diferença de lançamento (L, O, K) é da conta do ponto (R01/R09).
-  R19 (b) (`MontadorLinhaMedicao.ValoresForaDaTabela`): E, F e VA/dia da linha × `ValorCargo` vigente no dia 1 do mês.
+  R19 (b) (`MontadorLinhaMedicao.ValoresForaDaTabela`): E, F e VA/dia da linha × tabela do cargo; aceita QUALQUER valor
+  vigente no mês ou a média ponderada (Q29); o aviso mostra a média.
+- Q29 (resolvida 08/12, "a partir do dia"): `ValoresCargoNoMes.NoMes` devolve `TabelaCargoMes` (valor dia a dia). E e F =
+  média ponderada pelos dias corridos; VA/dia = média dos valores nos dias de VA (`ContaPonto.DiasComVa`), então
+  VA/dia × dias = soma dia a dia; sem cartão, pelos dias corridos. CARGO_VIGENCIA_NO_MES só informa (um por cargo).
 - `MontadorLinhaMedicao`: uma `LinhaMedicao` por linha CONFIRMADA da planilha (as outras ficam fora, com o aviso
   PLAN_NOME_SEM_VINCULO; cargo desconhecido, PLAN_CARGO_DESCONHECIDO; cargo sem valor vigente no dia 1, CARGO_SEM_VALOR_VIGENTE,
-  também fora da R19 b). Vigência nova dentro do mês: CARGO_VIGENCIA_NO_MES, um por cargo (Q29; vale o valor do dia 1).
+  também fora da R19 b).
   Prevalece o ponto, mas o sistema **nunca aumenta o faturado**: dias do ponto só se pagarem até o que a Sollo lançou;
   E e VA/dia = o menor entre tabela e planilha; dias de VA = o menor; F = tabela; V, M e N da planilha. Sem cartão, os dias
   ficam como a planilha lançou, sem R09 (só R14). Não viram falta: férias da R17 (Q28 desligado) e dispensa antes de
@@ -176,17 +180,21 @@ tests/MedicaoSollo.Tests/
   nova); manuais (chave nula) nunca são tocadas. Contagens em `Processamento.Contagens.Pendencias` (jsonb).
 - R01 exclui as datas com dispensa (R03: só glosa) e traz `GlosaSugerida` = E ÷ dias do mês, a 2 casas.
 - Documentos (`RegrasDocumento`), por período contínuo (folga ≤ 3 dias, `VinculadorAnexos.Periodos`), só para quem tem
-  linha na medição: **só página CONFIRMADA comprova**; com página só sugerida, a pendência sai e cita a página.
-  R02 = abono (exige e-mail de dispensa) sem cobertura e sem dispensa; R04 = compensação sem acordo/e-mail; R08 = demais
-  documentos exigidos (coberta ou não); R15 = demissão da planilha no mês sem página confirmada como TRCT.
+  linha na medição: **só página CONFIRMADA comprova**; com página só sugerida, a pendência sai e o texto diz
+  "Há sugestão de página (pág. N) aguardando confirmação na T03." R02 = abono (exige e-mail de dispensa) sem cobertura e
+  sem dispensa; R08 = demais documentos exigidos (coberta ou não); R15 = demissão da planilha no mês sem página confirmada
+  como TRCT. R04 (08/12) = **uma por colaborador** com a lista de datas (chave sem datas): basta UMA página confirmada como
+  `AcordoCompensacao` do colaborador na competência (`AnexoResumo` leva dono e tipo).
 - Cartão (`RegrasCartao`, só quem tem linha): R11 = saldo do mês do rodapé ≠ 0 (Q11, D12); R12 = carga de 8 h com só
   2 marcações, uma por dia, `Advertencia` a partir da 3ª no mês (Q15); R13 = cartão sem assinatura.
 - R16 (A): diz QUAIS campos divergem (nome, admissão, cargo, matrícula), nunca os valores. R07 (seção 1, por substituto):
-  escolaridade do cadastro (padrão Médio) inferior à do cargo da linha do titular, só em cobertura efetiva (Q9).
+  escolaridade inferior à do cargo da linha do titular, só em cobertura efetiva (Q9). Escolaridade do substituto (08/12) = a
+  MAIOR entre o cadastro e a exigida pelo cargo dele (linha na medição; senão `CargoAtualId`): sem cadastro, presume-se a
+  do próprio cargo, e o cadastro (padrão Médio) só pesa quando informa mais.
 - R10 não gera pendência própria: meio período com batida não é ausência (nada); dois meios períodos ou meio período sem
   batida (Q24, Q27.2) já viram dia de ausência no `AvaliadorDias` e caem na R01; o atestado sai na R08.
-- Seção do ofício pelo mapa da seção 3.8; R14, R16, R19 e R20 usam `CatalogoRegras.SecaoProvisoria` (2) até a
-  coordenação definir. O ofício leva só severidade Pendência.
+- Seção do ofício pelo mapa da seção 3.8 (08/12): R14 na seção 2; avisos R16, R19 e R20 também 2 (só entram no ofício
+  promovidos a pendência manual). O ofício leva só severidade Pendência.
 
 ## IMR (etapa 3a, passo 6)
 
@@ -194,6 +202,8 @@ tests/MedicaoSollo.Tests/
   (R11, por colaborador), ControlePonto (R13 e R14, por funcionário: quem tem as duas conta uma vez), QualificacaoTecnica (R07).
   Os outros são manuais (PUT da etapa 4) ou da 3b. Peso por indicador em `imrPontos`; faixa em `imrFaixas` (C06, índice 0 a 8).
 - Contam só pendências (não avisos) com status Aberta, Respondida ou Mantida.
+- Q30 (provisório): GestaoJornada só pontua com a R11 `Mantida`; Aberta e Respondida vão para `OcorrenciasPossiveis`
+  (item) e `PontosPossiveis` (total), fora do subtotal e da faixa.
 - O processamento grava `Pendencia.IndicadorImr`/`PontosImr` e refaz no lugar um `ItemImr` por indicador automático
   (mesmo com zero ocorrências); itens manuais nunca são tocados.
 - Base do desconto (Q18-bis, provisória): `imrSobreFaturaPosGlosa` → soma de P + VA; senão E + VA. Desconto a 2 casas.
