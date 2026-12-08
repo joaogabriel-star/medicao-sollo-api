@@ -55,9 +55,21 @@ public static class TravasMarcador
         }
     }
 
-    /// <summary>Lê o marcador. Banco sem a tabela (antes da primeira migration com ela) conta como "sem marcador".</summary>
+    /// <summary>
+    /// Lê o marcador. Banco sem a tabela (novo, ou antes da migration que a cria) conta como "sem marcador".
+    /// Pergunta antes se a tabela existe, para um banco novo não gerar erro assustador no log.
+    /// </summary>
     public static async Task<string?> LerAsync(MedicaoSolloDbContext db, CancellationToken ct = default)
     {
+        var existe = await db.Database.SqlQueryRaw<bool>(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.tables " +
+                "WHERE table_schema = current_schema() AND table_name = 'marcador_ambiente') AS \"Value\"")
+            .SingleAsync(ct);
+        if (!existe)
+        {
+            return null;
+        }
+
         try
         {
             return await db.MarcadoresAmbiente.AsNoTracking()
@@ -67,7 +79,7 @@ public static class TravasMarcador
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UndefinedTable)
         {
-            return null;
+            return null; // a tabela sumiu entre as duas consultas (schema recriado): sem marcador.
         }
     }
 
