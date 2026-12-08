@@ -38,6 +38,20 @@ public sealed class SeedInicial(
         logger.LogInformation("Seed concluído: {Alteracoes} registro(s) gravado(s).", alteracoes);
     }
 
+    /// <summary>
+    /// Seed de produção (D31): só contrato, cargos e parâmetros. Nenhum usuário de teste (@teste.local) e nenhuma senha
+    /// padrão: os usuários nomeados vêm do arquivo local, por <see cref="CadastroUsuarioProducao"/>, com a senha digitada na hora.
+    /// </summary>
+    public async Task ExecutarProducaoAsync(CancellationToken ct = default)
+    {
+        var contrato = await GarantirContratoAsync(ct);
+        var cargos = await GarantirCargosAsync(contrato, ct);
+        GarantirParametros(contrato, cargos);
+
+        var alteracoes = await db.SaveChangesAsync(ct);
+        logger.LogInformation("Seed de produção concluído: {Alteracoes} registro(s) gravado(s).", alteracoes);
+    }
+
     private async Task<Contrato> GarantirContratoAsync(CancellationToken ct)
     {
         var contrato = await db.Contratos.SingleOrDefaultAsync(c => c.Numero == DadosSeed.NumeroContrato, ct);

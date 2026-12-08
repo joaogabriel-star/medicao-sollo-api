@@ -1,5 +1,6 @@
 using System.Text;
 using MedicaoSollo.Domain.Usuarios;
+using MedicaoSollo.Infrastructure.Ambientes;
 using MedicaoSollo.Infrastructure.Armazenamento;
 using MedicaoSollo.Infrastructure.Importacao.Processador;
 using MedicaoSollo.Infrastructure.Persistencia;
@@ -9,28 +10,21 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 namespace MedicaoSollo.Infrastructure;
 
 public static class DependencyInjection
 {
-    public const string NomeConnectionString = "Default";
-
     public static IServiceCollection AddInfraestrutura(this IServiceCollection services)
     {
         // A connection string é lida só quando o DbContext é criado (não na inicialização),
-        // para que testes e ferramentas possam sobrescrevê-la.
+        // para que testes e ferramentas possam sobrescrevê-la. TravasBanco escolhe a do ambiente
+        // (Producao → só ConnectionStrings:Producao; demais → Default) e recusa o banco do outro ambiente (D31).
         services.AddDbContext<MedicaoSolloDbContext>((sp, options) =>
         {
-            var connectionString = sp.GetRequiredService<IConfiguration>().GetConnectionString(NomeConnectionString);
-            if (string.IsNullOrWhiteSpace(connectionString))
-            {
-                throw new InvalidOperationException(
-                    "Connection string 'Default' não configurada. Use 'dotnet user-secrets set \"ConnectionStrings:Default\" \"...\"' " +
-                    "ou a variável de ambiente ConnectionStrings__Default.");
-            }
-
-            options.UseNpgsql(connectionString);
+            var producao = AmbienteProducao.EhProducao(sp.GetRequiredService<IHostEnvironment>().EnvironmentName);
+            options.UseNpgsql(TravasBanco.ConnectionString(sp.GetRequiredService<IConfiguration>(), producao));
         });
 
         // Armazenamento de arquivos (D23). Validado na subida da API (não no modo "seed").
@@ -55,6 +49,7 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IPasswordHasher<Usuario>, PasswordHasher<Usuario>>();
         services.AddScoped<SeedInicial>();
+        services.AddScoped<CadastroUsuarioProducao>();
         return services;
     }
 }

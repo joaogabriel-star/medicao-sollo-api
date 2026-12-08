@@ -6,6 +6,7 @@ using MedicaoSollo.Domain.Importacao;
 using MedicaoSollo.Domain.Medicao;
 using MedicaoSollo.Domain.Pendencias;
 using MedicaoSollo.Domain.Usuarios;
+using MedicaoSollo.Infrastructure.Ambientes;
 using Microsoft.EntityFrameworkCore;
 
 namespace MedicaoSollo.Infrastructure.Persistencia;
@@ -35,6 +36,7 @@ public sealed class MedicaoSolloDbContext(DbContextOptions<MedicaoSolloDbContext
     public DbSet<Usuario> Usuarios => Set<Usuario>();
     public DbSet<UsuarioContrato> UsuariosContratos => Set<UsuarioContrato>();
     public DbSet<LogAcesso> LogsAcesso => Set<LogAcesso>();
+    public DbSet<MarcadorAmbiente> MarcadoresAmbiente => Set<MarcadorAmbiente>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

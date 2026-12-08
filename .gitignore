@@ -28,6 +28,8 @@ secrets.json
 # ---- Dados pessoais / arquivos de teste locais (D8) ----
 # Planilhas, PDFs de ponto e anexos reais ou anonimizados ficam aqui, fora do Git.
 dados-locais/
+# Usuários reais de produção (D31): o arquivo fica fora do repositório; isto só evita um commit por engano.
+usuarios-producao.json
 
 # ---- Sistema operacional ----
 Thumbs.db

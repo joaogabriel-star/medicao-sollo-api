@@ -1,0 +1,6 @@
+[
+  { "nome": "Fulana de Tal (exemplo)", "email": "fulana.exemplo@exemplo.invalid", "perfil": "Fiscal" },
+  { "nome": "Beltrano da Silva (exemplo)", "email": "beltrano.exemplo@exemplo.invalid", "perfil": "Gestor" },
+  { "nome": "Sicrana Souza (exemplo)", "email": "sicrana.exemplo@exemplo.invalid", "perfil": "Operador" },
+  { "nome": "Usuario Sollo (exemplo)", "email": "sollo.exemplo@exemplo.invalid", "perfil": "Sollo" }
+]

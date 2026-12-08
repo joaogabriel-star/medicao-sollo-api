@@ -1766,6 +1766,34 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.ToTable("usuario_contrato");
                 });
 
+            modelBuilder.Entity("MedicaoSollo.Infrastructure.Ambientes.MarcadorAmbiente", b =>
+                {
+                    b.Property<string>("Chave")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("chave");
+
+                    b.Property<string>("Ambiente")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("ambiente");
+
+                    b.Property<DateTimeOffset>("GravadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("gravado_em");
+
+                    b.HasKey("Chave")
+                        .HasName("pk_marcador_ambiente");
+
+                    b.ToTable("marcador_ambiente", t =>
+                        {
+                            t.HasCheckConstraint("ck_marcador_ambiente_ambiente", "ambiente IN ('producao', 'dev')");
+
+                            t.HasCheckConstraint("ck_marcador_ambiente_chave", "chave = 'ambiente'");
+                        });
+                });
+
             modelBuilder.Entity("MedicaoSollo.Domain.Auditoria.LogAcesso", b =>
                 {
                     b.HasOne("MedicaoSollo.Domain.Usuarios.Usuario", null)

@@ -1,3 +1,4 @@
+using MedicaoSollo.Infrastructure.Ambientes;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 
@@ -54,6 +55,9 @@ public static class BancoDeTestes
             .AddEnvironmentVariables()
             .Build();
 
+        // D31: nunca o projeto de produção (dados reais), quando o ref dele está no cofre de dev.
+        TravasBanco.RecusarBancoDeProducao(connectionStringTestes, configuracao[AmbienteProducao.ChaveRefProducao], VariavelAmbiente);
+
         var desenvolvimento = configuracao.GetConnectionString("Default");
         if (string.IsNullOrWhiteSpace(desenvolvimento))
         {
@@ -90,6 +94,24 @@ public static class BancoDeTestes
     {
         await using var conexao = new NpgsqlConnection(connectionString);
         await conexao.OpenAsync();
+
+        // D31: nunca apaga um banco marcado como produção, seja qual for a connection string.
+        await using (var marcador = conexao.CreateCommand())
+        {
+            marcador.CommandText = "SELECT ambiente FROM marcador_ambiente WHERE chave = 'ambiente'";
+            try
+            {
+                if (await marcador.ExecuteScalarAsync() is string ambiente && ambiente == AmbienteProducao.MarcadorProducao)
+                {
+                    throw new InvalidOperationException(
+                        $"{VariavelAmbiente} aponta para um banco marcado como 'producao'. Os testes apagam o schema; recusando rodar.");
+                }
+            }
+            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UndefinedTable)
+            {
+                // banco sem marcador: segue.
+            }
+        }
 
         await using var comando = conexao.CreateCommand();
         comando.CommandText = """
