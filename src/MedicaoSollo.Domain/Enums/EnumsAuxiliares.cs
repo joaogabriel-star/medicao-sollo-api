@@ -2,6 +2,17 @@ namespace MedicaoSollo.Domain.Enums;
 
 // Enums que aparecem como literais dentro dos DTOs do docs/02 (não na seção 2).
 
+/// <summary>
+/// LinhaMedicaoDto.semaforo (docs/02 seção 3.7). A ordem importa: "-semaforo" (padrão da T04) põe Vermelho primeiro.
+/// Vermelho = pendência (severidade Pendencia) Aberta ou Respondida; Amarelo = só avisos abertos; Verde = nada.
+/// </summary>
+public enum Semaforo
+{
+    Verde,
+    Amarelo,
+    Vermelho,
+}
+
 /// <summary>Escolaridade (CargoDto.requisitos e ColaboradorDto.qualificacoes).</summary>
 public enum Escolaridade
 {

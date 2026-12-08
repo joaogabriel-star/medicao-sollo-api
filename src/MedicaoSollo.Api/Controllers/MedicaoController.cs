@@ -1,5 +1,7 @@
+using MedicaoSollo.Api.Auditoria;
 using MedicaoSollo.Api.Comum;
 using MedicaoSollo.Api.Dtos;
+using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Infrastructure.Persistencia;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -12,6 +14,56 @@ namespace MedicaoSollo.Api.Controllers;
 /// </summary>
 public sealed class MedicaoController(MedicaoSolloDbContext db) : ApiControllerBase
 {
+    /// <summary>
+    /// Linhas paginadas. Filtros ?q=, ?cargoId=, ?comPendencia=true, ?comGlosa=true, ?regra=R01; ?sort= (padrão
+    /// "-semaforo", depois nome). Para quem não vê os valores (Sollo restrita), filtrar ou ordenar por glosa ou
+    /// totalPosto dá 403: a ordem ou o recorte revelariam o resultado da conferência.
+    /// </summary>
+    [HttpGet("api/v1/competencias/{id:guid}/medicao")]
+    [Auditar("Colaborador", RegistrarLeitura = true, ParametroId = "id")]
+    [ProducesResponseType<PaginaDto<LinhaMedicaoDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<PaginaDto<LinhaMedicaoDto>>> Listar(
+        Guid id,
+        [FromQuery] string? q,
+        [FromQuery] Guid? cargoId,
+        [FromQuery] bool? comPendencia,
+        [FromQuery] bool? comGlosa,
+        [FromQuery] RegraId? regra,
+        [FromQuery] string? sort,
+        [FromQuery] int? page,
+        [FromQuery] int? pageSize,
+        CancellationToken ct)
+    {
+        var competencia = await db.Competencias.AsNoTracking().SingleOrDefaultAsync(c => c.Id == id, ct);
+        if (competencia is null || !PodeAcessarContrato(competencia.ContratoId))
+        {
+            return NaoEncontrado("Competência");
+        }
+
+        var chave = string.IsNullOrWhiteSpace(sort) ? "semaforo" : sort.Trim().TrimStart('-');
+        if (!ConsultasLinhasMedicao.ChavesOrdenacao.Contains(chave))
+        {
+            return ErroDeValidacao([("sort", $"Ordenação inválida. Use: {string.Join(", ", ConsultasLinhasMedicao.ChavesOrdenacao)} (com \"-\" para decrescente).")]);
+        }
+
+        var restringir = await db.RestringeValoresSolloAsync(competencia.ContratoId, ct);
+        var visiveis = competencia.ValoresVisiveisPara(PerfilUsuario, restringir);
+        if (!visiveis && (comGlosa == true || ConsultasLinhasMedicao.ChavesComValores.Contains(chave)))
+        {
+            return Proibido("A glosa e o total do posto ficam restritos à Sollo até a competência ser fechada.");
+        }
+
+        var (pagina, tamanho) = Paginacao.Normalizar(page, pageSize);
+        var linhas = await db.LinhasAsync(id, visiveis, colaboradorId: null, ct);
+        var filtradas = ConsultasLinhasMedicao.Filtrar(
+            linhas, new FiltroMedicao(q, cargoId, comPendencia == true, comGlosa == true, regra));
+        var ordenadas = ConsultasLinhasMedicao.Ordenar(filtradas, sort)!;
+
+        var itens = ordenadas.Skip((pagina - 1) * tamanho).Take(tamanho).Select(l => l.Dto).ToList();
+        return Ok(new PaginaDto<LinhaMedicaoDto>(itens, pagina, tamanho, ordenadas.Count));
+    }
+
     /// <summary>
     /// Totais, por cargo e por regra. Para a Sollo, antes de Fechada e com <c>restringirValoresSollo</c>, responde 403:
     /// o total faturável permitiria deduzir a glosa (docs/02 seção 3.7).

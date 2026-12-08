@@ -11,7 +11,7 @@ namespace MedicaoSollo.Tests.Integracao;
 
 /// <summary>
 /// GET /medicao/totais (totais, porCargo, porRegra), totais da competência na lista e no detalhe, e GET /imr
-/// (docs/02 seções 3.4, 3.7 e 3.10). Meses 2094-xx e CPFs 103.* são só desta classe (banco compartilhado).
+/// (docs/02 seções 3.4, 3.7 e 3.10). Meses 2094-xx e 2097-xx e CPFs 103.* são só desta classe (banco compartilhado).
 /// A restrição de valores da Sollo nestas rotas está em <see cref="RestricaoValoresSolloTests"/>.
 /// </summary>
 [Collection(ColecaoApi.Nome)]
@@ -132,7 +132,145 @@ public sealed class MedicaoImrApiTests(ApiFixture fixture)
         }
     }
 
+    // ---------- GET /medicao (linhas) ----------
+
+    [FactSkipSemBanco]
+    public async Task Medicao_paginada_traz_valores_contagens_e_semaforo()
+    {
+        var b = await PrepararAsync("2094-07", 7);
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+
+        var pagina1 = (await fiscal.GetFromJsonAsync<PaginaDto<LinhaMedicaoDto>>(
+            $"/api/v1/competencias/{b.CompetenciaId}/medicao?pageSize=2", ApiFixture.Json))!;
+        var pagina2 = (await fiscal.GetFromJsonAsync<PaginaDto<LinhaMedicaoDto>>(
+            $"/api/v1/competencias/{b.CompetenciaId}/medicao?pageSize=2&page=2", ApiFixture.Json))!;
+
+        (pagina1.Items.Count, pagina1.Page, pagina1.PageSize, pagina1.Total).ShouldBe((2, 1, 2, 3));
+        pagina2.Items.ShouldHaveSingleItem();
+
+        // Todas vermelhas (cada uma tem uma pendência aberta ou respondida), então vale o nome: ALFA, BETA, GAMA.
+        var todas = pagina1.Items.Concat(pagina2.Items).ToList();
+        todas.Select(l => l.Colaborador.Nome).ToArray()
+            .ShouldBe(new[] { "ALFA FICTICIA 2094-07", "BETA EXEMPLAR 2094-07", "GAMA INVENTADA 2094-07" });
+        todas.ShouldAllBe(l => l.Semaforo == Semaforo.Vermelho);
+
+        var alfa = todas[0];
+        (alfa.ValorPosto, alfa.TotalPosto, alfa.Glosa, alfa.VaTotal, alfa.DiasFaturados).ShouldBe((6000m, (decimal?)5800m, (decimal?)200m, 400m, 30m));
+        (alfa.Cargo.Id, alfa.PendenciasAbertas, alfa.Ajustada).ShouldBe((b.Cargo1, 1, false));
+        alfa.Colaborador.CpfMascarado.ShouldBe("103.000.007-XX");
+
+        todas[1].PendenciasAbertas.ShouldBe(1); // BETA: a R01 Sanada não conta, a R11 Aberta conta
+        todas[2].PendenciasAbertas.ShouldBe(2); // GAMA: R01 Respondida + aviso R16 Aberto
+    }
+
     [TheorySkipSemBanco]
+    [InlineData("2094-08", 8, "?sort=-glosa", new[] { "ALFA", "GAMA", "BETA" })]
+    [InlineData("2094-09", 9, "?sort=nome&comGlosa=true", new[] { "ALFA", "GAMA" })]
+    [InlineData("2094-10", 10, "?regra=R11", new[] { "BETA" })]
+    [InlineData("2094-11", 11, "?q=gama", new[] { "GAMA" })]
+    [InlineData("2094-12", 12, "?regra=R01&sort=-nome", new[] { "GAMA", "ALFA" })]
+    public async Task Medicao_filtra_e_ordena(string mes, int n, string consulta, string[] esperado)
+    {
+        var b = await PrepararAsync(mes, n);
+        using var gestor = await fixture.CriarClienteAutenticadoAsync("gestor@teste.local");
+
+        var pagina = (await gestor.GetFromJsonAsync<PaginaDto<LinhaMedicaoDto>>(
+            $"/api/v1/competencias/{b.CompetenciaId}/medicao{consulta}", ApiFixture.Json))!;
+
+        pagina.Items.Select(l => l.Colaborador.Nome.Split(' ')[0]).ToArray().ShouldBe(esperado);
+        pagina.Total.ShouldBe(esperado.Length);
+    }
+
+    [FactSkipSemBanco]
+    public async Task Medicao_filtra_por_cargo()
+    {
+        var b = await PrepararAsync("2097-01", 13);
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+
+        var pagina = (await fiscal.GetFromJsonAsync<PaginaDto<LinhaMedicaoDto>>(
+            $"/api/v1/competencias/{b.CompetenciaId}/medicao?cargoId={b.Cargo2}", ApiFixture.Json))!;
+
+        pagina.Items.ShouldHaveSingleItem().Cargo.Id.ShouldBe(b.Cargo2);
+    }
+
+    [FactSkipSemBanco]
+    public async Task Semaforo_amarelo_so_com_aviso_verde_sem_nada_e_ajustada_com_ajuste_vigente()
+    {
+        var b = await PrepararAsync("2097-02", 14);
+        await fixture.NoBancoAsync(async db =>
+        {
+            // BETA: a R11 vira Mantida (decidida, não está mais aberta) → Verde.
+            // GAMA: a R01 Respondida vira Sanada → sobra só o aviso R16 → Amarelo.
+            await db.Pendencias.Where(p => p.CompetenciaId == b.CompetenciaId && p.Regra == RegraId.R11)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, StatusPendencia.Mantida));
+            await db.Pendencias.Where(p => p.CompetenciaId == b.CompetenciaId && p.Status == StatusPendencia.Respondida)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, StatusPendencia.Sanada));
+
+            // ALFA: um ajuste vigente; BETA: um ajuste revertido (não conta).
+            var autorId = (await db.Usuarios.SingleAsync(u => u.Email == "fiscal@teste.local")).Id;
+            var linhas = await db.LinhasMedicao.Where(l => l.CompetenciaId == b.CompetenciaId).OrderBy(l => l.LinhaPlanilha).ToListAsync();
+            db.AjustesManuais.AddRange(
+                NovoAjuste(b.CompetenciaId, linhas[0].Id, autorId, revertido: false),
+                NovoAjuste(b.CompetenciaId, linhas[1].Id, autorId, revertido: true));
+            return await db.SaveChangesAsync();
+        });
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+
+        var itens = (await fiscal.GetFromJsonAsync<PaginaDto<LinhaMedicaoDto>>(
+            $"/api/v1/competencias/{b.CompetenciaId}/medicao", ApiFixture.Json))!.Items;
+
+        // Padrão -semaforo: ALFA (vermelho), GAMA (amarelo), BETA (verde).
+        itens.Select(l => (l.Colaborador.Nome.Split(' ')[0], l.Semaforo, l.PendenciasAbertas, l.Ajustada)).ToArray().ShouldBe(new[]
+        {
+            ("ALFA", Semaforo.Vermelho, 1, true),
+            ("GAMA", Semaforo.Amarelo, 1, false),
+            ("BETA", Semaforo.Verde, 0, false),
+        });
+    }
+
+    [TheorySkipSemBanco]
+    [InlineData("?sort=salario")]
+    [InlineData("?sort=-")]
+    public async Task Medicao_com_ordenacao_invalida_e_400(string consulta)
+    {
+        var vazia = await CriarCompetenciaAsync(consulta.Length == 13 ? "2097-03" : "2097-04");
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+
+        var resposta = await fiscal.GetAsync($"/api/v1/competencias/{vazia}/medicao{consulta}");
+
+        resposta.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await resposta.Content.ReadAsStringAsync()).ShouldContain("sort");
+    }
+
+    [FactSkipSemBanco]
+    public async Task Medicao_json_segue_o_contrato_e_gera_log_de_acesso()
+    {
+        var b = await PrepararAsync("2097-05", 15);
+        var antes = DateTimeOffset.UtcNow.AddSeconds(-1);
+        using var leitura = await fixture.CriarClienteAutenticadoAsync("leitura@teste.local");
+
+        var json = await leitura.GetStringAsync($"/api/v1/competencias/{b.CompetenciaId}/medicao");
+
+        foreach (var trecho in new[]
+                 {
+                     "\"items\":[", "\"page\":1", "\"pageSize\":50", "\"total\":3", "\"colaborador\":{", "\"matricula\"",
+                     "\"cargo\":{", "\"valorPosto\"", "\"remuneracao\"", "\"diasFaturados\"", "\"faltaDias\"", "\"faltaHoras\"",
+                     // decimal(18,2) pode sair como 5800 ou 5800.00: os dois começam assim.
+                     "\"faltaMinutos\"", "\"coberturaDias\"", "\"totalPosto\":5800", "\"glosa\":200", "\"optanteVt\"", "\"vtValor\"",
+                     "\"vaDia\"", "\"vaDias\"", "\"vaTotal\"", "\"salarioBruto\"", "\"provisoes\":{\"decimoTerceiro\"", "\"grupoA\"",
+                     "\"pendenciasAbertas\"", "\"semaforo\":\"Vermelho\"", "\"ajustada\":false",
+                 })
+        {
+            json.ShouldContain(trecho);
+        }
+
+        var registrado = await fixture.NoBancoAsync(db => db.LogsAcesso.AnyAsync(l =>
+            l.Entidade == "Colaborador" && l.EntidadeId == b.CompetenciaId.ToString() && l.Perfil == Perfil.Leitura && l.Em >= antes));
+        registrado.ShouldBeTrue();
+    }
+
+    [TheorySkipSemBanco]
+    [InlineData("medicao")]
     [InlineData("medicao/totais")]
     [InlineData("imr")]
     public async Task Competencia_inexistente_e_404(string rota)
@@ -213,6 +351,14 @@ public sealed class MedicaoImrApiTests(ApiFixture fixture)
         {
             CompetenciaId = competenciaId, ColaboradorId = colaboradorId, CargoId = cargoId, LinhaPlanilha = linha,
             ValorPosto = e, TotalPosto = p, Glosa = e - p, VaTotal = va, DiasFaturados = 30m,
+        };
+
+    private static AjusteManual NovoAjuste(Guid competenciaId, Guid linhaId, Guid autorId, bool revertido) =>
+        new()
+        {
+            CompetenciaId = competenciaId, LinhaMedicaoId = linhaId, Campo = CampoAjustavel.FaltaDias, ValorCalculado = 1m,
+            ValorAjustado = 0m, Justificativa = "Justificativa fictícia.", AutorId = autorId, Em = DateTimeOffset.UtcNow,
+            Revertido = revertido,
         };
 
     private static Pendencia NovaPendencia(

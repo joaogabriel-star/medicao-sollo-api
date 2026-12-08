@@ -129,6 +129,60 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
         }
     }
 
+    [TheorySkipSemBanco]
+    [InlineData("sollo@teste.local", "2036-02", true)]
+    [InlineData("operador@teste.local", "2036-03", false)]
+    [InlineData("fiscal@teste.local", "2036-04", false)]
+    [InlineData("gestor@teste.local", "2036-05", false)]
+    [InlineData("leitura@teste.local", "2036-06", false)]
+    public async Task Linhas_da_medicao_sem_total_nem_glosa_so_para_a_sollo_antes_de_fechada_com_o_parametro_ligado(
+        string email, string mes, bool restrito)
+    {
+        await using var restricao = await LigarRestricaoAsync();
+        var competenciaId = await CriarCompetenciaComImrAsync(mes);
+        using var cliente = await fixture.CriarClienteAutenticadoAsync(email);
+
+        var linha = (await cliente.GetFromJsonAsync<PaginaDto<LinhaMedicaoDto>>($"/api/v1/competencias/{competenciaId}/medicao", ApiFixture.Json))!
+            .Items.ShouldHaveSingleItem();
+
+        (linha.TotalPosto, linha.Glosa).ShouldBe(restrito ? ((decimal?)null, (decimal?)null) : ((decimal?)900m, (decimal?)100m), email);
+        linha.ValorPosto.ShouldBe(1000m); // o valor contratual do posto é fato: a Sollo vê
+        if (restrito)
+        {
+            var json = await cliente.GetStringAsync($"/api/v1/competencias/{competenciaId}/medicao");
+            json.ShouldContain("\"totalPosto\":null");
+            json.ShouldContain("\"glosa\":null");
+        }
+    }
+
+    [TheorySkipSemBanco]
+    [InlineData("?comGlosa=true", HttpStatusCode.Forbidden)]
+    [InlineData("?sort=-glosa", HttpStatusCode.Forbidden)]
+    [InlineData("?sort=totalPosto", HttpStatusCode.Forbidden)]
+    [InlineData("?sort=nome", HttpStatusCode.OK)]
+    [InlineData("?comPendencia=true", HttpStatusCode.OK)]
+    public async Task Sollo_restrita_nao_filtra_nem_ordena_a_medicao_por_glosa_ou_total(string consulta, HttpStatusCode esperado)
+    {
+        await using var restricao = await LigarRestricaoAsync();
+        var competenciaId = await CriarCompetenciaComImrAsync("2036-07"); // reaproveitada entre os casos
+        using var sollo = await fixture.CriarClienteAutenticadoAsync("sollo@teste.local");
+
+        (await sollo.GetAsync($"/api/v1/competencias/{competenciaId}/medicao{consulta}")).StatusCode.ShouldBe(esperado);
+    }
+
+    [FactSkipSemBanco]
+    public async Task Com_o_padrao_desligado_a_sollo_ve_e_ordena_a_medicao_por_glosa()
+    {
+        var competenciaId = await CriarCompetenciaComImrAsync("2036-08");
+        using var sollo = await fixture.CriarClienteAutenticadoAsync("sollo@teste.local");
+
+        var pagina = (await sollo.GetFromJsonAsync<PaginaDto<LinhaMedicaoDto>>(
+            $"/api/v1/competencias/{competenciaId}/medicao?comGlosa=true&sort=-glosa", ApiFixture.Json))!;
+
+        var linha = pagina.Items.ShouldHaveSingleItem();
+        (linha.TotalPosto, linha.Glosa).ShouldBe(((decimal?)900m, (decimal?)100m));
+    }
+
     [FactSkipSemBanco]
     public async Task A_partir_de_fechada_a_sollo_ve_o_imr_e_os_totais_mesmo_com_o_parametro_ligado()
     {
@@ -152,6 +206,10 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
         var pendenciaId = await GravarPendenciaComValoresAsync(competenciaId);
         var pendencia = (await sollo.GetFromJsonAsync<PendenciaDto>($"/api/v1/pendencias/{pendenciaId}", ApiFixture.Json))!;
         (pendencia.PontosImr, pendencia.GlosaSugerida).ShouldBe(((int?)5, (decimal?)193.55m));
+
+        var linha = (await sollo.GetFromJsonAsync<PaginaDto<LinhaMedicaoDto>>(
+            $"/api/v1/competencias/{competenciaId}/medicao?sort=-glosa", ApiFixture.Json))!.Items.ShouldHaveSingleItem();
+        (linha.TotalPosto, linha.Glosa).ShouldBe(((decimal?)900m, (decimal?)100m));
     }
 
     [FactSkipSemBanco]

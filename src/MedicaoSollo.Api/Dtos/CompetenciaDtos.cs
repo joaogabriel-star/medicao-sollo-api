@@ -47,6 +47,38 @@ public sealed record CompetenciaDetalheDto(
     ImrResumoDto? Imr,
     IReadOnlyList<HistoricoStatusDto> Historico);
 
+// docs/02 seção 3.7
+
+public sealed record ProvisoesDto(decimal DecimoTerceiro, decimal Ferias, decimal FgtsRescisao, decimal GrupoA, decimal Total);
+
+/// <param name="TotalPosto">C01. null para a Sollo com valores restritos (regra 9 do CLAUDE.md).</param>
+/// <param name="Glosa">C02. null para a Sollo com valores restritos.</param>
+/// <param name="PendenciasAbertas">Pendências e avisos do colaborador com status Aberta ou Respondida.</param>
+/// <param name="Ajustada">Há AjusteManual vigente (não revertido) em algum campo da linha.</param>
+public sealed record LinhaMedicaoDto(
+    Guid Id,
+    ColaboradorRefDto Colaborador,
+    CargoResumoDto Cargo,
+    decimal ValorPosto,
+    decimal Remuneracao,
+    decimal DiasFaturados,
+    decimal FaltaDias,
+    int FaltaHoras,
+    int FaltaMinutos,
+    decimal CoberturaDias,
+    decimal? TotalPosto,
+    decimal? Glosa,
+    bool OptanteVt,
+    decimal VtValor,
+    decimal VaDia,
+    int VaDias,
+    decimal VaTotal,
+    decimal SalarioBruto,
+    ProvisoesDto Provisoes,
+    int PendenciasAbertas,
+    Semaforo Semaforo,
+    bool Ajustada);
+
 /// <summary>Resposta de GET /competencias/{id}/medicao/totais (docs/02 seção 3.7). Totais null = ainda não processada.</summary>
 public sealed record TotaisMedicaoDto(
     TotaisCompetenciaDto? Totais,
