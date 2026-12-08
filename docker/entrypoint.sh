@@ -5,6 +5,9 @@ set -eu
 
 pasta="${Armazenamento__Pasta:-/data/arquivos}"
 
+# A Railway avisa em PORT a porta que ela usa (healthcheck e domínio). Sem PORT (VM da TI, docker run), fica a 8080.
+export ASPNETCORE_HTTP_PORTS="${PORT:-8080}"
+
 if [ "$(id -u)" = "0" ]; then
     mkdir -p "$pasta"
     chown -R app:app "$pasta"

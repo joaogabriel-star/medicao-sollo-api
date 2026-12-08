@@ -23,10 +23,11 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS aspnet
 FROM debian:bookworm-slim AS runtime
 
 # Dependências do .NET no Debian 12, mais tzdata (fuso de São Paulo) e libicu72 (globalização completa, pt-BR).
+# libgssapi-krb5-2: o Npgsql procura ao conectar; sem ela, o log mostra "Cannot load library libgssapi_krb5.so.2".
 # setpriv (util-linux, essencial no Debian): o entrypoint ajusta o dono do volume e baixa para o usuário "app".
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates libc6 libgcc-s1 libicu72 libssl3 libstdc++6 tzdata zlib1g \
+        ca-certificates libc6 libgcc-s1 libgssapi-krb5-2 libicu72 libssl3 libstdc++6 tzdata zlib1g \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1654 app \
     && useradd --uid 1654 --gid app --no-create-home --shell /usr/sbin/nologin app
