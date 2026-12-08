@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using MedicaoSollo.Api.Arquivos;
 using MedicaoSollo.Api.Auditoria;
 using MedicaoSollo.Api.Autenticacao;
+using MedicaoSollo.Api.ComandosLocais;
 using MedicaoSollo.Api.Erros;
 using MedicaoSollo.Api.OpenApi;
 using MedicaoSollo.Api.Producao;
@@ -10,6 +11,14 @@ using MedicaoSollo.Domain.Competencias;
 using MedicaoSollo.Infrastructure;
 using MedicaoSollo.Infrastructure.Ambientes;
 using Scalar.AspNetCore;
+
+// ---- Modo "juntar-pdf" (Q31): só junta PDFs locais, sem banco nem segredos; por isso vem antes de tudo ----
+// dotnet run --project src/MedicaoSollo.Api -- juntar-pdf <saida.pdf> <entrada1.pdf> <entrada2.pdf> [...]
+if (args.Contains(ComandoJuntarPdf.Nome, StringComparer.OrdinalIgnoreCase))
+{
+    Environment.ExitCode = ComandoJuntarPdf.Executar(args);
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 

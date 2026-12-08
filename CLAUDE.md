@@ -45,6 +45,11 @@ Arquivos (docs/02 seção 3.5): `IArmazenamentoArquivos` (Infrastructure/Armazen
 o bucket entra na etapa 6. Caminho `{contratoId}/{competenciaId}/{arquivoId}.{ext}`: o nome original nunca vai para o caminho.
 Download: `GET /arquivos/{id}/download` (autenticado, auditado) devolve uma URL `/arquivos/conteudo?t=` com token HMAC de 5 min,
 anônima de propósito (o navegador abre sem `Authorization`), com `Cache-Control: no-store` e `Referrer-Policy: no-referrer`.
+Tamanhos (docs/02 3.5, 08/12): PDF único **300 MB**, planilha 20 MB, anexo 10 MB (`RegrasUpload`; o `[RequestSizeLimit]` e o
+`[RequestFormLimits]` de cada rota usam limite + `FolgaMultipart`). O PDF NUNCA é copiado para a memória: o
+`LeitorArquivosArmazenados` entrega ao PdfPig o próprio arquivo (fluxo não posicionável vira temporário com `DeleteOnClose`).
+Railway: o corpo do upload precisa terminar em 5 minutos (300 MB pedem ~8 Mbit/s de subida); volume de 0,5 GB nos planos
+Free/Trial e 5 GB no Hobby (as versões antigas do ponto ficam guardadas).
 
 ## Produção (D31, substitui o piloto da D30)
 
@@ -147,6 +152,11 @@ tests/MedicaoSollo.Tests/
   Cpf → Nome → NomeParcial → `NomeAproximado` (busca tolerante do Conferidor; empate = sem sugestão) → `OrdemAlfabetica`
   (escaneada entre duas páginas do mesmo dono, arquivo com ≥ 80% dos pares em ordem) → Posicao. A ordem do enum `OrigemSugestao`
   é a da confiança (o item agrupado usa a menor). Data na página fica para a etapa 3.
+- Q31 (novembro): entram a planilha (A–AD) e um PDF ÚNICO com o ponto do efetivo, o das coberturas e os atestados e
+  declarações; VA-VT e demais documentos ficam para a 3b. Para juntar: `dotnet run --project src/MedicaoSollo.Api --
+  juntar-pdf <saida.pdf> <entradas...>` (`Api/ComandosLocais/ComandoJuntarPdf.cs` + `Importacao/JuntadorPdf.cs`, PdfMerger
+  do PdfPig). Roda antes de montar a API (sem banco); mantém a ordem dada; só conta páginas; tela só com posições e
+  contagens; saída `.pdf`, fora do OneDrive e, dentro de repositório Git, só em `dados-locais/`.
 - `COMPARECIMENTO DP` → `TipoOcorrencia.ComparecimentoDp` (meio período, sem documento exigido).
 - `PONTO_CPF_SEM_POSTO` só para o cartão cujo colaborador não está confirmado nem sugerido em nenhuma linha da planilha.
 - `PONTO_PERIODO_DIVERGENTE` é **um único erro por arquivo** (contagem + até 3 páginas de exemplo), com `Local = "Ponto"`.
