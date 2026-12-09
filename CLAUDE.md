@@ -268,6 +268,8 @@ tests/MedicaoSollo.Tests/
 - `VinculadorAnexos`, passo 3, em três rodadas: (a) página com data lida do período; (b) data "dd/mm" solta (critério do
   Conferidor); (c) qualquer página livre. Data lida sem ocorrência e página sem texto seguem a regra antiga. O PUT sem
   `datas` (`LigarAoConfirmar`) usa as mesmas datas lidas.
+  Limitação aceita (coordenação 09/12): só funciona com PDF de texto; o dia errado se corrige à mão na Conferência do dia.
+  Novembro real: 7 de 181 páginas com data completa do mês, 0 sugestões mudaram de dia (a regra "dd/mm" já as acertava).
 - Observação para o ofício (`PUT .../planilha/vinculos/{vinculoId}/observacao`, `Domain/Pendencias/ObservacaoOficio.cs`):
   pendência `Manual`, `Esclarecimento`, seção 2, "Linha {n} da planilha", presa ao NÚMERO da linha (`Pendencia.LinhaPlanilha`;
   o vínculo muda de id a cada processamento), sem chave (o reprocessamento não a toca). `colaboradorId` só se a linha está
