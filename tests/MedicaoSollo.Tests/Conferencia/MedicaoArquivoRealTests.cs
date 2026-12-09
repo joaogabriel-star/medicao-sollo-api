@@ -260,7 +260,43 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
             saida.WriteLine($"R12 (v0.8, trecho contínuo > {parametros.LimiteJornadaContinuaMinutos} min): " +
                             $"{geradas.Count(g => g.Regra == RegraId.R12)} dias; R30 (aviso, registro inconsistente): " +
                             $"{geradas.Count(g => g.Regra == RegraId.R30)} dias");
-            saida.WriteLine($"Pendências (P) por natureza: {Contagem(geradas.Where(g => g.Severidade == Severidade.Pendencia).Select(g => g.Natureza.ToString()))}");
+            // Q34 (coordenação, 09/12): a divisão dos dias da R12, para decidir tolerância × intervalo pré-assinalado.
+            // O dia de cada R12 é o mesmo que a regra leu: por colaborador, o 1º cartão (pela página) que traz a data com batidas.
+            var diaDoCartao = ponto.Cartoes
+                .Where(c => donoPorPagina.ContainsKey(c.Pagina))
+                .OrderBy(c => c.Pagina)
+                .SelectMany(c => c.Dias.Where(d => d.Batidas.Count > 0).Select(d => (Colaborador: donoPorPagina[c.Pagina].Id, Dia: d)))
+                .DistinctBy(x => (x.Colaborador, x.Dia.Data))
+                .ToDictionary(x => (x.Colaborador, x.Dia.Data), x => x.Dia);
+            var limite = parametros.LimiteJornadaContinuaMinutos;
+            var r12Dias = geradas.Where(g => g.Regra == RegraId.R12)
+                .Select(g => diaDoCartao[(g.ColaboradorId!.Value, g.Datas[0])])
+                .Select(d => (
+                    Tipo: d.Batidas.Count switch { 2 => "2 batidas", >= 4 => "4 ou mais batidas", var n => $"{n} batidas" },
+                    Excesso: AnaliseBatidas.TrechosAcimaDoLimite(d.Batidas, limite).Max(t => t.Minutos) - limite))
+                .ToList();
+            static string Faixa(int excesso) => excesso switch
+            {
+                <= 15 => "a) até 15 min",
+                <= 30 => "b) de 16 a 30 min",
+                <= 60 => "c) de 31 a 60 min",
+                _ => "d) mais de 60 min",
+            };
+            saida.WriteLine($"R12 por tipo (Q34): {Contagem(r12Dias.Select(x => x.Tipo))}");
+            saida.WriteLine($"R12 por excesso sobre {AnaliseBatidas.Duracao(limite)} (Q34): {Contagem(r12Dias.Select(x => Faixa(x.Excesso)))}");
+            foreach (var tipo in r12Dias.GroupBy(x => x.Tipo).OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                saida.WriteLine($"  {tipo.Key}: {Contagem(tipo.Select(x => Faixa(x.Excesso)))}");
+            }
+
+            // Q33: R02 só em dia que conta como ausência.
+            var r02 = geradas.Where(g => g.Regra == RegraId.R02).ToList();
+            var abonosDeHoras = ocorrencias.Count(o => o.DocumentoExigido == TipoAnexo.EmailDispensa && !o.ContaComoAusencia
+                                                       && medidos.Contains(o.ColaboradorId));
+            saida.WriteLine($"R02 (Q33): {r02.Count} períodos, {r02.Sum(g => g.Datas.Count)} dias; abonos em dia com batidas " +
+                            $"(fora da R02): {abonosDeHoras} dias");
+
+            saida.WriteLine($"Pendências (P) por natureza:{Contagem(geradas.Where(g => g.Severidade == Severidade.Pendencia).Select(g => g.Natureza.ToString()))}");
             saida.WriteLine($"Avisos (A) por natureza: {Contagem(geradas.Where(g => g.Severidade == Severidade.Aviso).Select(g => g.Natureza.ToString()))}");
 
             var comConta = linhas.Where(l => l.Conta is not null).ToList();

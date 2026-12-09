@@ -18,7 +18,8 @@ public sealed record Desligamento(Guid ColaboradorId, int LinhaPlanilha, DateOnl
 /// é ajuda, não decisão", docs/02 seção 3.5-A). Com página só sugerida, a pendência sai e o texto cita a página.
 /// <list type="bullet">
 /// <item><b>R02</b>: abono (documento exigido = e-mail de dispensa) que ficou sem cobertura e sem dispensa, ou seja, sem
-/// e-mail CONFIRMADO com a data (Q5). A ausência também sai na R01 (são itens diferentes do ofício);</item>
+/// e-mail CONFIRMADO com a data (Q5). A ausência também sai na R01 (são itens diferentes do ofício). Só em dia que conta
+/// como ausência (Q33, provisório): abono de horas num dia com batidas não gera R02;</item>
 /// <item><b>R04</b> (por colaborador, 08/12): compensação sem o e-mail da chefia autorizando (D25). Um e-mail pode
 /// autorizar vários períodos: basta UMA página confirmada como <see cref="TipoAnexo.AcordoCompensacao"/> do colaborador
 /// na competência. Sem ela, uma pendência com a lista de datas;</item>
@@ -51,7 +52,7 @@ public static class RegrasDocumento
             o.DocumentoExigido != TipoAnexo.EmailDispensa && porDia[(o.ColaboradorId, d)].Any(a => a.Comprova(o, d));
         var relevantes = ocorrencias
             .Where(o => o.DocumentoExigido is not null && medidos.Contains(o.ColaboradorId))
-            .Where(o => o.DocumentoExigido != TipoAnexo.EmailDispensa || o.Tratamento == Tratamento.SemCobertura)
+            .Where(o => o.DocumentoExigido != TipoAnexo.EmailDispensa || (o.ContaComoAusencia && o.Tratamento == Tratamento.SemCobertura))
             .ToList();
 
         var porDocumento = relevantes

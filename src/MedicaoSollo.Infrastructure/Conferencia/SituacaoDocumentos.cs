@@ -47,11 +47,13 @@ public static class SituacaoDocumentos
 {
     /// <summary>
     /// O dia entra nos quadradinhos: a ocorrência exige documento. Abono (e-mail de dispensa) só quando ficou sem
-    /// cobertura ou virou dispensa: abono coberto não precisa do e-mail (o mesmo filtro das regras de documento).
+    /// cobertura ou virou dispensa: abono coberto não precisa do e-mail (o mesmo filtro das regras de documento). Q33: só
+    /// em dia que conta como ausência; abono de horas num dia com batidas não exige o e-mail.
     /// </summary>
     public static bool ExigeDocumento(Ocorrencia o) =>
         o.DocumentoExigido is { } documento &&
-        (documento != TipoAnexo.EmailDispensa || o.Tratamento is Tratamento.SemCobertura or Tratamento.Dispensa);
+        (documento != TipoAnexo.EmailDispensa
+         || (o.ContaComoAusencia && o.Tratamento is Tratamento.SemCobertura or Tratamento.Dispensa));
 
     /// <summary>Um item por (colaborador, dia), em ordem de colaborador e data.</summary>
     public static IReadOnlyList<DiaDocumento> Calcular(

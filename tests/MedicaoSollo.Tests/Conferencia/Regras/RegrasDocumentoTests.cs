@@ -204,6 +204,30 @@ public sealed class RegrasDocumentoTests
     }
 
     [Fact]
+    public void Q33_abono_de_horas_num_dia_com_batidas_nao_e_R02()
+    {
+        // Dia 11 com batidas (não conta como ausência): sem R02. Dia 12, ausência: R02 só com o dia 12.
+        var deHoras = Nova(11, TipoOcorrencia.Abono, TipoAnexo.EmailDispensa);
+        deHoras.ContaComoAusencia = false;
+
+        var r02 = Gerar(deHoras, Nova(12, TipoOcorrencia.Abono, TipoAnexo.EmailDispensa)).ShouldHaveSingleItem();
+
+        r02.Regra.ShouldBe(RegraId.R02);
+        r02.Datas.ToArray().ShouldBe(new[] { Dia(12) });
+        Gerar(deHoras).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Q33_atestado_num_dia_com_batidas_continua_exigindo_documento()
+    {
+        // A Q33 vale só para o abono: o atestado de comparecimento (meio período com batida) segue na R08.
+        var comparecimento = Nova(11, TipoOcorrencia.AtestadoComparecimento, TipoAnexo.AtestadoComparecimento);
+        comparecimento.ContaComoAusencia = false;
+
+        Gerar(comparecimento).ShouldHaveSingleItem().Regra.ShouldBe(RegraId.R08);
+    }
+
+    [Fact]
     public void So_colaboradores_com_linha_na_medicao()
     {
         Gerar(Nova(3, TipoOcorrencia.AtestadoMedico, TipoAnexo.AtestadoMedico, colaborador: Bruno)).ShouldBeEmpty();

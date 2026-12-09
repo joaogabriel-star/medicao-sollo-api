@@ -272,7 +272,8 @@ tests/MedicaoSollo.Tests/
 - Documentos (`RegrasDocumento`), por período contínuo (folga ≤ 3 dias, `VinculadorAnexos.Periodos`), só para quem tem
   linha na medição: **só página CONFIRMADA comprova**; com página só sugerida, a pendência sai e o texto diz
   "Há sugestão de página (pág. N) aguardando confirmação na T03." R02 = abono (exige e-mail de dispensa) sem cobertura e
-  sem dispensa; R08 = demais documentos exigidos (coberta ou não); R15 = demissão da planilha no mês sem página confirmada
+  sem dispensa, só em dia que conta como ausência (Q33, provisório: abono de horas com batidas fica fora; o mesmo filtro
+  vale para `SituacaoDocumentos.ExigeDocumento`); R08 = demais documentos exigidos (coberta ou não); R15 = demissão da planilha no mês sem página confirmada
   como TRCT. R04 (08/12) = **uma por colaborador** com a lista de datas (chave sem datas): basta UMA página confirmada como
   `AcordoCompensacao` do colaborador na competência (`AnexoResumo` leva dono e tipo).
 - Cartão (`RegrasCartao`, só quem tem linha): R11 = saldo do mês do rodapé ≠ 0 (Q11, D12); R13 = cartão sem assinatura.

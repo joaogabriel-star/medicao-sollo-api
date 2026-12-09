@@ -148,6 +148,19 @@ public sealed class SituacaoDocumentosTests
     }
 
     [Fact]
+    public void Q33_abono_de_horas_num_dia_com_batidas_nao_exige_o_email()
+    {
+        // O mesmo filtro da R02: o dia com batidas não entra nos quadradinhos; o atestado com batidas continua.
+        var abonoDeHoras = Ausencia(4, TipoOcorrencia.Abono);
+        abonoDeHoras.ContaComoAusencia = false;
+        var comparecimento = Ausencia(5, TipoOcorrencia.AtestadoComparecimento);
+        comparecimento.ContaComoAusencia = false;
+
+        SituacaoDocumentos.Calcular([abonoDeHoras, comparecimento, Ausencia(6, TipoOcorrencia.Abono)], [])
+            .Select(d => d.Data).ToArray().ShouldBe(new[] { Nov(5), Nov(6) });
+    }
+
+    [Fact]
     public void Dois_colaboradores_ficam_separados_e_em_ordem()
     {
         var dias = SituacaoDocumentos.Calcular([Ausencia(9, colaborador: Bruno), Ausencia(5), Ausencia(3)], []);
