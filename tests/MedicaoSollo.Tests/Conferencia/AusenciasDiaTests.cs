@@ -250,6 +250,55 @@ public sealed class AusenciasDiaTests
         r.Explicacao.ShouldBe("Coberto nos dois cartões, mas com pendência de cobertura em aberto: pendente. Se a empresa não comprovar, vira glosa.");
     }
 
+    // ------------------------------------------------------------------ AvaliarDias (pendências e documento do dia)
+
+    [Fact]
+    public void AvaliarDias_R21_do_substituto_poe_em_dobro_e_R07_ativa_derruba_o_requisito()
+    {
+        var cobertura = CoberturaEm(4);
+        var dia = Ausencia(Tratamento.Cobertura);
+        dia.CoberturaId = cobertura.Id;
+        var r21 = new PendenciaDoDia(Guid.NewGuid(), Substituto, RegraId.R21, StatusPendencia.Aberta, [Nov(4)]);
+        var r07 = new PendenciaDoDia(Guid.NewGuid(), Substituto, RegraId.R07, StatusPendencia.Respondida, [Nov(4)]);
+        var r07OutroDia = new PendenciaDoDia(Guid.NewGuid(), Substituto, RegraId.R07, StatusPendencia.Aberta, [Nov(5)]);
+        var coberturas = new Dictionary<Guid, Cobertura> { [cobertura.Id] = cobertura };
+
+        var a = ResultadoAusencias.AvaliarDias([dia], coberturas, [], [], [r21, r07, r07OutroDia], true).Single();
+
+        (a.EmDobro, a.RequisitoOk, a.Avaliacao.Resultado).ShouldBe((true, false, ResultadoAusencia.Pendente));
+        a.Avaliacao.Explicacao.ShouldContain("(R21)");
+        a.PendenciaIds.ToArray().ShouldBe(new[] { r21.Id, r07.Id });
+    }
+
+    [Fact]
+    public void AvaliarDias_R07_decidida_mantem_o_requisito_e_documento_vem_da_situacao_do_dia()
+    {
+        var cobertura = CoberturaEm(4);
+        var coberto = Ausencia(Tratamento.Cobertura);
+        coberto.CoberturaId = cobertura.Id;
+        var abono = new AusenciaDia
+        {
+            CompetenciaId = Competencia, ColaboradorId = Colaborador.Id, Data = Nov(6), Origem = OrigemAusenciaDia.Ocorrencia,
+            Motivo = TipoOcorrencia.Abono, Tratamento = Tratamento.SemCobertura,
+        };
+        var ocorrencia = new Ocorrencia
+        {
+            CompetenciaId = Competencia, ColaboradorId = Colaborador.Id, DataInicio = Nov(6), DataFim = Nov(6), Tipo = TipoOcorrencia.Abono,
+            DocumentoExigido = TipoAnexo.EmailDispensa, Origem = OrigemOcorrencia.Ponto,
+        };
+        abono.OcorrenciaId = ocorrencia.Id;
+        var documento = new DiaDocumento(Colaborador.Id, Nov(6), TipoOcorrencia.Abono, 1m, TipoAnexo.EmailDispensa,
+            SituacaoDocumento.Sugerido, [], []);
+        var r07Sanada = new PendenciaDoDia(Guid.NewGuid(), Substituto, RegraId.R07, StatusPendencia.Sanada, [Nov(4)]);
+
+        var r = ResultadoAusencias.AvaliarDias(
+            [coberto, abono], new Dictionary<Guid, Cobertura> { [cobertura.Id] = cobertura }, [ocorrencia], [documento], [r07Sanada], true);
+
+        (r[0].RequisitoOk, r[0].Avaliacao.Resultado).ShouldBe((true, ResultadoAusencia.SemGlosa));
+        (r[1].Documento, r[1].RequisitoOk, r[1].Avaliacao.Resultado).ShouldBe((SituacaoDocumento.Sugerido, (bool?)null, ResultadoAusencia.Pendente));
+        r[1].Avaliacao.Explicacao.ShouldContain("(R02)");
+    }
+
     [Fact]
     public void Explicacoes_nao_trazem_nome()
     {

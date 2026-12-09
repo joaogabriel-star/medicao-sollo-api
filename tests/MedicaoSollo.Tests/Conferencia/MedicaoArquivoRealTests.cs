@@ -255,6 +255,44 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
             saida.WriteLine($"IMR: {string.Join("; ", itensImr.Select(i => $"{i.Indicador} {i.Ocorrencias} × {i.PontosPorOcorrencia} = {i.Subtotal}"))}; " +
                             $"total {imr.PontosTotal} pts, faixa {imr.Faixa}, desconto {imr.DescontoPercentual}%; " +
                             $"possíveis (Q30, fora da faixa) {imr.PontosPossiveis} pts");
+
+            // Etapa 3c, passo 6 (v0.8): R12 ampliada e R30, natureza e ausências por dia. Só contagens e frases fixas.
+            saida.WriteLine($"R12 (v0.8, trecho contínuo > {parametros.LimiteJornadaContinuaMinutos} min): " +
+                            $"{geradas.Count(g => g.Regra == RegraId.R12)} dias; R30 (aviso, registro inconsistente): " +
+                            $"{geradas.Count(g => g.Regra == RegraId.R30)} dias");
+            saida.WriteLine($"Pendências (P) por natureza: {Contagem(geradas.Where(g => g.Severidade == Severidade.Pendencia).Select(g => g.Natureza.ToString()))}");
+            saida.WriteLine($"Avisos (A) por natureza: {Contagem(geradas.Where(g => g.Severidade == Severidade.Aviso).Select(g => g.Natureza.ToString()))}");
+
+            var comConta = linhas.Where(l => l.Conta is not null).ToList();
+            var diasAusencia = comConta
+                .SelectMany(l => MontadorAusencias.Montar(competenciaId, l.Linha.ColaboradorId, l.Conta!,
+                    cartaoDe[l.Linha.ColaboradorId].Dias, ocorrencias, conciliacao.Coberturas))
+                .ToList();
+            var ausentes = diasAusencia.Count(d => d.Isencao != IsencaoAusencia.MeioPeriodo && d.Tratamento != Tratamento.Compensacao);
+            ausentes.ShouldBe(comConta.Sum(l => l.Conta!.Faltas + l.Conta.AusenciasIsentas.Count), "dias ausentes = L + isentos");
+
+            var dispensaGeraGlosa = !(MesCompetencia.TryParse(parametros.VigenciaGlosaDispensa, out var vigencia) && mes < vigencia);
+            var avaliadas = ResultadoAusencias.AvaliarDias(
+                diasAusencia,
+                conciliacao.Coberturas.ToDictionary(c => c.Id),
+                ocorrencias,
+                SituacaoDocumentos.Calcular(ocorrencias, paginasAnexas),
+                geradas.Where(g => g.ColaboradorId is not null)
+                    .Select(g => new PendenciaDoDia(Guid.NewGuid(), g.ColaboradorId!.Value, g.Regra, StatusPendencia.Aberta, g.Datas)),
+                dispensaGeraGlosa);
+            saida.WriteLine($"Ausências por dia: {avaliadas.Count} dias de {avaliadas.Select(a => a.Dia.ColaboradorId).Distinct().Count()} titulares " +
+                            $"(ausentes {ausentes}; meio período {diasAusencia.Count(d => d.Isencao == IsencaoAusencia.MeioPeriodo)}; " +
+                            $"compensação {diasAusencia.Count(d => d.Tratamento == Tratamento.Compensacao)})");
+            saida.WriteLine($"Ausências por resultado: {Contagem(avaliadas.Select(a => a.Avaliacao.Resultado.ToString()))}");
+            saida.WriteLine($"Ausências por origem: {Contagem(avaliadas.Select(a => a.Dia.Origem.ToString()))}; " +
+                            $"isentas: {Contagem(avaliadas.Where(a => a.Dia.Isencao is not null).Select(a => a.Dia.Isencao!.Value.ToString()))}");
+            saida.WriteLine("Ausências por explicação:");
+            foreach (var grupo in avaliadas.GroupBy(a => (a.Avaliacao.Resultado, a.Avaliacao.Explicacao))
+                         .OrderBy(g => g.Key.Resultado).ThenByDescending(g => g.Count()))
+            {
+                saida.WriteLine($"  {grupo.Key.Resultado} {grupo.Count()}: {grupo.Key.Explicacao}");
+            }
+
             return linhas.Count;
 
             static string Rotulo(PendenciaGerada g) => g.Variante is null ? g.Regra.ToString() : $"{g.Regra}:{g.Variante}";

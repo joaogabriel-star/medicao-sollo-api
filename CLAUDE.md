@@ -155,7 +155,8 @@ tests/MedicaoSollo.Tests/
 - Q31 (novembro): entram a planilha (A–AD) e um PDF ÚNICO com o ponto do efetivo, o das coberturas e os atestados e
   declarações; VA-VT e demais documentos ficam para a 3b. Para juntar: `dotnet run --project src/MedicaoSollo.Api --
   juntar-pdf <saida.pdf> <entradas...>` (`Api/ComandosLocais/ComandoJuntarPdf.cs` + `Importacao/JuntadorPdf.cs`, PdfMerger
-  do PdfPig). Roda antes de montar a API (sem banco); mantém a ordem dada; só conta páginas; tela só com posições e
+  do PdfPig). Use caminhos ABSOLUTOS (ex.: `"$PWD\dados-locais\..."`): o `dotnet run` de um projeto Web roda na pasta
+  do projeto, e um caminho relativo cairia em `src/MedicaoSollo.Api/` (a trava recusa). Roda antes de montar a API (sem banco); mantém a ordem dada; só conta páginas; tela só com posições e
   contagens; saída `.pdf`, fora do OneDrive e, dentro de repositório Git, só em `dados-locais/`.
 - `COMPARECIMENTO DP` → `TipoOcorrencia.ComparecimentoDp` (meio período, sem documento exigido).
 - `PONTO_CPF_SEM_POSTO` só para o cartão cujo colaborador não está confirmado nem sugerido em nenhuma linha da planilha.
@@ -246,8 +247,8 @@ tests/MedicaoSollo.Tests/
   `MontadorAusencias` (puro): dias ÚTEIS no vínculo da conta do ponto (`ContaPonto.Vinculo`), ausentes (origem
   Ocorrencia, NaoReconhecido, SemMarcacao ou SemRegistro; isenção FeriasR17 ou DispensaAntesVigencia pela conta),
   compensação sem batida e meio período com batida (fração 0,5, isenção MeioPeriodo).
-- Resultado na LEITURA (`ResultadoAusencias.Avaliar`, puro), com o estado atual de documentos (`SituacaoDocumentos`) e
-  pendências (Aberta, Respondida ou Mantida). Conciliada com R05, R06 ou R21 ativa → Pendente (coordenação 09/12).
+- Resultado na LEITURA (`ResultadoAusencias.AvaliarDias` → `Avaliar`, puros; a API e a contagem com arquivo real usam
+  o mesmo `AvaliarDias`), com o estado atual de documentos (`SituacaoDocumentos`) e pendências (Aberta, Respondida ou Mantida). Conciliada com R05, R06 ou R21 ativa → Pendente (coordenação 09/12).
   Explicação pronta, sem nome. `motivo`: o TipoOcorrencia, `"NaoReconhecido"` ou `"SemRegistro"` (sem marcação também).
 - `valorGlosa` = E ÷ dias do mês × fração (2 casas), null em SemGlosa, sem linha ou com `valoresRestritos`. É só o valor
   do dia: a soma não fecha com a glosa da linha quando há M, N, VT, K < d ou a planilha prevalece (contrato, 09/12).

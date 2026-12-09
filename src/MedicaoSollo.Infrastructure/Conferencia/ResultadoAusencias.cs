@@ -15,6 +15,16 @@ public sealed record EntradaResultadoAusencia(
 
 public sealed record AvaliacaoAusencia(ResultadoAusencia Resultado, string Explicacao);
 
+/// <summary>Uma pendência com colaborador, como a leitura precisa dela (sem texto).</summary>
+public sealed record PendenciaDoDia(Guid Id, Guid ColaboradorId, RegraId Regra, StatusPendencia Status, IReadOnlyCollection<DateOnly> Datas);
+
+/// <summary>Um dia de ausência com tudo o que a leitura calculou (o DTO sai daqui, mais nome, cargo e valor).</summary>
+/// <param name="RequisitoOk">Cobertura efetiva com substituto: sem R07 ativa. Senão null.</param>
+/// <param name="PendenciaIds">Do titular no dia e, do substituto, R21 e R07 no dia.</param>
+public sealed record AusenciaAvaliada(
+    AusenciaDia Dia, Cobertura? Cobertura, SituacaoDocumento Documento, bool EmDobro, bool? RequisitoOk,
+    AvaliacaoAusencia Avaliacao, IReadOnlyList<Guid> PendenciaIds);
+
 /// <summary>
 /// docs/02 seção 3.7, "Como o resultado do dia é decidido" (o sistema sugere; a fiscalização decide). Calculado na
 /// leitura. Frases prontas, sem nome. Ordem:
@@ -32,6 +42,49 @@ public sealed record AvaliacaoAusencia(ResultadoAusencia Resultado, string Expli
 public static class ResultadoAusencias
 {
     private const string SeNaoComprovar = " Se a empresa não comprovar, vira glosa.";
+
+    /// <summary>Pendência "viva" para o resultado do dia: a mesma regra do IMR (Aberta, Respondida ou Mantida).</summary>
+    public static readonly IReadOnlySet<StatusPendencia> Ativas =
+        new HashSet<StatusPendencia> { StatusPendencia.Aberta, StatusPendencia.Respondida, StatusPendencia.Mantida };
+
+    private static readonly IReadOnlySet<RegraId> DeCobertura = new HashSet<RegraId> { RegraId.R05, RegraId.R06, RegraId.R21 };
+
+    /// <summary>
+    /// Avalia os dias com o estado atual: a situação do documento (<see cref="SituacaoDocumentos.Calcular"/>) e as
+    /// pendências (as ResolvidaPorReprocessamento já devem vir fora). Usado pela API e pela contagem com arquivo real.
+    /// </summary>
+    public static List<AusenciaAvaliada> AvaliarDias(
+        IEnumerable<AusenciaDia> dias, IReadOnlyDictionary<Guid, Cobertura> coberturas, IEnumerable<Ocorrencia> ocorrencias,
+        IEnumerable<DiaDocumento> documentos, IEnumerable<PendenciaDoDia> pendencias, bool dispensaGeraGlosa)
+    {
+        var ocorrenciaPorId = ocorrencias.GroupBy(o => o.Id).ToDictionary(g => g.Key, g => g.First());
+        var documentoPorDia = documentos
+            .GroupBy(d => (d.ColaboradorId, d.Data))
+            .ToDictionary(g => g.Key, g => g.First().Situacao);
+        var porPessoa = pendencias.ToLookup(p => p.ColaboradorId);
+
+        return dias.Select(dia =>
+        {
+            var cobertura = dia.CoberturaId is { } cid ? coberturas.GetValueOrDefault(cid) : null;
+            var ocorrencia = dia.OcorrenciaId is { } oid ? ocorrenciaPorId.GetValueOrDefault(oid) : null;
+            var doTitular = porPessoa[dia.ColaboradorId].Where(p => p.Datas.Contains(dia.Data)).ToList();
+            var doSubstituto = cobertura?.SubstitutoId is { } sid
+                ? porPessoa[sid].Where(p => p.Datas.Contains(dia.Data) && p.Regra is RegraId.R21 or RegraId.R07).ToList()
+                : new List<PendenciaDoDia>();
+            var emDobro = doSubstituto.Any(p => p.Regra == RegraId.R21);
+            var coberturaAtiva = doTitular.Concat(doSubstituto).Any(p => DeCobertura.Contains(p.Regra) && Ativas.Contains(p.Status));
+            var documento = documentoPorDia.TryGetValue((dia.ColaboradorId, dia.Data), out var s) ? s : SituacaoDocumento.NaoExige;
+            bool? requisitoOk = cobertura is { Efetiva: true, SubstitutoId: not null }
+                ? !doSubstituto.Any(p => p.Regra == RegraId.R07 && Ativas.Contains(p.Status))
+                : null;
+
+            var avaliacao = Avaliar(new EntradaResultadoAusencia(
+                dia, cobertura, documento, ocorrencia?.DocumentoExigido, emDobro, coberturaAtiva, dispensaGeraGlosa));
+            return new AusenciaAvaliada(
+                dia, cobertura, documento, emDobro, requisitoOk, avaliacao,
+                doTitular.Concat(doSubstituto).Select(p => p.Id).Distinct().ToList());
+        }).ToList();
+    }
 
     public static AvaliacaoAusencia Avaliar(EntradaResultadoAusencia e)
     {

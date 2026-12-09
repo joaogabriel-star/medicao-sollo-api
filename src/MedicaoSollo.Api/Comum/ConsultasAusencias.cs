@@ -23,11 +23,6 @@ public sealed record AusenciaComContexto(AusenciaDiaDto Dto, string NomeNormaliz
 /// </summary>
 public static class ConsultasAusencias
 {
-    /// <summary>Pendência "viva" para o resultado do dia: a mesma regra do IMR (Aberta, Respondida ou Mantida).</summary>
-    private static readonly StatusPendencia[] Ativas = [StatusPendencia.Aberta, StatusPendencia.Respondida, StatusPendencia.Mantida];
-
-    private static readonly RegraId[] DeCobertura = [RegraId.R05, RegraId.R06, RegraId.R21];
-
     /// <param name="valoresVisiveis"><c>Competencia.ValoresVisiveisPara</c>: falso anula o <c>valorGlosa</c>.</param>
     /// <param name="colaboradorId">Só um titular (T06); null = todos.</param>
     public static async Task<List<AusenciaComContexto>> AusenciasAsync(
@@ -74,27 +69,12 @@ public static class ConsultasAusencias
         var dispensaGeraGlosa = !(MesCompetencia.TryParse(parametros.VigenciaGlosaDispensa, out var vigencia)
                                   && MesCompetencia.Parse(competencia.Mes) < vigencia);
 
-        var documentos = SituacaoDocumentos.Calcular(ocorrencias, paginas, avulsos)
-            .ToDictionary(d => (d.ColaboradorId, d.Data), d => d.Situacao);
-        var ocorrenciaPorId = ocorrencias.ToDictionary(o => o.Id);
-        var pendenciasPorPessoa = pendencias.ToLookup(p => p.ColaboradorId);
+        var avaliados = ResultadoAusencias.AvaliarDias(
+            dias, coberturas, ocorrencias, SituacaoDocumentos.Calcular(ocorrencias, paginas, avulsos), pendencias, dispensaGeraGlosa);
 
-        return dias.Select(dia =>
+        return avaliados.Select(a =>
         {
-            var cobertura = dia.CoberturaId is { } cid ? coberturas.GetValueOrDefault(cid) : null;
-            var ocorrencia = dia.OcorrenciaId is { } oid ? ocorrenciaPorId.GetValueOrDefault(oid) : null;
-            var doTitular = pendenciasPorPessoa[dia.ColaboradorId].Where(p => p.Datas.Contains(dia.Data)).ToList();
-            var doSubstituto = cobertura?.SubstitutoId is { } sid
-                ? pendenciasPorPessoa[sid].Where(p => p.Datas.Contains(dia.Data) && p.Regra is RegraId.R21 or RegraId.R07).ToList()
-                : new List<PendenciaDoDia>();
-            var emDobro = doSubstituto.Any(p => p.Regra == RegraId.R21);
-            var coberturaAtiva = doTitular.Concat(doSubstituto)
-                .Any(p => DeCobertura.Contains(p.Regra) && Ativas.Contains(p.Status));
-            var documento = documentos.TryGetValue((dia.ColaboradorId, dia.Data), out var s) ? s : SituacaoDocumento.NaoExige;
-
-            var avaliacao = ResultadoAusencias.Avaliar(new EntradaResultadoAusencia(
-                dia, cobertura, documento, ocorrencia?.DocumentoExigido, emDobro, coberturaAtiva, dispensaGeraGlosa));
-
+            var (dia, cobertura, avaliacao) = (a.Dia, a.Cobertura, a.Avaliacao);
             var linha = linhas.GetValueOrDefault(dia.ColaboradorId);
             var pessoa = pessoas.GetValueOrDefault(dia.ColaboradorId);
             var valor = avaliacao.Resultado != ResultadoAusencia.SemGlosa && valoresVisiveis && linha is not null
@@ -107,21 +87,19 @@ public static class ConsultasAusencias
                     linha is null ? null : cargos.GetValueOrDefault(linha.CargoId)),
                 Motivo(dia),
                 dia.Fracao == 1m ? 1m : 0.5m,
-                documento,
+                a.Documento,
                 dia.ExigeCobertura,
                 dia.Tratamento,
                 cobertura is null ? null : new CoberturaAusenciaDto(
                     new SubstitutoCoberturaDto(cobertura.SubstitutoId,
                         cobertura.SubstitutoId is { } sub && pessoas.TryGetValue(sub, out var quemCobriu) ? quemCobriu.Nome : cobertura.SubstitutoNomeLido),
                     cobertura.Status,
-                    emDobro,
-                    cobertura is { Efetiva: true, SubstitutoId: not null }
-                        ? !doSubstituto.Any(x => x.Regra == RegraId.R07 && Ativas.Contains(x.Status))
-                        : null),
+                    a.EmDobro,
+                    a.RequisitoOk),
                 avaliacao.Resultado,
                 avaliacao.Explicacao,
                 valor,
-                doTitular.Concat(doSubstituto).Select(x => x.Id).Distinct().ToList());
+                a.PendenciaIds);
             return new AusenciaComContexto(dto, pessoa?.NomeNormalizado ?? string.Empty);
         }).ToList();
     }
@@ -173,6 +151,4 @@ public static class ConsultasAusencias
             .ThenBy(d => d.Dto.Titular.Id)
             .Select(d => d.Dto)
             .ToList();
-
-    private sealed record PendenciaDoDia(Guid Id, Guid ColaboradorId, RegraId Regra, StatusPendencia Status, List<DateOnly> Datas);
 }
