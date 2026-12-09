@@ -545,7 +545,7 @@ interface ColaboradorCompetenciaDto {
 interface AusenciaDiaDto {
   data: string;
   titular: { id: string; nome: string; cargo: { id: string; nome: string } | null };
-  motivo: TipoOcorrencia | "SemRegistro";       // "SemRegistro" = dia útil sem batida e sem ocorrência
+  motivo: TipoOcorrencia | "SemRegistro" | "NaoReconhecido"; // "SemRegistro" = dia útil sem batida e sem ocorrência; "NaoReconhecido" (09/12) = há observação no ponto, mas o motivo não foi reconhecido (PONTO_OCORRENCIA_DESCONHECIDA)
   fracao: 1 | 0.5;
   documento: SituacaoDocumento;                 // o atestado, declaração ou e-mail do dia
   exigeCobertura: boolean;                      // false: meio período abonado (R10), férias isentas (R17), compensação
@@ -572,8 +572,11 @@ interface AusenciaDiaDto {
 | Dispensa **com** e-mail | `Glosa` | D5: dispensa paga só o serviço prestado; sem IMR (R03) |
 | Sem cobertura e sem dispensa | `Glosa` | R01 (mais o IMR) |
 | Cobertura `SoTitular`, `SoSubstituto` ou `Divergente`, cobertura em dobro, dispensa ou compensação **sem** o e-mail | `Pendente` | Depende de documento ou esclarecimento da empresa (R02, R04, R05, R06, R21). Se a empresa não comprovar, vira `Glosa` |
+| **Qualquer** dia com pendência de cobertura **em aberto** (R05, R06 ou R21), mesmo com status `Conciliada` (09/12) | `Pendente` | A pendência prevalece sobre o status da conciliação |
 
 O `resultado` é recalculado a cada leitura a partir do último processamento e das confirmações. Não muda a linha da medição: quem muda valores é o processamento ou o ajuste manual.
+
+**A soma não fecha com a glosa da linha, e isso é esperado** (09/12). `valorGlosa` é só o valor **do dia** (E ÷ dias do mês × fração, 2 casas). A glosa da linha (C02 = E − P) inclui também horas e minutos de falta (M, N), o VT, os dias fora do vínculo (admissão ou demissão no mês), o caso em que a planilha prevalece sobre o ponto e os arredondamentos. As duas só coincidem no caso limpo (mês inteiro, ponto prevalecendo, sem horas, minutos nem VT). A T05 mostra a soma dos dias com a nota "valor dos dias de ausência; a glosa da linha inclui horas, minutos e outros ajustes".
 
 interface DiaPontoDto {
   data: string; diaSemana: string; posto: string; carga: string | null;
