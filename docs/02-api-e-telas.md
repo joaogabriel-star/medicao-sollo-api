@@ -1,7 +1,15 @@
 # Medição Sollo: Contrato da API e Telas
 
-**Versão:** 0.7
-**Data:** 02/12/2026
+**Versão:** 0.8
+**Data:** 08/12/2026
+
+**Mudanças da v0.8** (ajustes do piloto de novembro; `docs/03`, seções 8 e 9; `docs/01`, D32). Nenhum campo existente muda de tipo; tudo é **acréscimo**:
+1. **Atestados com contexto** (seção 3.5-A): novo `GET /competencias/{id}/documentos-por-colaborador`, com os dias que exigem documento e a situação de cada um (para os "quadradinhos"), o cartão e as páginas. O `PUT` de páginas anexas aceita `datas` opcional (quais dias a página comprova).
+2. **Ausências e coberturas por dia** (seção 3.7): novo `GET /competencias/{id}/ausencias` e o campo `ColaboradorCompetenciaDto.ausencias`, com o **resultado de cada dia: gera glosa, não gera ou pendente**, e o porquê.
+3. **Cadastrar colaborador a partir da linha da planilha** (seção 3.5-A): para quem não tem cartão de ponto (por exemplo, demitido no começo do mês).
+4. **R12 ampliada e R30 nova** (`docs/01`): mais de 6 h seguidas sem intervalo, em qualquer jornada; registro de ponto inconsistente. Novo parâmetro `limiteJornadaContinuaMinutos`.
+5. **Pendência com natureza e evidências** (seção 3.8): `natureza` (comprovada, indício, depende de esclarecimento) e `evidencias` (arquivo e página que mostram o problema).
+6. **Telas:** T03 (atestados com contexto e visualizador grande), T05 (aba "Ausências e coberturas") e T06 (ausências do mês).
 
 **Mudanças da v0.7** (preparação da etapa 2; `docs/01` v0.7, D18 a D25):
 1. **Fase 1: a fiscalização opera o envio.** Criar competência, enviar arquivos, processar e `enviar` passam a ser permitidos a O, F e G (seções 3.4, 3.5 e 6). **Revisão de 03/12:** a Sollo só faz essas ações (e processar, **em qualquer status**) quando o parâmetro do contrato **`solloOperaEnvio`** for `true` (padrão `false`; liga na **Fase 3**, D26). O front não precisa saber a fase: o backend aplica nas policies, no `acoesPermitidas` da competência e no novo **`ContratoDto.acoesPermitidas`** (`"criar-competencia"`).
@@ -59,7 +67,7 @@ Este documento é o **acordo entre backend e frontend**. Se uma das duas sessõe
 | Dinheiro | `number` com 2 casas no JSON e `decimal` no backend. **Nunca `double` no cálculo** |
 | Horas | string `"-05:29"`, `"08:00"`. No backend, `TimeSpan` ou minutos inteiros |
 | CPF | Sempre **mascarado na resposta** (`054.841.861-XX`) no protótipo (D8). Ver a seção 1.1 |
-| Paginação | `?page=1&pageSize=50`. A resposta vem como `{ items: [], page, pageSize, total }` |
+| Paginação | `?page=1&pageSize=50`. A resposta vem como `{ items: [], page, pageSize, total }`. **`pageSize` máximo = 500** (08/12; o quadro tem ~270 pessoas, então uma página traz o mês inteiro); acima disso, 400 |
 | Ordenação | `?sort=nome` ou `?sort=-glosa` (o "-" indica ordem decrescente) |
 | Erros | `application/problem+json` (RFC 7807, `ProblemDetails` do ASP.NET). Validações em `errors: { campo: [mensagens] }` |
 | Enums | Strings em `PascalCase` no JSON (`"EmSaneamento"`), nunca números |
@@ -114,7 +122,24 @@ type RegraId =
   | "R10" | "R11" | "R12" | "R13" | "R14" | "R15" | "R16" | "R17" | "R18"
   | "R19" | "R20"  // v0.7: cálculo da planilha divergente; possível desvio de função
   | "R21"          // 07/12: cobertura em dobro (Conferidor, D27). R18 foi removida, mas o valor continua no enum para não quebrar dados
+  | "R30"          // v0.8: registro de ponto inconsistente (aviso). R22 a R29 ficam reservadas para a etapa 3b
   | "Manual";
+
+// v0.8 (D32): o que a pendência é, na linguagem da fiscalização. Nada é glosado sem decisão da fiscalização
+type NaturezaPendencia =
+  | "Comprovada"      // o próprio documento mostra o problema (ex.: ponto sem cobertura, sem assinatura, batidas sem intervalo)
+  | "Indicio"         // sinal que precisa de verificação (ex.: escolaridade presumida, possível desvio de função)
+  | "Esclarecimento"; // depende de documento ou explicação da empresa (ex.: atestado não localizado, dispensa sem e-mail)
+
+// v0.8: situação de um dia que exige documento (atestado, declaração, e-mail)
+type SituacaoDocumento =
+  | "Comprovado"     // há anexo ou página CONFIRMADA ligada ao dia
+  | "Sugerido"       // há página sugerida, ainda não confirmada
+  | "SemDocumento"   // nada encontrado (vira R08/R02/R04)
+  | "NaoExige";      // o tipo de ocorrência não exige documento
+
+// v0.8: efeito de um dia de ausência na fatura
+type ResultadoAusencia = "SemGlosa" | "Glosa" | "Pendente";
 
 // v0.7: vínculo de uma linha da planilha ou de uma página anexa com um colaborador
 type StatusVinculo =
@@ -206,6 +231,7 @@ interface ParametrosDto {
   feriasIsentasGeramGlosa: boolean;      // false (Q28): férias dos cargos da R17 sem cobertura não geram glosa
   feriadosExtras: string[];              // datas "AAAA-MM-DD" além das detectadas pelo ponto
   toleranciaValoresReais: number;        // 0,05: diferença em R$ abaixo disso não gera R19
+  limiteJornadaContinuaMinutos: number;  // 360 (v0.8): trecho de trabalho contínuo acima disso, sem intervalo, gera R12
   vigenciaGlosaDispensa: string;         // "2026-09" (D5)
   restringirValoresSollo: boolean;       // false (D24, v0.6). true = Sollo recebe null nos valores antes de Fechada (seção 3.7)
   solloOperaEnvio: boolean;              // false (v0.7, revisão de 03/12; D26). false = Fases 1 e 2: o perfil Sollo NÃO cria competência,
@@ -321,7 +347,7 @@ interface ArquivoDto {
 - a T03 mostra as áreas de envio quando o `acoesPermitidas` da competência contém `"processar"`: é a mesma permissão de enviar arquivos.
 
 Regras de upload:
-- tamanho máximo: **100 MB** para o PDF único (ponto e atestados; o de agosto tem 473 páginas), **20 MB** para a planilha e 10 MB por anexo;
+- tamanho máximo: **300 MB** para o PDF único (08/12: era 100 MB; novembro, com ponto, coberturas e atestados escaneados juntos, passou disso. O de agosto tem 473 páginas), **20 MB** para a planilha e 10 MB por anexo;
 - tipos aceitos: `.xlsx` para a planilha, `.pdf` para o ponto, `.pdf/.jpg/.png` para anexos. O backend confere também a **assinatura do conteúdo** (não só a extensão);
 - upload aceito em `Rascunho`, `EmSaneamento` e `Respondida`; fora deles, **409**;
 - respostas: **201** com o `ArquivoDto` quando o arquivo é novo; **200** com o `ArquivoDto` existente quando o SHA-256 já foi enviado para a mesma competência (não cria versão nova). O front trata os dois como sucesso;
@@ -340,8 +366,10 @@ São gerados pelo processamento (seção 3.6) e confirmados pela fiscalização 
 | GET | `/competencias/{id}/planilha/vinculos` | O F G L (S na Fase 2) | `VinculoLinhaPlanilhaDto[]`. Filtro `?status=Sugerido` |
 | PUT | `/competencias/{id}/planilha/vinculos/{vinculoId}` | O F G | Body `{ colaboradorId }`. Confirma o vínculo e grava o nome alternativo. 422 se o colaborador já estiver ligado a outra linha da mesma planilha |
 | POST | `/competencias/{id}/planilha/vinculos/confirmar-lote` | O F G | Body `{ minimoSimilaridade: number }` (de 0,70 a 1,00; menos que 0,70 → 400). Confirma, **numa só transação**, todas as linhas `Sugerido` cuja melhor sugestão tem similaridade ≥ ao mínimo (sugestões por matrícula contam pela similaridade do nome), **com um único candidato** e sem disputa entre linhas pelo mesmo colaborador. Grava o nome alternativo e a auditoria de cada uma. Resposta **200** `{ confirmados: number, ignorados: number }`. 409 fora de Rascunho, EmSaneamento e Respondida. O front mostra a contagem antes (cálculo pelas sugestões da lista) e pede confirmação |
+| POST | `/competencias/{id}/planilha/vinculos/{vinculoId}/cadastrar-colaborador` | O F G | **v0.8.** Para a linha **sem cartão de ponto** (por exemplo, demitido no começo do mês): cria o colaborador a partir da linha e confirma o vínculo, numa transação. Body `{ cpf: string }` (11 dígitos, com dígito verificador válido; a fiscalização tira da folha ou do TRCT). Nome, matrícula, cargo, admissão e demissão vêm da linha. Resposta **201** com o `VinculoLinhaPlanilhaDto` já `Confirmado`. **409** se o CPF já existir (a tela oferece "ligar ao colaborador existente", que é o `PUT` acima) ou se a competência não estiver em `Rascunho`, `EmSaneamento` ou `Respondida`. **422** se a linha já estiver confirmada ou se o cargo da linha não for reconhecido. Auditado. O CPF nunca volta na resposta, só `cpfMascarado`. CPF com todos os dígitos iguais é recusado (400). **A linha só entra no cálculo no próximo processamento**, como no `PUT` de vínculo; a T03 avisa "Processe de novo para incluir a linha" |
 | GET | `/competencias/{id}/paginas-anexas` | O F G L (S na Fase 2) | `PaginaAnexaDto[]`. Filtro `?status=` e `?colaboradorId=` |
-| PUT | `/competencias/{id}/paginas-anexas/{paginaId}` | O F G | Body `{ colaboradorId: string \| null, tipoAnexo: TipoAnexo \| null, descartar: boolean }`. Confirma (com `colaboradorId`), troca o colaborador ou descarta a página. **400** se vier `descartar = true` junto com `colaboradorId`, ou se não vier nenhum dos dois. **409** se a competência não estiver em `Rascunho`, `EmSaneamento` ou `Respondida` (vale também para o `PUT` de vínculos da planilha). **422** se o colaborador já estiver confirmado em outra linha (inclusive quando duas confirmações simultâneas disputam o mesmo colaborador). `?colaboradorId=` casa com o dono confirmado ou, sem confirmação, com o sugerido |
+| GET | `/competencias/{id}/documentos-por-colaborador` | O F G L (S na Fase 2) | **v0.8.** `DocumentosColaboradorDto[]`: um item por colaborador que tem **dia exigindo documento** ou **página anexa** sugerida ou confirmada. Filtro `?situacao=SemDocumento` (colaboradores com pelo menos um dia nessa situação). **Calculado na leitura:** reflete as confirmações feitas na T03 sem precisar reprocessar. Ordem: primeiro quem tem dia `SemDocumento` ou `Sugerido`, depois nome |
+| PUT | `/competencias/{id}/paginas-anexas/{paginaId}` | O F G | Body `{ colaboradorId: string \| null, tipoAnexo: TipoAnexo \| null, descartar: boolean, datas?: string[] \| null }`. **v0.8:** `datas` (opcional) diz **quais dias** a página comprova, escolhidos nos quadradinhos da T03; sem `datas`, o backend liga a página aos dias pelo tipo e pela proximidade, como antes. **422** se alguma data não tiver ocorrência do colaborador que exija documento. Confirma (com `colaboradorId`), troca o colaborador ou descarta a página. **400** se vier `descartar = true` junto com `colaboradorId`, ou se não vier nenhum dos dois. **409** se a competência não estiver em `Rascunho`, `EmSaneamento` ou `Respondida` (vale também para o `PUT` de vínculos da planilha). **422** se o colaborador já estiver confirmado em outra linha (inclusive quando duas confirmações simultâneas disputam o mesmo colaborador). `?colaboradorId=` casa com o dono confirmado ou, sem confirmação, com o sugerido |
 
 ```ts
 interface ColaboradorRefDto { id: string; nome: string; cpfMascarado: string; matricula: string }
@@ -366,8 +394,26 @@ interface PaginaAnexaDto {
   origemSugestao: OrigemSugestao | null;         // null quando não há sugestão
   colaborador: ColaboradorRefDto | null;         // depois de confirmado
   tipoAnexo: TipoAnexo | null;        // informado na confirmação (atestado médico, de comparecimento...)
+  datas: string[];                    // v0.8: dias que a página comprova (vazio enquanto não confirmada)
+}
+
+// v0.8: GET /competencias/{id}/documentos-por-colaborador (T03, aba Atestados)
+interface DocumentosColaboradorDto {
+  colaborador: ColaboradorRefDto;
+  resumo: string;                     // frase pronta, sem nome: "3 dias de atestado no ponto (04, 05 e 06/11): 1 comprovado, 1 com página sugerida, 1 sem documento"
+  cartao: { arquivoId: string; paginaPdf: number } | null;   // para mostrar o cartão AO LADO do atestado
+  dias: {                             // só os dias com ocorrência que exige documento, em ordem
+    data: string; tipo: TipoOcorrencia; fracao: 1 | 0.5;
+    situacao: SituacaoDocumento;      // nunca "NaoExige" aqui
+    paginaAnexaIds: string[];         // páginas confirmadas ou sugeridas para o dia
+    anexoIds: string[];               // "Outros documentos" ligados ao dia
+  }[];
+  paginas: PaginaAnexaDto[];          // sugeridas ou confirmadas para este colaborador
+  contagens: { comprovados: number; sugeridos: number; semDocumento: number };
 }
 ```
+
+As **páginas sem sugestão** não pertencem a ninguém e continuam vindo só de `GET /paginas-anexas?status=SemSugestao`. Na T03, elas ficam num grupo próprio, como hoje.
 
 **Como o vínculo da planilha é feito**, nesta ordem, parando no primeiro que encontrar:
 1. nome normalizado (sem acento, maiúsculas, **sem pontuação** como ponto, vírgula, hífen e apóstrofo, espaços únicos) idêntico ao nome do cartão de ponto ou a um nome alternativo já confirmado → `Confirmado`;
@@ -439,11 +485,13 @@ interface ErroImportacaoDto {
 
 | Método | Rota | Perfis | Descrição |
 |---|---|---|---|
-| GET | `/competencias/{id}/medicao` | todos* | Linhas paginadas. Filtros: `?q=`, `?cargoId=`, `?comPendencia=true`, `?comGlosa=true`, `?regra=R01`. Ordenação `?sort=` (por exemplo `-glosa`, `nome`, `-semaforo`). **Sem `sort`, o padrão é `-semaforo`** (vermelho, amarelo, verde), depois nome. `pendenciasAbertas` conta as pendências `Aberta` e `Respondida`; o semáforo fica vermelho só com severidade `Pendencia` (07/12) || GET | `/competencias/{id}/medicao/totais` | todos* | Totais e contagens por cargo |
+| GET | `/competencias/{id}/medicao` | todos* | Linhas paginadas. Filtros: `?q=`, `?cargoId=`, `?comPendencia=true`, `?comGlosa=true`, `?regra=R01`. Ordenação `?sort=` (por exemplo `-glosa`, `nome`, `-semaforo`). **Sem `sort`, o padrão é `-semaforo`** (vermelho, amarelo, verde), depois nome. `pendenciasAbertas` conta as pendências `Aberta` e `Respondida`; o semáforo fica vermelho só com severidade `Pendencia` (07/12) |
+| GET | `/competencias/{id}/medicao/totais` | todos* | Totais e contagens por cargo |
 | GET | `/competencias/{id}/colaboradores/{colaboradorId}` | todos* | **Visão completa do colaborador no mês** (tela T06) |
+| GET | `/competencias/{id}/ausencias` | todos* | **v0.8.** `AusenciaDiaDto[]`, um item por **dia de ausência** de cada titular (dia inteiro ou meio período). Filtros: `?resultado=Glosa\|SemGlosa\|Pendente`, `?q=` (nome), `?cargoId=`, `?data=`. Ordem: `Pendente`, depois `Glosa`, depois `SemGlosa`; dentro de cada grupo, data e nome. Lista simples, sem paginação |
 
 \* **Visibilidade para a Sollo (decidido em 16/10, detalhado na v0.2; tornado opcional na v0.6):** a restrição abaixo **só se aplica quando o parâmetro do contrato `restringirValoresSollo` é `true`**. O padrão é `false` (D24), e nesse caso a Sollo vê tudo e `valoresRestritos` vem `false`. Com o parâmetro ligado: antes de `Fechada`, a Sollo vê **os fatos** (faltas, coberturas, ocorrências, pendências e o valor contratual do posto). **Não vê o resultado da conferência**, ou seja, nada que permita calcular a glosa ou o IMR.
-- **O backend envia `null`** nestes campos: `CompetenciaResumoDto.totais`, `CompetenciaDetalheDto.imr`, `LinhaMedicaoDto.totalPosto`, `LinhaMedicaoDto.glosa`, `PendenciaDto.pontosImr` e `PendenciaDto.glosaSugerida`. O endpoint `/medicao/totais` devolve **403**.
+- **O backend envia `null`** nestes campos: `CompetenciaResumoDto.totais`, `CompetenciaDetalheDto.imr`, `LinhaMedicaoDto.totalPosto`, `LinhaMedicaoDto.glosa`, `PendenciaDto.pontosImr`, `PendenciaDto.glosaSugerida` e `AusenciaDiaDto.valorGlosa` (v0.8). O endpoint `/medicao/totais` devolve **403**.
 - **O backend** envia `valoresRestritos: true` na competência sempre que aplicar essa restrição.
 - **O front** decide a exibição pelo `valoresRestritos` da competência, e **não** pelo perfil nem pelo status:
   - `valoresRestritos: true` → "Restrito";
@@ -474,10 +522,13 @@ interface TotaisMedicaoDto {
   porRegra: { regra: RegraId; pendencias: number; glosa: number }[];   // 07/12 (etapa 3a). Usado na T04 e na T08
 }
 
+// 08/12: responde 200 se o colaborador tem linha OU cartão na competência (o caso da R14 precisa abrir na T06).
+// 404 só se não tiver nenhum dos dois.
 interface ColaboradorCompetenciaDto {
-  linha: LinhaMedicaoDto;
+  colaborador: { id: string; nome: string; cpfMascarado: string; cargo: { id: string; nome: string } | null }; // 08/12: sempre presente, inclusive sem linha
+  linha: LinhaMedicaoDto | null;                // 08/12: null = cartão sem linha na planilha (R14)
   cartao: { layout: "Simples" | "Estendido"; lotacao: string; jornada: string; assinado: boolean;
-            rodape: { diasTrabalhados: number; saldoMes: string; faltas: number; faltasInjustificadas: number | null; faltasJustificadas: number | null };
+            rodape: { diasTrabalhados: number; saldoMes: string; faltas: number; faltasInjustificadas: number | null; faltasJustificadas: number | null } | null; // 08/12: null = rodapé ilegível; a tela mostra "não lido"
             paginaPdf: number; arquivoId: string } | null;
   dias: DiaPontoDto[];                          // 28 a 31 itens
   ocorrencias: OcorrenciaDto[];
@@ -487,7 +538,42 @@ interface ColaboradorCompetenciaDto {
   paginasAnexas: PaginaAnexaDto[];              // 07/12: páginas do PDF único sugeridas ou confirmadas para este colaborador
   pendencias: PendenciaDto[];
   ajustes: AjusteManualDto[];
+  ausencias: AusenciaDiaDto[];                  // v0.8: as ausências do colaborador no mês, com o resultado de cada dia
 }
+
+// v0.8: GET /competencias/{id}/ausencias e ColaboradorCompetenciaDto.ausencias
+interface AusenciaDiaDto {
+  data: string;
+  titular: { id: string; nome: string; cargo: { id: string; nome: string } | null };
+  motivo: TipoOcorrencia | "SemRegistro";       // "SemRegistro" = dia útil sem batida e sem ocorrência
+  fracao: 1 | 0.5;
+  documento: SituacaoDocumento;                 // o atestado, declaração ou e-mail do dia
+  exigeCobertura: boolean;                      // false: meio período abonado (R10), férias isentas (R17), compensação
+  tratamento: Tratamento;                       // como o dia ficou: Cobertura | Dispensa | Compensacao | SemCobertura
+  cobertura: {
+    substituto: { id: string | null; nome: string };
+    status: StatusConciliacaoCobertura;         // Conciliada = aparece nos dois cartões
+    emDobro: boolean;                           // R21
+    requisitoOk: boolean | null;                // R07; null = não avaliado
+  } | null;
+  resultado: ResultadoAusencia;                 // ver a tabela abaixo
+  explicacao: string;                           // frase pronta, sem nome: "Coberto, confirmado no ponto de quem cobriu: sem glosa."
+  valorGlosa: number | null;                    // valor do dia (E/d, ou a fração). null quando resultado = SemGlosa, ou quando valoresRestritos
+  pendenciaIds: string[];                       // pendências ligadas ao dia (R01, R02, R05, R06, R08, R21...)
+}
+```
+
+**Como o resultado do dia é decidido** (o sistema **sugere**; a decisão final continua sendo da fiscalização, `docs/01` 6.1):
+
+| Situação do dia | `resultado` | Por quê |
+|---|---|---|
+| Cobertura `Conciliada`, sem cobertura em dobro | `SemGlosa` | Posto ocupado e comprovado nos dois cartões |
+| Não exige cobertura (meio período abonado, férias isentas pela R17, compensação comprovada) | `SemGlosa` | D14, R17, R04 |
+| Dispensa **com** e-mail | `Glosa` | D5: dispensa paga só o serviço prestado; sem IMR (R03) |
+| Sem cobertura e sem dispensa | `Glosa` | R01 (mais o IMR) |
+| Cobertura `SoTitular`, `SoSubstituto` ou `Divergente`, cobertura em dobro, dispensa ou compensação **sem** o e-mail | `Pendente` | Depende de documento ou esclarecimento da empresa (R02, R04, R05, R06, R21). Se a empresa não comprovar, vira `Glosa` |
+
+O `resultado` é recalculado a cada leitura a partir do último processamento e das confirmações. Não muda a linha da medição: quem muda valores é o processamento ou o ajuste manual.
 
 interface DiaPontoDto {
   data: string; diaSemana: string; posto: string; carga: string | null;
@@ -502,7 +588,8 @@ interface OcorrenciaDto {
   id: string; origem: OrigemOcorrencia; tipo: TipoOcorrencia;
   dataInicio: string; dataFim: string; fracao: 1 | 0.5; horas: number; minutos: number;
   tratamento: Tratamento; substituto: { id: string; nome: string } | null;
-  anexoId: string | null;
+  anexoId: string | null;                       // ArquivoDto ("Outros documentos") que comprova a ocorrência
+  paginaAnexaId: string | null;                 // 08/12: ou a PaginaAnexa confirmada do PDF único. Os dois podem ser null (R08)
 }
 
 interface CoberturaDto {
@@ -519,7 +606,7 @@ interface CoberturaDto {
 |---|---|---|---|
 | GET | `/competencias/{id}/pendencias` | todos | Filtros: `?status=`, `?regra=`, `?colaboradorId=`, `?severidade=`. Ordem padrão: colaborador e data. **Lista simples, sem paginação** no MVP (algumas centenas por mês) |
 | GET | `/pendencias/{pendenciaId}` | todos | Detalhe com as interações |
-| POST | `/competencias/{id}/pendencias` | O F G | Cria uma pendência **manual** (`regra: "Manual"`) |
+| POST | `/competencias/{id}/pendencias` | O F G | Cria uma pendência **manual** (`regra: "Manual"`). **Etapa 4.** Body (09/12): `{ colaboradorId?: string, datas: string[], titulo: string, texto: string, secaoOficio: 1 \| 2 \| 3 \| 4, natureza: NaturezaPendencia }`; **400** se faltar `natureza`, `titulo` ou `texto` |
 | POST | `/pendencias/{pendenciaId}/interacoes` | S O F G | `multipart`: `{ texto }` + anexos. Uma interação da Sollo muda o status de `Aberta` para `Respondida` |
 | POST | `/pendencias/{pendenciaId}/decisao` | O F G | `{ decisao: "Sanada" \| "Mantida" \| "AceitaPelaFiscalizacao", justificativa }`. A justificativa é **obrigatória** em `Mantida` e `AceitaPelaFiscalizacao` |
 | POST | `/pendencias/{pendenciaId}/ciente` | F G | Registra o ciente do fiscal (D13) |
@@ -535,6 +622,8 @@ interface PendenciaDto {
   secaoOficio: 1 | 2 | 3 | 4;          // seção do ofício (estrutura do Ofício 33)
   pontosImr: number | null; indicadorImr: IndicadorImr | null; glosaSugerida: number | null;
   advertencia: boolean;                // 07/12: R12 a partir da 3ª falta de intervalo no mês (Q15). false nas demais regras
+  natureza: NaturezaPendencia;         // v0.8 (D32): ver a tabela abaixo
+  evidencias: { arquivoId: string; pagina: number; descricao: string }[]; // v0.8: onde ver o problema. Ex.: { cartão, pág. 118, "Cartão de ponto, dia 14/11" }. Sem nome na descrição
   cienteFiscal: { por: string; em: string } | null;
   interacoes: { id: string; autor: string; perfil: Perfil; texto: string; anexos: ArquivoDto[]; em: string }[];
   criadaEm: string; atualizadaEm: string;
@@ -556,7 +645,17 @@ interface PendenciaDto {
 | 3 | Ausência de cobertura nos postos | R01, R10 (quando o dia soma inteiro) |
 | 4 | Saldo de horas e ausência de intervalo | R11, R12 |
 
-R16, R19 e R20 são avisos para a fiscalização e só entram no ofício se forem promovidos a pendência manual. A R18 foi removida (07/12) e não gera nada.
+R16, R19, R20 e R30 são avisos para a fiscalização e só entram no ofício se forem promovidos a pendência manual. A R18 foi removida (07/12) e não gera nada.
+
+**Natureza padrão por regra** (v0.8, D32). O backend preenche; a fiscalização pode discordar na decisão (etapa 4):
+
+| Natureza | Regras | Por quê |
+|---|---|---|
+| `Comprovada` | R01, R09 (a pendência "faturado a mais" e o aviso "faturado abaixo do ponto"), R11, R12, R13, R19, R21 | O ponto ou a própria planilha mostram o problema |
+| `Esclarecimento` | R02, R04, R05, R06, R08, R14, R15 | Falta documento ou explicação da empresa |
+| `Indicio` | R07 com escolaridade **presumida**, R16, R20, R30 | Sinal que precisa ser verificado. R07 com escolaridade **cadastrada** é `Comprovada` |
+
+**Evidências por regra** (v0.8): R01, R11, R12, R13, R21 e R30 apontam a página do **cartão** (R21, os dois cartões); R05 e R06, os cartões do titular e de quem cobriu; R08, o cartão (e a página sugerida, se houver); R09 e R19 não têm página (são da planilha) e vêm com a lista vazia.
 
 ### 3.9 Ajustes manuais
 
@@ -569,7 +668,7 @@ R16, R19 e R20 são avisos para a fiscalização e só entram no ofício se fore
 ```ts
 interface AjusteManualDto {
   id: string; linhaMedicaoId: string;
-  campo: "faltaDias" | "faltaHoras" | "faltaMinutos" | "coberturaDias" | "vaDias" | "vtValor";
+  campo: "faltaDias" | "faltaHoras" | "faltaMinutos" | "coberturaDias" | "vaDias" | "vtValor"; // 08/12: camelCase, exatamente estes valores no JSON (como os demais enums do contrato)
   valorCalculado: number; valorAjustado: number; justificativa: string;
   autor: string; em: string; revertido: boolean;
 }
@@ -662,6 +761,9 @@ Menu lateral: T09 Cadastros · T10 Auditoria (Gestor)
      - contagens (páginas, cartões, dias, linhas da planilha, páginas anexas).
   3. **Nomes da planilha:** a lista de `VinculoLinhaPlanilhaDto` com status `Sugerido` ou `SemSugestao`. Para cada linha: o nome como está na planilha, a linha do Excel e as sugestões com o percentual de semelhança. A fiscalização **confirma** a sugestão ou **escolhe outro** colaborador. Um contador mostra quantas faltam.
   4. **Atestados encontrados no PDF:** a lista de `PaginaAnexaDto`, agrupável por colaborador sugerido, mostrando **de onde veio a sugestão** (CPF, nome ou posição) para a fiscalização saber o quanto confiar. Ao selecionar um item, um **visualizador** abre o PDF na página certa. Ações: **confirmar** (escolhendo o tipo de anexo), **trocar o colaborador** ou **descartar** (não é atestado).
+     - **v0.8, com contexto** (`GET /documentos-por-colaborador`): cada colaborador mostra o `resumo` e o **mês em quadradinhos**, um por dia, coloridos pela `situacao` (verde `Comprovado`, amarelo `Sugerido`, vermelho `SemDocumento`; dias sem exigência em cinza claro). Filtro "Só com dia sem documento".
+     - **v0.8, visualizador grande:** "Ver no PDF" abre um **modal quase em tela cheia** com a página do atestado e, **ao lado, a página do cartão** do colaborador (`cartao.paginaPdf`). Dentro do modal: página anterior e próxima, os quadradinhos do mês (clicar marca os dias que a página comprova, que vão em `datas` no `PUT`) e as ações Confirmar, Trocar e Descartar. Depois de agir, o modal avança para o **próximo item pendente**.
+  3-bis. **v0.8, linha sem cartão de ponto:** na aba Nomes, uma linha `SemSugestao` ganha o botão **"Cadastrar a partir da planilha"**, que pede só o CPF (`POST .../cadastrar-colaborador`). Se responder 409 por CPF existente, a tela oferece ligar a linha ao colaborador que já existe.
   5. **Seguir:** botões vindos de `acoesPermitidas` (por exemplo, "Enviar" e, em seguida, "Iniciar conferência"). Antes de enviar, um diálogo mostra quantos nomes e páginas continuam sem confirmação; isso **não bloqueia** o envio.
 - **Organização na tela (decidida em 04/12):** os cinco passos acima são agrupados em **duas telas com abas**. Só o layout muda; tipos e endpoints são os mesmos.
   - **Tela 1, "Envio":** aba **Arquivos** (passo 1) e aba **Processar** (passo 2). Ao processar com sucesso, a tela segue para a tela 2.
@@ -699,14 +801,20 @@ Menu lateral: T09 Cadastros · T10 Auditoria (Gestor)
   - **Ordenação:** por qualquer coluna.
   - **Padrão:** vermelhos primeiro.
 - **Ações:** clicar abre T06. Há ainda o botão "Exportar planilha de medição".
-- **API:** `GET /competencias/{id}/medicao`, `GET /competencias/{id}/medicao/totais`.
+- **v0.8, aba "Ausências e coberturas"** (`GET /ausencias`), ao lado da aba de colaboradores (aba ativa em `?aba=`):
+  - uma linha por dia de ausência: data, titular, cargo, motivo, documento (selo pela `situacao`), cobertura (quem cobriu e o status), **resultado** (selo: verde "Sem glosa", vermelho "Glosa", amarelo "Pendente"), `valorGlosa` e a `explicacao`;
+  - **contadores no topo** por resultado, com a soma de `valorGlosa` (respeitando `valoresRestritos`);
+  - filtros por resultado, cargo, data e nome; padrão: `Pendente` primeiro;
+  - clicar abre a T06 do titular, no dia.
+- **API:** `GET /competencias/{id}/medicao`, `GET /competencias/{id}/medicao/totais`, `GET /competencias/{id}/ausencias` (v0.8).
 - **Ideia central:** a fiscalização trabalha **de cima para baixo** e para quando os vermelhos acabam. Os verdes não precisam ser abertos.
 
 ### T06: Colaborador no mês
 - **Perfis:** todos (com a restrição de valores para a Sollo).
 - **Layout em 3 colunas.** Em tela estreita as colunas **empilham** (07/12: aceito no MVP; a fiscalização usa o computador).
   1. **Calendário do mês:** 1 célula por dia, com cor por tipo (normal, folga, **feriado**, atestado, falta, cobertura recebida, cobertura realizada, meio período). Passar o mouse mostra as batidas, os saldos e a `observacaoBruta` exatamente como está no PDF. Os dias com pendência `Aberta`, `Respondida` ou `Mantida` ganham uma borda vermelha (07/12); os demais status (`Sanada`, `AceitaPelaFiscalizacao`, `ResolvidaPorReprocessamento`) não marcam o dia.
-  2. **Dados:** a linha da medição (com os campos ajustados destacados e o botão "Ajustar"), as ocorrências, as coberturas recebidas e realizadas (com o status de conciliação) e o rodapé do cartão (saldo do mês, faltas I/J, assinado sim/não).
+  2. **Dados:** a linha da medição (com os campos ajustados destacados e o botão "Ajustar"), as ocorrências, as coberturas recebidas e realizadas (com o status de conciliação) e o rodapé do cartão (saldo do mês, faltas I/J, assinado sim/não). **v0.8:** um bloco **"Ausências do mês"** com as `ausencias`: data, motivo, documento, cobertura e o **resultado** com a explicação. Clicar num dia do calendário destaca a ausência correspondente.
+  - **v0.8, pendências:** cada pendência mostra o selo da `natureza` (Comprovada, Indício, Esclarecimento) e as `evidencias` como links que abrem o visualizador na página.
   3. **Documentos e pendências:** a lista de anexos com um **visualizador embutido** (PDF ou imagem) e um botão para abrir a página exata do cartão no PDF de ponto. Abaixo, as pendências do colaborador, com as ações de T07.
 - **Ações:** ajustar um campo (modal com o valor calculado, o novo valor e a justificativa obrigatória); criar uma pendência manual; decidir sobre uma pendência.
 - **API:** `GET /competencias/{id}/colaboradores/{colaboradorId}`, `GET /arquivos/{id}/download`, `POST /competencias/{id}/ajustes`, `POST /competencias/{id}/pendencias`, `POST /pendencias/{id}/decisao`.
