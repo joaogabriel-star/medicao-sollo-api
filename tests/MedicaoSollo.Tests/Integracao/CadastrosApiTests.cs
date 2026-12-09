@@ -142,6 +142,7 @@ public sealed class CadastrosApiTests(ApiFixture fixture)
         p.FeriasIsentasGeramGlosa.ShouldBeFalse();        // Q28
         p.FeriadosExtras.ShouldBeEmpty();
         p.ToleranciaValoresReais.ShouldBe(0.05m);
+        p.LimiteJornadaContinuaMinutos.ShouldBe(360);      // v0.8, R12
     }
 
     [FactSkipSemBanco]

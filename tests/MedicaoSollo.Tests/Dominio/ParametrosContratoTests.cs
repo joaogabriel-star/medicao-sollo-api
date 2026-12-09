@@ -33,6 +33,25 @@ public sealed class ParametrosContratoTests
         p.FeriasIsentasGeramGlosa.ShouldBeFalse();        // Q28
         p.FeriadosExtras.ShouldBeEmpty();
         p.ToleranciaValoresReais.ShouldBe(0.05m);
+        p.LimiteJornadaContinuaMinutos.ShouldBe(360);     // v0.8, R12
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-30)]
+    [InlineData(1441)]
+    public void Limite_de_jornada_continua_fora_de_1_a_1440_e_recusado(int minutos)
+    {
+        var p = Padrao();
+        p.LimiteJornadaContinuaMinutos = minutos;
+
+        p.Validar().Select(e => e.Campo).ShouldContain("limiteJornadaContinuaMinutos");
+    }
+
+    [Fact]
+    public void Seed_traz_o_limite_de_6_horas()
+    {
+        Padrao().LimiteJornadaContinuaMinutos.ShouldBe(360);
     }
 
     [Fact]

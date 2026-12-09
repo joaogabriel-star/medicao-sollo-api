@@ -55,6 +55,12 @@ public sealed class ParametrosContrato
     /// <summary>Diferença em R$ abaixo disso não gera R19 (0,05, como o Conferidor).</summary>
     public decimal ToleranciaValoresReais { get; set; } = 0.05m;
 
+    /// <summary>
+    /// v0.8 (R12 ampliada): trecho de trabalho contínuo ACIMA disso, entre uma entrada e a saída seguinte, gera R12.
+    /// 360 (6 horas). Parâmetros gravados antes deste campo existir são lidos com 360.
+    /// </summary>
+    public int LimiteJornadaContinuaMinutos { get; set; } = 360;
+
     /// <summary>Competência a partir da qual a dispensa gera glosa, "AAAA-MM" (D5).</summary>
     public string VigenciaGlosaDispensa { get; set; } = string.Empty;
 
@@ -140,6 +146,11 @@ public sealed class ParametrosContrato
         if (ToleranciaValoresReais < 0)
         {
             erros.Add(("toleranciaValoresReais", "Não pode ser negativa."));
+        }
+
+        if (LimiteJornadaContinuaMinutos is < 1 or > 1440)
+        {
+            erros.Add(("limiteJornadaContinuaMinutos", "Deve estar entre 1 e 1440 minutos."));
         }
 
         if (FeriadosExtras is null)

@@ -28,12 +28,13 @@ public sealed record EntradaRegras(
     IReadOnlyList<Cargo>? Cargos = null,
     IReadOnlyList<Cobertura>? Coberturas = null,
     IReadOnlyDictionary<Guid, Escolaridade>? Escolaridades = null,
-    IReadOnlyDictionary<Guid, Guid>? CargosCadastro = null);
+    IReadOnlyDictionary<Guid, Guid>? CargosCadastro = null,
+    int LimiteJornadaContinuaMinutos = RegrasCartao.LimitePadraoMinutos);
 
 /// <summary>
 /// Passo 7 da seção 3.6: roda as regras e devolve as pendências e avisos automáticos, um por chave
 /// (<see cref="ChavePendencia"/>). Duas regras que achassem a mesma chave ficariam com o primeiro achado.
-/// Regras (etapa 3a, passo 5): R01, R02, R04 a R09, R11 a R16, R19 e R21. Sem pendência própria: R03 (só glosa),
+/// Regras (etapa 3a, passo 5): R01, R02, R04 a R09, R11 a R16, R19 e R21; v0.8: R12 ampliada e R30. Sem pendência própria: R03 (só glosa),
 /// R10 (cai na R01 e na R08), R17 (isenta a R01), R18 (removida) e R20 (critério em aberto, Q16).
 /// </summary>
 public static class GeradorPendencias
@@ -60,7 +61,7 @@ public static class GeradorPendencias
         geradas.AddRange(RegrasDocumento.R15(e.Desligamentos ?? Array.Empty<Desligamento>(), e.ComTrct ?? new HashSet<Guid>()));
 
         var cargos = e.Cargos ?? Array.Empty<Cargo>();
-        geradas.AddRange(RegrasCartao.Gerar(cartoes, medidos));
+        geradas.AddRange(RegrasCartao.Gerar(cartoes, medidos, e.LimiteJornadaContinuaMinutos));
         geradas.AddRange(RegraR16.Gerar(e.Linhas, e.Lancamentos ?? Array.Empty<LancamentoPlanilha>(), cartoes, cargos));
         geradas.AddRange(RegraR07.Gerar(
             e.Coberturas ?? Array.Empty<Cobertura>(), e.Linhas, cargos, e.Escolaridades ?? new Dictionary<Guid, Escolaridade>(),

@@ -225,8 +225,11 @@ tests/MedicaoSollo.Tests/
   sem dispensa; R08 = demais documentos exigidos (coberta ou não); R15 = demissão da planilha no mês sem página confirmada
   como TRCT. R04 (08/12) = **uma por colaborador** com a lista de datas (chave sem datas): basta UMA página confirmada como
   `AcordoCompensacao` do colaborador na competência (`AnexoResumo` leva dono e tipo).
-- Cartão (`RegrasCartao`, só quem tem linha): R11 = saldo do mês do rodapé ≠ 0 (Q11, D12); R12 = carga de 8 h com só
-  2 marcações, uma por dia, `Advertencia` a partir da 3ª no mês (Q15); R13 = cartão sem assinatura.
+- Cartão (`RegrasCartao`, só quem tem linha): R11 = saldo do mês do rodapé ≠ 0 (Q11, D12); R13 = cartão sem assinatura.
+  R12 (v0.8, `AnaliseBatidas`) = par entrada → saída ACIMA de `limiteJornadaContinuaMinutos` (360), em qualquer jornada,
+  uma por dia, com a data e as batidas no texto, `Advertencia` a partir da 3ª no mês (Q15). Exatamente 6 h não é R12, nem
+  com carga de 8 h (falta de horas é R11). R30 (aviso) = número ímpar, fora de ordem ou repetida no mesmo minuto; dia com
+  batida fora de ordem não entra na R12; a repetida conta uma vez; ímpar deixa a última sem par.
 - R16 (A): diz QUAIS campos divergem (nome, admissão, cargo, matrícula), nunca os valores. R07 (seção 1, por substituto):
   escolaridade inferior à do cargo da linha do titular, só em cobertura efetiva (Q9). Escolaridade do substituto (08/12) = a
   MAIOR entre o cadastro e a exigida pelo cargo dele (linha na medição; senão `CargoAtualId`): sem cadastro, presume-se a

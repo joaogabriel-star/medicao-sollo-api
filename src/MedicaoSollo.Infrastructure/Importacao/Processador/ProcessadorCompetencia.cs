@@ -173,7 +173,8 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             cargos,
             conciliacao.Coberturas,
             donoPorPagina.Values.DistinctBy(c => c.Id).ToDictionary(c => c.Id, c => c.Qualificacoes.Escolaridade),
-            donoPorPagina.Values.DistinctBy(c => c.Id).Where(c => c.CargoAtualId is not null).ToDictionary(c => c.Id, c => c.CargoAtualId!.Value)));
+            donoPorPagina.Values.DistinctBy(c => c.Id).Where(c => c.CargoAtualId is not null).ToDictionary(c => c.Id, c => c.CargoAtualId!.Value),
+            parametros.LimiteJornadaContinuaMinutos));
         var existentes = await db.Pendencias
             .Where(p => p.CompetenciaId == competencia.Id && p.ChaveIdentidade != null)
             .ToListAsync(ct);

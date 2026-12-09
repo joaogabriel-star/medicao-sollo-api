@@ -17,6 +17,10 @@ public sealed record ContratoDto(
     DateOnly? VigenciaFim,
     IReadOnlyList<AcaoContrato> AcoesPermitidas);
 
+/// <param name="LimiteJornadaContinuaMinutos">
+/// v0.8 (R12): 360. Fica por último e com padrão para um PUT de um front anterior à v0.8 (sem o campo) manter 360,
+/// em vez de cair em 0 e ser recusado. A ordem dos campos no JSON não faz parte do contrato.
+/// </param>
 public sealed record ParametrosDto(
     decimal DivisorHoraDia,
     PercentuaisProvisaoDto Percentuais,
@@ -34,7 +38,8 @@ public sealed record ParametrosDto(
     decimal ToleranciaValoresReais,
     string VigenciaGlosaDispensa,
     bool RestringirValoresSollo,
-    bool SolloOperaEnvio);
+    bool SolloOperaEnvio,
+    int LimiteJornadaContinuaMinutos = 360);
 
 public sealed record PercentuaisProvisaoDto(decimal DecimoTerceiro, decimal Ferias, decimal FgtsRescisao, decimal GrupoA);
 

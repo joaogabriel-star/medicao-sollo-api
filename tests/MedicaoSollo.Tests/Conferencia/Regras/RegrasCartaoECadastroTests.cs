@@ -54,17 +54,29 @@ public sealed class RegrasCartaoECadastroTests
 
     // ---------- R12 ----------
 
+    /// <summary>Dia com batidas explícitas ("07:00", "14:00").</summary>
+    private static DiaLido DiaCom(int d, int? carga, params string[] batidas) => DiaDe(d, carga, 0) with
+    {
+        Batidas = batidas.Select(b => new BatidaLida(TimeOnly.Parse(b, System.Globalization.CultureInfo.InvariantCulture), false)).ToList(),
+    };
+
     [Fact]
     public void R12_uma_por_dia_e_advertencia_a_partir_da_3a()
     {
-        var dias = new[] { DiaDe(5, 480, 2), DiaDe(3, 480, 2), DiaDe(4, 480, 4), DiaDe(6, 480, 2), DiaDe(9, 360, 2), DiaDe(10, 480, 2) };
+        // v0.8: trecho contínuo acima de 6 h. O dia 4 tem intervalo; o dia 9 tem exatamente 6 h (não é R12).
+        var dias = new[]
+        {
+            DiaCom(5, 480, "08:00", "16:00"), DiaCom(3, 480, "08:00", "16:00"), DiaCom(4, 480, "08:00", "12:00", "13:00", "17:00"),
+            DiaCom(6, 480, "08:00", "16:00"), DiaCom(9, 360, "08:00", "14:00"), DiaCom(10, 480, "08:00", "16:00"),
+        };
 
         var r12 = Gerar(Cartao(dias: dias));
 
         r12.Select(p => (p.Datas.Single().Day, p.Advertencia)).ToArray()
-            .ShouldBe(new[] { (3, false), (5, false), (6, true), (10, true) }); // dia 4 tem intervalo; dia 9 é de 6 horas
+            .ShouldBe(new[] { (3, false), (5, false), (6, true), (10, true) });
         r12.ShouldAllBe(p => p.Regra == RegraId.R12 && p.SecaoOficio == 4 && p.Severidade == Severidade.Pendencia);
-        r12[0].Texto.ShouldBe("Em 03/11/2026, jornada de 8 horas com só 2 marcações (sem registro do intervalo).");
+        r12[0].Texto.ShouldBe("Em 03/11/2026, trabalho contínuo de 08:00 às 16:00 (8h) sem intervalo, acima do limite de 6h " +
+                              "(batidas: 08:00, 16:00).");
         r12[2].Texto.ShouldEndWith("É a 3ª no mês: advertência.");
         r12[0].Chave.ShouldBe($"R12|{Ana}|2026-11-03");
     }

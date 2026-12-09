@@ -253,7 +253,11 @@ public sealed class NaturezaEvidenciasTests
     [Fact]
     public void R11_R12_e_R13_apontam_a_pagina_do_cartao()
     {
-        var dias = new[] { DiaDe(3, 480, 2), DiaDe(4, 480, 4) };
+        var dias = new[]
+        {
+            DiaDe(3, 480, 2) with { Batidas = [new BatidaLida(new TimeOnly(7, 0), false), new BatidaLida(new TimeOnly(14, 0), false)] },
+            DiaDe(4, 480, 4),
+        };
         var cartoes = new[]
         {
             new CartaoRegras(Ana, Cartao(10, saldo: 30) with { Dias = dias }),
