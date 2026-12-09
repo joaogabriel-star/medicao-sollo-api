@@ -144,6 +144,58 @@ public sealed class VinculadorAnexosTests
         coberta.Tratamento.ShouldBe(Tratamento.Cobertura);
     }
 
+    // ---------- v0.8: dias escolhidos pela fiscalização (PUT de página com datas) ----------
+
+    [Fact]
+    public void Pagina_com_datas_escolhidas_liga_exatamente_esses_dias_e_sai_do_automatico()
+    {
+        // 03 a 05/11 formariam um período só; a fiscalização disse que a página comprova só o dia 4.
+        var dia3 = Ausencia(3);
+        var dia4 = Ausencia(4);
+        var dia5 = Ausencia(5);
+        var escolhida = new AnexoCandidato(
+            Guid.NewGuid(), 300, Titular, true, TipoAnexo.AtestadoComparecimento, // tipo diferente: a escolha vale assim mesmo
+            new HashSet<DiaMes> { new(4, 11) }, new HashSet<DateOnly> { Nov(4) });
+        var automatica = Pagina(301);
+
+        var r = VinculadorAnexos.Ligar([dia3, dia4, dia5], [escolhida, automatica]);
+
+        dia4.PaginaAnexaId.ShouldBe(escolhida.Id);
+        dia3.PaginaAnexaId.ShouldBe(automatica.Id); // o resto do período fica com o vínculo automático
+        dia5.PaginaAnexaId.ShouldBe(automatica.Id);
+        r.AnexosLigados.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void Datas_escolhidas_nao_pegam_dia_de_outro_colaborador_nem_sem_documento()
+    {
+        var doOutro = Ausencia(4, colaborador: Outro);
+        var ferias = Ausencia(5, TipoOcorrencia.Ferias);
+        var escolhida = new AnexoCandidato(
+            Guid.NewGuid(), 300, Titular, true, null, new HashSet<DiaMes>(), new HashSet<DateOnly> { Nov(4), Nov(5) });
+
+        var r = VinculadorAnexos.Ligar([doOutro, ferias], [escolhida]);
+
+        doOutro.PaginaAnexaId.ShouldBeNull();
+        ferias.PaginaAnexaId.ShouldBeNull();
+        r.AnexosLigados.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Candidato_da_pagina_confirmada_com_datas_usa_as_datas_escolhidas()
+    {
+        var pagina = new MedicaoSollo.Domain.Importacao.PaginaAnexa(Guid.NewGuid(), Guid.NewGuid(), 300, 300);
+        pagina.Confirmar(Titular, TipoAnexo.EmailDispensa, Guid.NewGuid(), DateTimeOffset.UtcNow, [Nov(4)]);
+        var falta = Ausencia(4, TipoOcorrencia.FaltaInjustificada);
+
+        var candidato = AnexoCandidato.De(pagina, new Dictionary<int, PaginaNaoCartao>())!;
+        VinculadorAnexos.Ligar([falta], [candidato]);
+
+        candidato.TemDatasEscolhidas.ShouldBeTrue();
+        candidato.Datas.ShouldContain(new DiaMes(4, 11));
+        falta.Tratamento.ShouldBe(Tratamento.Dispensa); // o e-mail escolhido para o dia 4 dispensa a ausência
+    }
+
     [Theory]
     [InlineData(2, 5, 1)] // 3 dias de diferença: mesmo período
     [InlineData(2, 6, 2)] // 4 dias: períodos separados

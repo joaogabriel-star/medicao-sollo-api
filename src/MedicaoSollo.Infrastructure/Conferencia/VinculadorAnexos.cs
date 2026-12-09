@@ -8,12 +8,26 @@ namespace MedicaoSollo.Infrastructure.Conferencia;
 /// <summary>
 /// Página anexa vista pelo vínculo: o dono efetivo (confirmado, ou sugerido enquanto ninguém decidiu), o tipo
 /// informado na confirmação e as datas escritas nas suas páginas (só em memória).
+/// <para><paramref name="DatasEscolhidas"/> (v0.8): os dias que a fiscalização disse que a página comprova (PUT com
+/// <c>datas</c>). Com eles, a página liga EXATAMENTE esses dias e fica fora do vínculo automático; <c>Datas</c> passa a
+/// ser esses mesmos dias (o e-mail de dispensa também os usa).</para>
 /// </summary>
-public sealed record AnexoCandidato(Guid Id, int PaginaInicial, Guid ColaboradorId, bool Confirmado, TipoAnexo? Tipo, IReadOnlySet<DiaMes> Datas)
+public sealed record AnexoCandidato(
+    Guid Id, int PaginaInicial, Guid ColaboradorId, bool Confirmado, TipoAnexo? Tipo, IReadOnlySet<DiaMes> Datas,
+    IReadOnlySet<DateOnly>? DatasEscolhidas = null)
 {
+    public bool TemDatasEscolhidas => DatasEscolhidas is { Count: > 0 };
+
     /// <summary>Null para página descartada ou sem dono.</summary>
     public static AnexoCandidato? De(PaginaAnexa pagina, IReadOnlyDictionary<int, PaginaNaoCartao> lidas)
     {
+        if (pagina.Status == StatusVinculo.Confirmado && pagina.ColaboradorId is { } donoConfirmado && pagina.Datas.Count > 0)
+        {
+            return new AnexoCandidato(
+                pagina.Id, pagina.PaginaInicial, donoConfirmado, true, pagina.TipoAnexo,
+                pagina.Datas.Select(DiaMes.De).ToHashSet(), pagina.Datas.ToHashSet());
+        }
+
         var (dono, confirmado) = pagina.Status switch
         {
             StatusVinculo.Confirmado => (pagina.ColaboradorId, true),
@@ -46,6 +60,7 @@ public static class CodigosAvisoAnexo
 /// <list type="number">
 /// <item><b>Dispensa (Q5):</b> ausência sem cobertura com uma página CONFIRMADA como e-mail de dispensa do mesmo
 /// colaborador, que traz a data da ausência → tratamento Dispensa.</item>
+/// <item><b>Dias escolhidos (v0.8):</b> página confirmada com <c>datas</c> liga exatamente as ocorrências desses dias.</item>
 /// <item><b>Documento exigido:</b> as ocorrências que exigem documento são agrupadas por colaborador, documento e
 /// período contínuo (falha de até 3 dias, para atravessar fim de semana e feriado, como o groupRuns do Conferidor).
 /// Para cada período, entre as páginas do dono com tipo vazio ou igual ao exigido (as confirmadas primeiro), vence a
@@ -84,7 +99,19 @@ public static class VinculadorAnexos
             }
         }
 
-        // 2. Documento exigido, por período contínuo. Primeiro as páginas com a data do período, depois as demais:
+        // 2. v0.8: páginas com dias escolhidos pela fiscalização ligam exatamente esses dias (qualquer tipo de documento,
+        // porque a escolha é dela) e ficam fora do vínculo automático.
+        foreach (var anexo in anexos.Where(a => a.TemDatasEscolhidas).OrderBy(a => a.PaginaInicial))
+        {
+            foreach (var o in ocorrencias.Where(o => o.ColaboradorId == anexo.ColaboradorId && o.DocumentoExigido is not null
+                                                     && o.PaginaAnexaId is null && anexo.DatasEscolhidas!.Contains(o.DataInicio)))
+            {
+                o.PaginaAnexaId = anexo.Id;
+                ligados.Add(anexo.Id);
+            }
+        }
+
+        // 3. Documento exigido, por período contínuo. Primeiro as páginas com a data do período, depois as demais:
         // assim uma página datada não é tomada, sem data, por um período anterior do mesmo colaborador.
         var periodos = ocorrencias
             .Where(o => o.DocumentoExigido is not null && o.PaginaAnexaId is null)
@@ -99,7 +126,7 @@ public static class VinculadorAnexos
             {
                 var datas = periodo.Select(o => DiaMes.De(o.DataInicio)).ToHashSet();
                 var escolhido = (porDono.GetValueOrDefault(colaboradorId) ?? [])
-                    .Where(a => !usados.Contains(a.Id) && (a.Tipo is null || a.Tipo == documento))
+                    .Where(a => !a.TemDatasEscolhidas && !usados.Contains(a.Id) && (a.Tipo is null || a.Tipo == documento))
                     .FirstOrDefault(a => !exigirData || a.Datas.Overlaps(datas));
                 if (escolhido is null)
                 {

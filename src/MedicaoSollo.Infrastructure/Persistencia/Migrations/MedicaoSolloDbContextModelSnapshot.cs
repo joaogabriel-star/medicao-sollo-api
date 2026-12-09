@@ -624,6 +624,13 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("contrato_id");
 
+                    b.Property<string>("Datas")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("datas")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<DateTimeOffset>("DecididoEm")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("decidido_em");
@@ -928,6 +935,13 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.Property<Guid>("CompetenciaId")
                         .HasColumnType("uuid")
                         .HasColumnName("competencia_id");
+
+                    b.Property<string>("Datas")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("datas")
+                        .HasDefaultValueSql("'[]'::jsonb");
 
                     b.Property<DateTimeOffset?>("DecididoEm")
                         .HasColumnType("timestamp with time zone")

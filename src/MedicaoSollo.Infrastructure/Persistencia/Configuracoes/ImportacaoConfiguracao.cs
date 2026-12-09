@@ -118,6 +118,7 @@ internal sealed class PaginaAnexaConfiguracao : IEntityTypeConfiguration<PaginaA
         b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.DecididoPorId).OnDelete(DeleteBehavior.Restrict);
 
         b.Ignore(x => x.Paginas);
+        b.Property(x => x.Datas).ComoJsonb().IsRequired().HasDefaultValueSql("'[]'::jsonb"); // v0.8
         b.HasIndex(x => new { x.ArquivoId, x.PaginaInicial }).IsUnique();
         b.HasIndex(x => x.CompetenciaId);
     }
@@ -133,6 +134,7 @@ internal sealed class DecisaoPaginaAnexaConfiguracao : IEntityTypeConfiguration<
         b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.DecididoPorId).OnDelete(DeleteBehavior.Restrict);
 
         b.Property(x => x.Sha256Pdf).HasMaxLength(64).IsFixedLength().IsRequired();
+        b.Property(x => x.Datas).ComoJsonb().IsRequired().HasDefaultValueSql("'[]'::jsonb"); // v0.8
 
         // A chave da seção 3.5-A: SHA-256 do PDF + página (no contrato).
         b.HasIndex(x => new { x.ContratoId, x.Sha256Pdf, x.Pagina }).IsUnique();

@@ -11,6 +11,7 @@ using MedicaoSollo.Domain.Contratos;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Importacao;
 using MedicaoSollo.Infrastructure.Importacao.Vinculos;
+using SituacaoDocumentos = MedicaoSollo.Infrastructure.Conferencia.SituacaoDocumentos;
 using MedicaoSollo.Infrastructure.Persistencia;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -366,8 +367,33 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
         var paginas = await consulta.OrderBy(p => p.PaginaInicial).ToListAsync(ct);
         var colaboradores = await db.ColaboradoresRefAsync(
             paginas.SelectMany(p => new[] { p.ColaboradorId, p.ColaboradorSugeridoId }), ct);
+        var datas = await db.DatasDasPaginasAsync(id, paginas, ct);
 
-        return Ok(paginas.Select(p => p.ParaDto(colaboradores)).ToList());
+        return Ok(paginas.Select(p => p.ParaDto(colaboradores, datas)).ToList());
+    }
+
+    /// <summary>
+    /// v0.8 (docs/02 3.5-A): atestados com contexto, por colaborador, calculados na leitura (refletem as decisões da
+    /// T03 sem reprocessar). Filtro <c>?situacao=SemDocumento</c>. Mesma visibilidade das páginas anexas.
+    /// </summary>
+    [HttpGet("api/v1/competencias/{id:guid}/documentos-por-colaborador")]
+    [Authorize(Policy = Politicas.VerVinculos)]
+    [Auditar("Colaborador", RegistrarLeitura = true, ParametroId = "id")]
+    public async Task<ActionResult<IReadOnlyList<DocumentosColaboradorDto>>> ListarDocumentosPorColaborador(
+        Guid id, [FromQuery] SituacaoDocumento? situacao, CancellationToken ct)
+    {
+        var competencia = await CompetenciaAcessivelAsync(id, ct);
+        if (competencia is null)
+        {
+            return NaoEncontrado("Competência");
+        }
+
+        if (await ExigirLeituraAsync(competencia.ContratoId, ct) is { } proibido)
+        {
+            return proibido;
+        }
+
+        return Ok(await db.DocumentosPorColaboradorAsync(id, situacao, ct));
     }
 
     /// <summary>
@@ -402,6 +428,12 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
             return ErroDeValidacao([("colaboradorId", "Informe o colaborador ou use descartar = true.")]);
         }
 
+        var datas = (corpo.Datas ?? Array.Empty<DateOnly>()).Distinct().Order().ToList();
+        if (corpo.Descartar && datas.Count > 0)
+        {
+            return ErroDeValidacao([("datas", "Página descartada não comprova dias: não informe datas.")]);
+        }
+
         if (StatusQueAceitamDecisao.Contains(competencia.Status) is false)
         {
             return Conflito($"A competência está em {competencia.Status}. Páginas só podem ser decididas em Rascunho, EmSaneamento ou Respondida.");
@@ -413,12 +445,19 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
             return Regra("O colaborador informado não existe neste contrato.");
         }
 
+        if (datas.Count > 0 && await DatasSemDocumentoExigidoAsync(id, corpo.ColaboradorId!.Value, datas, ct) is { Count: > 0 } invalidas)
+        {
+            return Regra(
+                $"{(invalidas.Count == 1 ? "A data" : "As datas")} {string.Join(", ", invalidas.Select(d => d.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)))} " +
+                $"não {(invalidas.Count == 1 ? "tem" : "têm")} ocorrência do colaborador que exija documento.");
+        }
+
         var sha256 = await db.ArquivosImportados.AsNoTracking()
             .Where(a => a.Id == pagina.ArquivoId)
             .Select(a => a.Sha256)
             .SingleAsync(ct);
 
-        var anterior = new { status = pagina.Status, colaboradorId = pagina.ColaboradorId, tipoAnexo = pagina.TipoAnexo };
+        var anterior = new { status = pagina.Status, colaboradorId = pagina.ColaboradorId, tipoAnexo = pagina.TipoAnexo, datas = pagina.Datas.ToList() };
         var agora = tempo.GetUtcNow();
         if (corpo.Descartar)
         {
@@ -426,15 +465,34 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
         }
         else
         {
-            pagina.Confirmar(corpo.ColaboradorId!.Value, corpo.TipoAnexo, UsuarioId, agora);
+            pagina.Confirmar(corpo.ColaboradorId!.Value, corpo.TipoAnexo, UsuarioId, agora, datas);
         }
 
         await GravarDecisoesAsync(competencia.ContratoId, sha256, pagina, ct);
         await db.SaveChangesAsync(ct);
 
-        AuditarDetalhes(new { anterior, novo = new { status = pagina.Status, colaboradorId = pagina.ColaboradorId, tipoAnexo = pagina.TipoAnexo } });
+        AuditarDetalhes(new
+        {
+            anterior,
+            novo = new { status = pagina.Status, colaboradorId = pagina.ColaboradorId, tipoAnexo = pagina.TipoAnexo, datas = pagina.Datas },
+        });
         var colaboradores = await db.ColaboradoresRefAsync([pagina.ColaboradorId, pagina.ColaboradorSugeridoId], ct);
-        return Ok(pagina.ParaDto(colaboradores));
+        var datasDaPagina = await db.DatasDasPaginasAsync(id, [pagina], ct);
+        return Ok(pagina.ParaDto(colaboradores, datasDaPagina));
+    }
+
+    /// <summary>
+    /// As datas pedidas que NÃO têm ocorrência do colaborador que exija documento (docs/02 3.5-A, v0.8: 422).
+    /// Mesmo critério dos quadradinhos (<see cref="SituacaoDocumentos.ExigeDocumento"/>).
+    /// </summary>
+    private async Task<List<DateOnly>> DatasSemDocumentoExigidoAsync(
+        Guid competenciaId, Guid colaboradorId, List<DateOnly> datas, CancellationToken ct)
+    {
+        var ocorrencias = await db.Ocorrencias.AsNoTracking()
+            .Where(o => o.CompetenciaId == competenciaId && o.ColaboradorId == colaboradorId && o.DocumentoExigido != null)
+            .ToListAsync(ct);
+        var exigem = ocorrencias.Where(SituacaoDocumentos.ExigeDocumento).ToList();
+        return datas.Where(d => !exigem.Any(o => o.DataInicio <= d && d <= o.DataFim)).ToList();
     }
 
     /// <summary>Cria ou atualiza a decisão de cada página do item (chave: contrato + SHA-256 do PDF + página).</summary>

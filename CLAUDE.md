@@ -215,6 +215,22 @@ tests/MedicaoSollo.Tests/
   proposta do Conferidor (tira a cobertura não comprovada, depois sobe a falta); faturado abaixo do ponto = aviso, sem proposta.
   A linha é atualizada no lugar por (competência, colaborador), o id fica estável.
 
+## Atestados com contexto (etapa 3c, passo 4)
+
+- `GET /documentos-por-colaborador` (`Api/Comum/ConsultasDocumentos.cs`) é **calculado na leitura** por
+  `Infrastructure/Conferencia/SituacaoDocumentos.cs` (puro): parte do vínculo do último processamento
+  (`Ocorrencia.PaginaAnexaId`) e aplica o estado ATUAL das páginas. Comprovado = página confirmada do colaborador com
+  `datas` que incluem o dia, ou a página ligada ainda dele e confirmada, ou (compensação) qualquer acordo confirmado dele,
+  ou anexo avulso (`TipoArquivo.Anexo`) com a data; Sugerido = a página ligada só sugerida; senão SemDocumento.
+  Dia entra se `SituacaoDocumentos.ExigeDocumento` (abono só sem cobertura ou com dispensa). Resumo sem nome.
+  Página confirmada sem `datas` que o processamento não ligou só comprova depois de reprocessar (as datas escritas na
+  página só existem em memória).
+- `PaginaAnexa.Datas` e `DecisaoPaginaAnexa.Datas` (jsonb, vazio = automático): o PUT com `datas` grava as duas;
+  `DecisoesPaginas` parte o item quando as datas divergem; `VinculadorAnexos` liga exatamente esses dias (qualquer tipo)
+  e tira a página do automático. PUT: `datas` com `descartar` → 400; data sem ocorrência do colaborador que exija
+  documento → 422 (só as datas no texto). `PaginaAnexaDto.datas` = `SituacaoDocumentos.DatasComprovadas`.
+- Testes: meses 2072, CPFs `CpfFicticio.Gerar("720nn000x")`.
+
 ## Pendências (etapa 3a, passo 5)
 
 - Código em `Infrastructure/Conferencia/Regras/`: uma classe pequena por regra (ou grupo), que devolve `PendenciaGerada`;

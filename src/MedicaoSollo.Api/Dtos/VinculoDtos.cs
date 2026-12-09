@@ -26,7 +26,32 @@ public sealed record PaginaAnexaDto(
     ColaboradorRefDto? ColaboradorSugerido,
     OrigemSugestao? OrigemSugestao,
     ColaboradorRefDto? Colaborador,
-    TipoAnexo? TipoAnexo);
+    TipoAnexo? TipoAnexo,
+    IReadOnlyList<DateOnly> Datas); // v0.8: dias que a página comprova (vazio enquanto não confirmada)
+
+// v0.8: GET /competencias/{id}/documentos-por-colaborador (T03, aba Atestados).
+
+/// <summary>Cartão do colaborador no PDF único, para mostrar AO LADO do atestado.</summary>
+public sealed record CartaoPaginaDto(Guid ArquivoId, int PaginaPdf);
+
+/// <summary>Um dia com ocorrência que exige documento. <c>situacao</c> nunca é <c>NaoExige</c> aqui.</summary>
+public sealed record DiaDocumentoDto(
+    DateOnly Data,
+    TipoOcorrencia Tipo,
+    decimal Fracao,
+    SituacaoDocumento Situacao,
+    IReadOnlyList<Guid> PaginaAnexaIds,
+    IReadOnlyList<Guid> AnexoIds);
+
+public sealed record ContagensDocumentosDto(int Comprovados, int Sugeridos, int SemDocumento);
+
+public sealed record DocumentosColaboradorDto(
+    ColaboradorRefDto Colaborador,
+    string Resumo,
+    CartaoPaginaDto? Cartao,
+    IReadOnlyList<DiaDocumentoDto> Dias,
+    IReadOnlyList<PaginaAnexaDto> Paginas,
+    ContagensDocumentosDto Contagens);
 
 /// <summary>Body do PUT /competencias/{id}/planilha/vinculos/{vinculoId}.</summary>
 public sealed record ConfirmarVinculoRequest(Guid? ColaboradorId);
@@ -43,5 +68,8 @@ public sealed record ConfirmarLoteRequest(decimal? MinimoSimilaridade);
 /// <summary>Resposta do confirmar-lote: quantas linhas foram confirmadas e quantas sugeridas ficaram de fora.</summary>
 public sealed record ConfirmarLoteResponse(int Confirmados, int Ignorados);
 
-/// <summary>Body do PUT /competencias/{id}/paginas-anexas/{paginaId}.</summary>
-public sealed record DecidirPaginaAnexaRequest(Guid? ColaboradorId, TipoAnexo? TipoAnexo, bool Descartar);
+/// <summary>
+/// Body do PUT /competencias/{id}/paginas-anexas/{paginaId}. <c>Datas</c> (v0.8, opcional): os dias que a página
+/// comprova; nulo ou vazio = vínculo automático pelo tipo e pela proximidade.
+/// </summary>
+public sealed record DecidirPaginaAnexaRequest(Guid? ColaboradorId, TipoAnexo? TipoAnexo, bool Descartar, IReadOnlyList<DateOnly>? Datas = null);

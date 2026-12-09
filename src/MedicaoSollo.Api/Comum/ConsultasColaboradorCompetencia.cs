@@ -5,6 +5,7 @@ using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Importacao;
 using MedicaoSollo.Domain.Medicao;
 using MedicaoSollo.Infrastructure.Persistencia;
+using SituacaoDocumentos = MedicaoSollo.Infrastructure.Conferencia.SituacaoDocumentos;
 using Microsoft.EntityFrameworkCore;
 
 namespace MedicaoSollo.Api.Comum;
@@ -103,7 +104,7 @@ public static class ConsultasColaboradorCompetencia
             coberturas.Where(c => c.TitularId == colaboradorId).Select(ParaCoberturaDto).ToList(),
             coberturas.Where(c => c.SubstitutoId == colaboradorId).Select(ParaCoberturaDto).ToList(),
             anexos.Select(a => a.ParaDto(Usuario(a.EnviadoPorId), pessoas.Ref(a.ColaboradorId))).ToList(),
-            paginas.Select(p => p.ParaDto(pessoas)).ToList(),
+            paginas.Select(p => p.ParaDto(pessoas, SituacaoDocumentos.DatasComprovadas(ocorrencias, paginas))).ToList(),
             await db.ParaDtoAsync(pendencias, valoresVisiveis, ct),
             ajustes
                 .Select(a => new AjusteManualDto(

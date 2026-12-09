@@ -61,11 +61,16 @@ public static class Mapeamentos
 
     public static ErroImportacaoDto ParaDto(this ErroImportacao e) => new(e.Arquivo, e.Local, e.Codigo, e.Mensagem);
 
-    /// <summary>PaginaAnexaDto (docs/02 seção 3.5-A).</summary>
-    public static PaginaAnexaDto ParaDto(this PaginaAnexa p, Dictionary<Guid, ColaboradorRefDto> colaboradores) => new(
+    /// <summary>
+    /// PaginaAnexaDto (docs/02 seção 3.5-A). <paramref name="datas"/> (v0.8): os dias que a página comprova, de
+    /// <c>SituacaoDocumentos.DatasComprovadas</c> (vazio para quem não é confirmada).
+    /// </summary>
+    public static PaginaAnexaDto ParaDto(
+        this PaginaAnexa p, Dictionary<Guid, ColaboradorRefDto> colaboradores, IReadOnlyDictionary<Guid, IReadOnlyList<DateOnly>> datas) => new(
         p.Id, p.ArquivoId, p.PaginaInicial, p.PaginaFinal, p.Status,
         colaboradores.Ref(p.ColaboradorSugeridoId), p.OrigemSugestao,
-        colaboradores.Ref(p.ColaboradorId), p.TipoAnexo);
+        colaboradores.Ref(p.ColaboradorId), p.TipoAnexo,
+        datas.GetValueOrDefault(p.Id) ?? Array.Empty<DateOnly>());
 
     /// <param name="perfil">Perfil do usuário do token: define <c>acoesPermitidas</c>.</param>
     public static ContratoDto ParaDto(this Contrato c, Perfil perfil) =>
