@@ -61,6 +61,12 @@ public sealed class ParametrosContrato
     /// </summary>
     public int LimiteJornadaContinuaMinutos { get; set; } = 360;
 
+    /// <summary>
+    /// Q34 (09/12, provisório): a R12 só sai se o trecho passar de <see cref="LimiteJornadaContinuaMinutos"/> + isto.
+    /// 10 (analogia com a CLT, art. 58, §1º). Parâmetros gravados antes deste campo existir são lidos com 10.
+    /// </summary>
+    public int ToleranciaJornadaContinuaMinutos { get; set; } = 10;
+
     /// <summary>Competência a partir da qual a dispensa gera glosa, "AAAA-MM" (D5).</summary>
     public string VigenciaGlosaDispensa { get; set; } = string.Empty;
 
@@ -151,6 +157,15 @@ public sealed class ParametrosContrato
         if (LimiteJornadaContinuaMinutos is < 1 or > 1440)
         {
             erros.Add(("limiteJornadaContinuaMinutos", "Deve estar entre 1 e 1440 minutos."));
+        }
+
+        if (ToleranciaJornadaContinuaMinutos < 0)
+        {
+            erros.Add(("toleranciaJornadaContinuaMinutos", "Não pode ser negativa."));
+        }
+        else if (LimiteJornadaContinuaMinutos + ToleranciaJornadaContinuaMinutos > 1440)
+        {
+            erros.Add(("toleranciaJornadaContinuaMinutos", "Limite mais tolerância não pode passar de 1440 minutos."));
         }
 
         if (FeriadosExtras is null)

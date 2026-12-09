@@ -95,7 +95,8 @@ public static class Mapeamentos
         p.VigenciaGlosaDispensa,
         p.RestringirValoresSollo,
         p.SolloOperaEnvio,
-        p.LimiteJornadaContinuaMinutos);
+        p.LimiteJornadaContinuaMinutos,
+        p.ToleranciaJornadaContinuaMinutos);
 
     public static ParametrosContrato ParaDominio(this ParametrosDto d) => new()
     {
@@ -127,6 +128,7 @@ public static class Mapeamentos
         RestringirValoresSollo = d.RestringirValoresSollo,
         SolloOperaEnvio = d.SolloOperaEnvio,
         LimiteJornadaContinuaMinutos = d.LimiteJornadaContinuaMinutos,
+        ToleranciaJornadaContinuaMinutos = d.ToleranciaJornadaContinuaMinutos,
     };
 
     /// <param name="dataReferencia">Data para escolher o valor vigente (normalmente hoje).</param>

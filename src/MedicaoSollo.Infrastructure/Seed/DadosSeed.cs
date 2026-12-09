@@ -177,6 +177,7 @@ internal static class DadosSeed
         FeriadosExtras = [],
         ToleranciaValoresReais = 0.05m, // R19, como o Conferidor
         LimiteJornadaContinuaMinutos = 360, // v0.8: R12 ampliada (6 horas seguidas sem intervalo)
+        ToleranciaJornadaContinuaMinutos = 10, // Q34 (provisório)
     };
 
     /// <summary>

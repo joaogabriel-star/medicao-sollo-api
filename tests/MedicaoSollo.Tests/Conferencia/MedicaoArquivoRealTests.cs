@@ -228,7 +228,9 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
                 cargos,
                 conciliacao.Coberturas,
                 colaboradores.ToDictionary(c => c.Id, c => c.Qualificacoes.Escolaridade),
-                colaboradores.Where(c => c.CargoAtualId is not null).ToDictionary(c => c.Id, c => c.CargoAtualId!.Value)));
+                colaboradores.Where(c => c.CargoAtualId is not null).ToDictionary(c => c.Id, c => c.CargoAtualId!.Value),
+                LimiteJornadaContinuaMinutos: parametros.LimiteJornadaContinuaMinutos,
+                ToleranciaJornadaContinuaMinutos: parametros.ToleranciaJornadaContinuaMinutos));
             saida.WriteLine($"R12: {geradas.Count(g => g.Regra == RegraId.R12)} dias, {geradas.Count(g => g.Advertencia)} com advertência; " +
                             $"R07 (escolaridade presumida pelo cargo do substituto): {geradas.Count(g => g.Regra == RegraId.R07)} substitutos");
             // Diagnóstico da R11 (só faixas, nenhum valor individual): o saldo do 1º cartão de quem tem R11.
@@ -257,7 +259,8 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
                             $"possíveis (Q30, fora da faixa) {imr.PontosPossiveis} pts");
 
             // Etapa 3c, passo 6 (v0.8): R12 ampliada e R30, natureza e ausências por dia. Só contagens e frases fixas.
-            saida.WriteLine($"R12 (v0.8, trecho contínuo > {parametros.LimiteJornadaContinuaMinutos} min): " +
+            saida.WriteLine($"R12 (v0.8, trecho contínuo > {parametros.LimiteJornadaContinuaMinutos} min + tolerância " +
+                            $"{parametros.ToleranciaJornadaContinuaMinutos} min, Q34): " +
                             $"{geradas.Count(g => g.Regra == RegraId.R12)} dias; R30 (aviso, registro inconsistente): " +
                             $"{geradas.Count(g => g.Regra == RegraId.R30)} dias");
             // Q34 (coordenação, 09/12): a divisão dos dias da R12, para decidir tolerância × intervalo pré-assinalado.

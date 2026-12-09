@@ -277,7 +277,8 @@ tests/MedicaoSollo.Tests/
   como TRCT. R04 (08/12) = **uma por colaborador** com a lista de datas (chave sem datas): basta UMA página confirmada como
   `AcordoCompensacao` do colaborador na competência (`AnexoResumo` leva dono e tipo).
 - Cartão (`RegrasCartao`, só quem tem linha): R11 = saldo do mês do rodapé ≠ 0 (Q11, D12); R13 = cartão sem assinatura.
-  R12 (v0.8, `AnaliseBatidas`) = par entrada → saída ACIMA de `limiteJornadaContinuaMinutos` (360), em qualquer jornada,
+  R12 (v0.8, `AnaliseBatidas`) = par entrada → saída ACIMA de `limiteJornadaContinuaMinutos` (360) + `toleranciaJornadaContinuaMinutos`
+  (Q34, provisório, 10; gravados sem o campo leem 10; no código puro o padrão é 0 e o processamento passa o do contrato), em qualquer jornada,
   uma por dia, com a data e as batidas no texto, `Advertencia` a partir da 3ª no mês (Q15). Exatamente 6 h não é R12, nem
   com carga de 8 h (falta de horas é R11). R30 (aviso) = número ímpar, fora de ordem ou repetida no mesmo minuto; dia com
   batida fora de ordem não entra na R12; a repetida conta uma vez; ímpar deixa a última sem par.

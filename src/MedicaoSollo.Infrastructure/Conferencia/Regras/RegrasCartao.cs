@@ -12,7 +12,8 @@ public sealed record CartaoRegras(Guid ColaboradorId, CartaoLido Cartao);
 /// <item><b>R11</b> (P, seção 4, uma por colaborador): saldo do mês no rodapé (Q11) diferente de zero, sem tolerância (D12);</item>
 /// <item><b>R12</b> (P, seção 4, uma por dia; v0.8): trecho de trabalho contínuo acima de <c>limiteJornadaContinuaMinutos</c>
 /// (360) entre uma entrada e a saída seguinte, em qualquer jornada (<see cref="AnaliseBatidas"/>). O texto cita a data e as
-/// batidas. A partir da 3ª no mês, <c>advertencia = true</c> (Q15); não gera IMR;</item>
+/// batidas. A partir da 3ª no mês, <c>advertencia = true</c> (Q15); não gera IMR. Com a tolerância da Q34, só acima de
+/// limite + <c>toleranciaJornadaContinuaMinutos</c>; o dia dentro da tolerância não conta para a advertência;</item>
 /// <item><b>R13</b> (P, seção 2, uma por colaborador): cartão sem a linha de assinatura digital;</item>
 /// <item><b>R30</b> (A, fora do ofício, uma por dia; v0.8): registro de ponto inconsistente (número ímpar de batidas,
 /// fora de ordem ou repetidas no mesmo minuto), com a data e as batidas.</item>
@@ -30,8 +31,12 @@ public static class RegrasCartao
     public const int OcorrenciaQueAdverte = 3;
 
     public static IEnumerable<PendenciaGerada> Gerar(
-        IEnumerable<CartaoRegras> cartoes, IReadOnlySet<Guid> medidos, int limiteJornadaContinuaMinutos = LimitePadraoMinutos)
+        IEnumerable<CartaoRegras> cartoes, IReadOnlySet<Guid> medidos, int limiteJornadaContinuaMinutos = LimitePadraoMinutos,
+        int toleranciaMinutos = 0)
     {
+        // Q34: o trecho só vira R12 acima de limite + tolerância (com 360 + 10, 370 min não gera, 371 gera).
+        // O texto continua citando o limite (6h): é a referência da regra; a tolerância só evita o achado miúdo.
+        var corte = limiteJornadaContinuaMinutos + toleranciaMinutos;
         foreach (var grupo in cartoes.Where(c => medidos.Contains(c.ColaboradorId)).GroupBy(c => c.ColaboradorId)
                      .OrderBy(g => g.Min(c => c.Cartao.Pagina)))
         {
@@ -56,7 +61,7 @@ public static class RegrasCartao
                 .ToList();
 
             var semIntervalo = dias
-                .Select(x => (x.Pagina, x.Dia, Trechos: AnaliseBatidas.TrechosAcimaDoLimite(x.Dia.Batidas, limiteJornadaContinuaMinutos)))
+                .Select(x => (x.Pagina, x.Dia, Trechos: AnaliseBatidas.TrechosAcimaDoLimite(x.Dia.Batidas, corte)))
                 .Where(x => x.Trechos.Count > 0)
                 .ToList();
             for (var i = 0; i < semIntervalo.Count; i++)

@@ -14,6 +14,7 @@ namespace MedicaoSollo.Infrastructure.Conferencia.Regras;
 /// <param name="ComTrct">Colaboradores com página CONFIRMADA como TRCT (R15).</param>
 /// <param name="CargosCadastro">Cargo atual do cadastro por colaborador (R07, para o substituto sem linha na medição).</param>
 /// <param name="Avulsos">"Outros documentos" com colaborador e data (R08, coordenação 09/12).</param>
+/// <param name="ToleranciaJornadaContinuaMinutos">Q34: a R12 só sai acima de limite + isto. 0 = só o limite (o processamento passa o do contrato).</param>
 /// <param name="PrimeiroDiaUtil">Do calendário da competência (R14 v0.8: demitido sem dia útil trabalhado). Null = 1º dia de semana.</param>
 public sealed record EntradaRegras(
     MesCompetencia Mes,
@@ -33,7 +34,8 @@ public sealed record EntradaRegras(
     IReadOnlyDictionary<Guid, Guid>? CargosCadastro = null,
     int LimiteJornadaContinuaMinutos = RegrasCartao.LimitePadraoMinutos,
     DateOnly? PrimeiroDiaUtil = null,
-    IReadOnlyList<AnexoAvulso>? Avulsos = null);
+    IReadOnlyList<AnexoAvulso>? Avulsos = null,
+    int ToleranciaJornadaContinuaMinutos = 0);
 
 /// <summary>
 /// Passo 7 da seção 3.6: roda as regras e devolve as pendências e avisos automáticos, um por chave
@@ -70,7 +72,7 @@ public static class GeradorPendencias
         geradas.AddRange(RegrasDocumento.R15(e.Desligamentos ?? Array.Empty<Desligamento>(), e.ComTrct ?? new HashSet<Guid>()));
 
         var cargos = e.Cargos ?? Array.Empty<Cargo>();
-        geradas.AddRange(RegrasCartao.Gerar(cartoes, medidos, e.LimiteJornadaContinuaMinutos));
+        geradas.AddRange(RegrasCartao.Gerar(cartoes, medidos, e.LimiteJornadaContinuaMinutos, e.ToleranciaJornadaContinuaMinutos));
         geradas.AddRange(RegraR16.Gerar(e.Linhas, e.Lancamentos ?? Array.Empty<LancamentoPlanilha>(), cartoes, cargos));
         geradas.AddRange(RegraR07.Gerar(
             e.Coberturas ?? Array.Empty<Cobertura>(), e.Linhas, cargos, e.Escolaridades ?? new Dictionary<Guid, Escolaridade>(),

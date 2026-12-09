@@ -182,7 +182,8 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             conhecidos.Values.Where(c => c.CargoAtualId is not null).ToDictionary(c => c.Id, c => c.CargoAtualId!.Value),
             parametros.LimiteJornadaContinuaMinutos,
             calendario.PrimeiroDiaUtil,
-            await AnexosAvulsosAsync(competencia.Id, ct)));
+            await AnexosAvulsosAsync(competencia.Id, ct),
+            parametros.ToleranciaJornadaContinuaMinutos));
         var existentes = await db.Pendencias
             .Where(p => p.CompetenciaId == competencia.Id && p.ChaveIdentidade != null)
             .ToListAsync(ct);

@@ -208,6 +208,75 @@ public sealed class RegrasJornadaTests
         Rodar(480).Count(p => p.Regra == RegraId.R12).ShouldBe(0);
     }
 
+    // ---------- Q34: tolerância (09/12, provisório) ----------
+
+    private static List<PendenciaGerada> ComTolerancia(int tolerancia, params DiaLido[] dias) =>
+        RegrasCartao.Gerar([new CartaoRegras(Ana, Cartao(10, dias))], SoAna, 360, tolerancia).ToList();
+
+    [Fact]
+    public void Q34_com_tolerancia_de_10_370_min_nao_e_R12_e_371_e()
+    {
+        ComTolerancia(10, DiaCom(3, 480, "07:00", "13:10")).ShouldBeEmpty();               // 370 min
+        var r12 = ComTolerancia(10, DiaCom(3, 480, "07:00", "13:11")).ShouldHaveSingleItem(); // 371 min
+
+        r12.Regra.ShouldBe(RegraId.R12);
+        r12.Texto.ShouldBe("Em 03/11/2026, trabalho contínuo de 07:00 às 13:11 (6h11) sem intervalo, acima do limite de 6h " +
+                           "(batidas: 07:00, 13:11).");
+    }
+
+    [Fact]
+    public void Q34_sem_tolerancia_361_min_ja_e_R12()
+    {
+        ComTolerancia(0, DiaCom(3, 480, "07:00", "13:01")).ShouldHaveSingleItem().Regra.ShouldBe(RegraId.R12);
+    }
+
+    [Fact]
+    public void Q34_dia_dentro_da_tolerancia_nao_conta_para_a_advertencia()
+    {
+        // Dias 3 e 4 dentro da tolerância (6h05 e 6h10); 5, 6 e 9 fora. A advertência sai na 3ª R12 (dia 9), não no dia 5.
+        var geradas = ComTolerancia(10,
+            DiaCom(3, 480, "07:00", "13:05"), DiaCom(4, 480, "07:00", "13:10"),
+            DiaCom(5, 480, "07:00", "13:30"), DiaCom(6, 480, "07:00", "14:00"), DiaCom(9, 480, "07:00", "14:00"));
+
+        geradas.Where(g => g.Regra == RegraId.R12).Select(g => (g.Datas[0].Day, g.Advertencia)).ToArray()
+            .ShouldBe(new[] { (5, false), (6, false), (9, true) });
+    }
+
+    [Fact]
+    public void Q34_gerador_usa_a_tolerancia_da_entrada()
+    {
+        var cartoes = new[] { new CartaoRegras(Ana, Cartao(10, DiaCom(3, 480, "07:00", "13:05"))) };
+        var linha = new MedicaoSollo.Infrastructure.Conferencia.LinhaConferida(
+            new MedicaoSollo.Domain.Medicao.LinhaMedicao { ColaboradorId = Ana, LinhaPlanilha = 7, ValorPosto = 6000m },
+            null, null, [], []);
+
+        IReadOnlyList<PendenciaGerada> Rodar(int tolerancia) => GeradorPendencias.Gerar(new EntradaRegras(
+            MesCompetencia.De(2026, 11), [linha], [], new Dictionary<Guid, IReadOnlySet<DateOnly>>(), [],
+            Cartoes: cartoes, ToleranciaJornadaContinuaMinutos: tolerancia));
+
+        Rodar(0).Count(p => p.Regra == RegraId.R12).ShouldBe(1);
+        Rodar(10).Count(p => p.Regra == RegraId.R12).ShouldBe(0);
+    }
+
+    [Fact]
+    public void ParametrosDto_traz_a_tolerancia_e_um_put_sem_o_campo_mantem_10()
+    {
+        var dto = DadosSeed.ParametrosPadrao([Guid.NewGuid()]).ParaDto() with { ToleranciaJornadaContinuaMinutos = 15 };
+        var opcoes = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        opcoes.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+
+        var json = JsonSerializer.Serialize(dto, opcoes);
+        json.ShouldContain("\"toleranciaJornadaContinuaMinutos\":15");
+        JsonSerializer.Deserialize<ParametrosDto>(json, opcoes)!.ParaDominio().ToleranciaJornadaContinuaMinutos.ShouldBe(15);
+
+        var semCampo = JsonNode.Parse(json)!.AsObject();
+        semCampo.Remove("toleranciaJornadaContinuaMinutos");
+        var lido = JsonSerializer.Deserialize<ParametrosDto>(semCampo.ToJsonString(), opcoes)!;
+
+        lido.ToleranciaJornadaContinuaMinutos.ShouldBe(10);
+        lido.ParaDominio().ToleranciaJornadaContinuaMinutos.ShouldBe(10);
+    }
+
     // ---------- parâmetro no DTO ----------
 
     [Fact]

@@ -166,8 +166,9 @@ public sealed class DocumentosPorColaboradorApiTests(ApiFixture fixture)
             .PaginaAnexaId.ShouldBe(b.Pagina301);
         var log = await fixture.NoBancoAsync(db => db.LogsAcesso.AsNoTracking()
             .Where(l => l.EntidadeId == b.Pagina301.ToString()).OrderByDescending(l => l.Em).FirstAsync());
-        log.Detalhes!.ShouldContain("diasLigados");
-        log.Detalhes.ShouldContain(b.Dia(10).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        var detalhes = log.Detalhes.ShouldNotBeNull();
+        detalhes.ShouldContain("diasLigados");
+        detalhes.ShouldContain(b.Dia(10).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
 
         // A página de um tipo que não serve ao atestado não liga nada.
         var outra = await fiscal.PutAsJsonAsync(RotaPagina(b, b.Pagina300),
