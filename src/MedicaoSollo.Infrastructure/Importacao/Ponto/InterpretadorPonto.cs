@@ -449,10 +449,20 @@ public static partial class InterpretadorPonto
 
     // ------------------------------------------------------------------ páginas que não são cartão
 
+    /// <summary>
+    /// Datas escritas nas páginas (o mesmo texto e o mesmo critério do <see cref="LerPaginaNaoCartao"/>), só em memória.
+    /// Usado pelo PUT da página anexa (v0.8) para ligar a página aos dias sem reprocessar.
+    /// </summary>
+    public static IReadOnlySet<DiaMes> DatasDasPaginas(IEnumerable<PaginaPdf> paginas) =>
+        paginas.SelectMany(p => DatasNoTexto(TextoJunto(p))).ToHashSet();
+
+    private static string TextoJunto(PaginaPdf pagina) =>
+        string.Join(' ', pagina.Palavras.Concat(pagina.PalavrasGiradas).Select(p => p.Texto));
+
     private static PaginaNaoCartao LerPaginaNaoCartao(PaginaPdf pagina, List<Linha> linhas)
     {
         var todas = pagina.Palavras.Concat(pagina.PalavrasGiradas).ToList();
-        var juntas = string.Join(' ', todas.Select(p => p.Texto));
+        var juntas = TextoJunto(pagina);
         var semEspacos = string.Concat(todas.Select(p => p.Texto));
         var cpfs = RegexCpf().Matches(juntas)
             .Concat(RegexCpf().Matches(semEspacos))

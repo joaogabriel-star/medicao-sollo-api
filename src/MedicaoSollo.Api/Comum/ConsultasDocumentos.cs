@@ -48,7 +48,7 @@ public static class ConsultasDocumentos
         var avulsos = await db.ArquivosImportados.AsNoTracking()
             .Where(a => a.CompetenciaId == competenciaId && a.Tipo == TipoArquivo.Anexo && !a.Excluido
                         && a.ColaboradorId != null && a.Data != null)
-            .Select(a => new AnexoAvulso(a.Id, a.ColaboradorId!.Value, a.Data!.Value))
+            .Select(a => new AnexoAvulso(a.Id, a.ColaboradorId!.Value, a.Data!.Value, a.TipoAnexo))
             .ToListAsync(ct);
 
         var dias = SituacaoDocumentos.Calcular(ocorrencias, paginas, avulsos);

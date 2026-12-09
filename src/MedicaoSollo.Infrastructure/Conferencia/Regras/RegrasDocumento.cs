@@ -37,11 +37,18 @@ public static class RegrasDocumento
     /// <param name="cartoes">
     /// Evidências (v0.8): o cartão com os dias; na R08, também a página sugerida (se houver). Nulo = sem evidências.
     /// </param>
+    /// <param name="avulsos">
+    /// "Outros documentos" (coordenação, 09/12): o anexo avulso com colaborador, data e tipo compatível comprova o dia
+    /// para a R08 (<see cref="AnexoAvulso.Comprova"/>), como na tela. Os dias comprovados assim saem das datas da R08.
+    /// </param>
     public static IEnumerable<PendenciaGerada> Gerar(
         IEnumerable<Ocorrencia> ocorrencias, IReadOnlyDictionary<Guid, AnexoResumo> anexos, IReadOnlySet<Guid> medidos,
-        IndiceCartoes? cartoes = null)
+        IndiceCartoes? cartoes = null, IReadOnlyList<AnexoAvulso>? avulsos = null)
     {
         cartoes ??= IndiceCartoes.Vazio;
+        var porDia = (avulsos ?? Array.Empty<AnexoAvulso>()).ToLookup(a => (a.ColaboradorId, a.Data));
+        bool PorAvulso(Ocorrencia o, DateOnly d) =>
+            o.DocumentoExigido != TipoAnexo.EmailDispensa && porDia[(o.ColaboradorId, d)].Any(a => a.Comprova(o, d));
         var relevantes = ocorrencias
             .Where(o => o.DocumentoExigido is not null && medidos.Contains(o.ColaboradorId))
             .Where(o => o.DocumentoExigido != TipoAnexo.EmailDispensa || o.Tratamento == Tratamento.SemCobertura)
@@ -56,12 +63,19 @@ public static class RegrasDocumento
             {
                 var paginas = Paginas(periodo, anexos);
                 var documento = grupo.Key.Documento;
-                if (documento != TipoAnexo.EmailDispensa && paginas.All(p => p is { Confirmado: true }))
+                if (documento != TipoAnexo.EmailDispensa &&
+                    periodo.Zip(paginas).All(x => x.Second is { Confirmado: true } || Dias(x.First).All(d => PorAvulso(x.First, d))))
                 {
-                    continue; // comprovado
+                    continue; // comprovado (página confirmada ou anexo avulso em cada dia)
                 }
 
-                var datas = periodo.SelectMany(Dias).Distinct().Order().ToList();
+                var datas = periodo
+                    .SelectMany(o => Dias(o).Where(d => !PorAvulso(o, d)))
+                    .Distinct().Order().ToList();
+                if (datas.Count == 0)
+                {
+                    continue;
+                }
                 var sugerida = paginas.FirstOrDefault(p => p is { Confirmado: false });
                 var nota = Nota(sugerida);
                 var quando = Periodo(datas);

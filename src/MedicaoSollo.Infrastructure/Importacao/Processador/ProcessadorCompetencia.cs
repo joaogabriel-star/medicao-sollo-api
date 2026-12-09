@@ -177,7 +177,8 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             conhecidos.Values.ToDictionary(c => c.Id, c => c.Qualificacoes.Escolaridade),
             conhecidos.Values.Where(c => c.CargoAtualId is not null).ToDictionary(c => c.Id, c => c.CargoAtualId!.Value),
             parametros.LimiteJornadaContinuaMinutos,
-            calendario.PrimeiroDiaUtil));
+            calendario.PrimeiroDiaUtil,
+            await AnexosAvulsosAsync(competencia.Id, ct)));
         var existentes = await db.Pendencias
             .Where(p => p.CompetenciaId == competencia.Id && p.ChaveIdentidade != null)
             .ToListAsync(ct);
@@ -614,6 +615,14 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             .Where(o => o.Tratamento == Tratamento.Dispensa)
             .GroupBy(o => o.ColaboradorId)
             .ToDictionary(g => g.Key, g => (IReadOnlySet<DateOnly>)g.Select(o => o.DataInicio).ToHashSet());
+
+    /// <summary>"Outros documentos" da competência com colaborador e data (R08, coordenação 09/12).</summary>
+    private Task<List<AnexoAvulso>> AnexosAvulsosAsync(Guid competenciaId, CancellationToken ct) =>
+        db.ArquivosImportados.AsNoTracking()
+            .Where(a => a.CompetenciaId == competenciaId && a.Tipo == TipoArquivo.Anexo && !a.Excluido
+                        && a.ColaboradorId != null && a.Data != null)
+            .Select(a => new AnexoAvulso(a.Id, a.ColaboradorId!.Value, a.Data!.Value, a.TipoAnexo))
+            .ToListAsync(ct);
 
     /// <summary>R14 "colaborador não medido": mesmo critério do PONTO_CPF_SEM_POSTO (nem confirmado nem sugerido).</summary>
     private static List<CartaoSemLinha> CartoesSemLinha(

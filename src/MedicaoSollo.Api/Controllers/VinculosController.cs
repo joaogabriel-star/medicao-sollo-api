@@ -10,6 +10,8 @@ using MedicaoSollo.Domain.Competencias;
 using MedicaoSollo.Domain.Contratos;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Importacao;
+using MedicaoSollo.Infrastructure.Importacao.Ponto;
+using MedicaoSollo.Infrastructure.Importacao.Processador;
 using MedicaoSollo.Infrastructure.Importacao.Vinculos;
 using SituacaoDocumentos = MedicaoSollo.Infrastructure.Conferencia.SituacaoDocumentos;
 using MedicaoSollo.Infrastructure.Persistencia;
@@ -407,7 +409,8 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<PaginaAnexaDto>> DecidirPaginaAnexa(
-        Guid id, Guid paginaId, DecidirPaginaAnexaRequest corpo, CancellationToken ct)
+        Guid id, Guid paginaId, DecidirPaginaAnexaRequest corpo, [FromServices] ILeitorArquivosProcessamento leitor,
+        CancellationToken ct)
     {
         var competencia = await CompetenciaAcessivelAsync(id, ct);
         var pagina = competencia is null
@@ -468,6 +471,8 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
             pagina.Confirmar(corpo.ColaboradorId!.Value, corpo.TipoAnexo, UsuarioId, agora, datas);
         }
 
+        var diasLigados = datas.Count == 0 && !corpo.Descartar ? await LigarAoConfirmarAsync(id, pagina, leitor, ct) : new List<DateOnly>();
+
         await GravarDecisoesAsync(competencia.ContratoId, sha256, pagina, ct);
         await db.SaveChangesAsync(ct);
 
@@ -475,10 +480,52 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
         {
             anterior,
             novo = new { status = pagina.Status, colaboradorId = pagina.ColaboradorId, tipoAnexo = pagina.TipoAnexo, datas = pagina.Datas },
+            diasLigados,
         });
         var colaboradores = await db.ColaboradoresRefAsync([pagina.ColaboradorId, pagina.ColaboradorSugeridoId], ct);
         var datasDaPagina = await db.DatasDasPaginasAsync(id, [pagina], ct);
         return Ok(pagina.ParaDto(colaboradores, datasDaPagina));
+    }
+
+    /// <summary>
+    /// Confirmação sem <c>datas</c> (coordenação, 09/12): liga a página aos dias livres do dono já no PUT, com o vínculo
+    /// automático do processamento, para o dia virar Comprovado sem reprocessar. As datas escritas nas páginas do item
+    /// são lidas do PDF só em memória (nunca vão para banco, log ou resposta); se o PDF não puder ser lido, o vínculo
+    /// segue sem elas (primeiro período livre de tipo compatível), como no processamento. Devolve os dias ligados.
+    /// </summary>
+    private async Task<List<DateOnly>> LigarAoConfirmarAsync(
+        Guid competenciaId, PaginaAnexa pagina, ILeitorArquivosProcessamento leitor, CancellationToken ct)
+    {
+        var ocorrencias = await db.Ocorrencias
+            .Where(o => o.CompetenciaId == competenciaId && o.ColaboradorId == pagina.ColaboradorId && o.DocumentoExigido != null)
+            .ToListAsync(ct);
+        if (ocorrencias.Count == 0)
+        {
+            return [];
+        }
+
+        var outras = await db.PaginasAnexas.AsNoTracking()
+            .Where(p => p.CompetenciaId == competenciaId && p.Id != pagina.Id)
+            .ToListAsync(ct);
+        var datasNaPagina = await DatasEscritasAsync(pagina, leitor, ct);
+        return SituacaoDocumentos.LigarAoConfirmar(pagina, datasNaPagina, ocorrencias, outras)
+            .Select(o => o.DataInicio)
+            .Order()
+            .ToList();
+    }
+
+    private async Task<IReadOnlySet<DiaMes>> DatasEscritasAsync(
+        PaginaAnexa pagina, ILeitorArquivosProcessamento leitor, CancellationToken ct)
+    {
+        var pdf = await db.ArquivosImportados.AsNoTracking().SingleAsync(a => a.Id == pagina.ArquivoId, ct);
+        try
+        {
+            return await leitor.LerDatasPaginasAsync(pdf, pagina.Paginas.ToList(), ct);
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+        {
+            return new HashSet<DiaMes>(); // arquivo ausente ou ilegível: o vínculo segue sem as datas da página
+        }
     }
 
     /// <summary>

@@ -64,4 +64,11 @@ internal sealed class LeitorFixo(ResultadoLeituraPonto ponto, ResultadoLeituraPl
 
     public Task<ResultadoLeituraPlanilha> LerPlanilhaAsync(ArquivoImportado planilha1, MesCompetencia mes, CancellationToken ct) =>
         Task.FromResult(planilha);
+
+    /// <summary>As datas das páginas fictícias pedidas, como o PdfPig leria.</summary>
+    public Task<IReadOnlySet<DiaMes>> LerDatasPaginasAsync(ArquivoImportado pdf, IReadOnlyCollection<int> paginas, CancellationToken ct) =>
+        Task.FromResult<IReadOnlySet<DiaMes>>(ponto.PaginasNaoCartao
+            .Where(p => paginas.Contains(p.Pagina))
+            .SelectMany(p => p.DatasNaPagina)
+            .ToHashSet());
 }

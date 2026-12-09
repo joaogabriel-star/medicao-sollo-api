@@ -195,4 +195,103 @@ public sealed class SituacaoDocumentosTests
         SituacaoDocumentos.ListaDias([new DateOnly(2026, 10, 30), Nov(2)]).ShouldBe("30/10 e 02/11");
         SituacaoDocumentos.ListaDias([Nov(6), Nov(4), Nov(4)]).ShouldBe("04 e 06/11");
     }
+
+    // ---------------------------------------------------- PUT sem datas: ligação na hora (coordenação, 09/12)
+
+    private static readonly IReadOnlySet<DiaMes> SemDatas = new HashSet<DiaMes>();
+
+    [Fact]
+    public void Confirmar_sem_datas_liga_o_periodo_livre_e_o_dia_vira_Comprovado_na_hora()
+    {
+        var pagina = new PaginaAnexa(Competencia, Pdf, 300, 300); // o processamento não ligou a nenhum dia
+        var ocorrencias = new[] { Ausencia(4), Ausencia(5) };
+        Situacoes(SituacaoDocumentos.Calcular(ocorrencias, [pagina])).ShouldAllBe(s => s == SituacaoDocumento.SemDocumento);
+
+        pagina.Confirmar(Ana, TipoAnexo.AtestadoMedico, Fiscal, Agora);
+        var ligadas = SituacaoDocumentos.LigarAoConfirmar(pagina, SemDatas, ocorrencias, []);
+
+        ligadas.Select(o => o.DataInicio).ToArray().ShouldBe(new[] { Nov(4), Nov(5) });
+        Situacoes(SituacaoDocumentos.Calcular(ocorrencias, [pagina])).ShouldAllBe(s => s == SituacaoDocumento.Comprovado);
+    }
+
+    [Fact]
+    public void Confirmar_sem_datas_prefere_o_periodo_com_a_data_escrita_na_pagina()
+    {
+        var pagina = Confirmada(300, tipo: TipoAnexo.AtestadoMedico);
+        var ocorrencias = new[] { Ausencia(4), Ausencia(18) };
+
+        SituacaoDocumentos.LigarAoConfirmar(pagina, new HashSet<DiaMes> { new(18, 11) }, ocorrencias, [])
+            .ShouldHaveSingleItem().DataInicio.ShouldBe(Nov(18));
+        ocorrencias[0].PaginaAnexaId.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Confirmar_sem_datas_nao_mexe_em_dia_ja_comprovado_nem_em_tipo_incompativel()
+    {
+        var outra = Confirmada(280, tipo: TipoAnexo.AtestadoMedico);
+        var comprovado = Ausencia(4, ligada: outra);
+        var declaracao = Ausencia(18, TipoOcorrencia.DeclaracaoComparecimento);
+        var pagina = Confirmada(300, tipo: TipoAnexo.AtestadoMedico);
+
+        SituacaoDocumentos.LigarAoConfirmar(pagina, SemDatas, [comprovado, declaracao], [outra]).ShouldBeEmpty();
+        comprovado.PaginaAnexaId.ShouldBe(outra.Id);
+        declaracao.PaginaAnexaId.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Confirmar_sem_datas_toma_o_dia_cuja_pagina_ligada_mudou_de_dono()
+    {
+        var antiga = Confirmada(280, dono: Bruno); // ligada à Ana no processamento, depois trocada para o Bruno
+        var dia = Ausencia(4, ligada: antiga);
+        var pagina = Confirmada(300);
+
+        SituacaoDocumentos.LigarAoConfirmar(pagina, SemDatas, [dia], [antiga]).ShouldHaveSingleItem();
+        dia.PaginaAnexaId.ShouldBe(pagina.Id);
+    }
+
+    [Fact]
+    public void Pagina_ja_ligada_pelo_processamento_nao_e_reaproveitada_em_outro_periodo()
+    {
+        var pagina = Sugerida(300);
+        var ocorrencias = new[] { Ausencia(4, ligada: pagina), Ausencia(18) };
+        pagina.Confirmar(Ana, null, Fiscal, Agora);
+
+        SituacaoDocumentos.LigarAoConfirmar(pagina, SemDatas, ocorrencias, [pagina]).ShouldBeEmpty();
+        ocorrencias[1].PaginaAnexaId.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Confirmar_sem_datas_nao_aplica_a_dispensa()
+    {
+        // A dispensa muda o tratamento e a glosa: só o processamento a aplica.
+        var abono = Ausencia(4, TipoOcorrencia.Abono);
+        var email = Confirmada(300, tipo: TipoAnexo.EmailDispensa);
+
+        SituacaoDocumentos.LigarAoConfirmar(email, new HashSet<DiaMes> { new(4, 11) }, [abono], []).ShouldHaveSingleItem();
+        abono.Tratamento.ShouldBe(Tratamento.SemCobertura);
+    }
+
+    [Fact]
+    public void Pagina_com_datas_ou_descartada_nao_passa_pela_ligacao_automatica()
+    {
+        var comDatas = Confirmada(300, dias: [4]);
+        var descartada = new PaginaAnexa(Competencia, Pdf, 301, 301);
+        descartada.Descartar(Fiscal, Agora);
+        var dia = Ausencia(4);
+
+        SituacaoDocumentos.LigarAoConfirmar(comDatas, SemDatas, [dia], []).ShouldBeEmpty();
+        SituacaoDocumentos.LigarAoConfirmar(descartada, SemDatas, [dia], []).ShouldBeEmpty();
+        dia.PaginaAnexaId.ShouldBeNull();
+    }
+
+    // ---------------------------------------------------- anexo avulso: tipo compatível (coordenação, 09/12)
+
+    [Fact]
+    public void Anexo_avulso_de_outro_tipo_nao_comprova_o_dia()
+    {
+        var dias = SituacaoDocumentos.Calcular([Ausencia(4)], [],
+            [new AnexoAvulso(Guid.NewGuid(), Ana, Nov(4), TipoAnexo.DeclaracaoComparecimento)]);
+
+        dias.ShouldHaveSingleItem().Situacao.ShouldBe(SituacaoDocumento.SemDocumento);
+    }
 }

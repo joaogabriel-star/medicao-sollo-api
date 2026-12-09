@@ -132,11 +132,47 @@ public sealed class DocumentosPorColaboradorApiTests(ApiFixture fixture)
         log.Detalhes.ShouldNotBeNull();
         log.Detalhes.ShouldContain(b.Dia(6).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
 
-        // Sem datas, volta ao vínculo automático (que, até reprocessar, não ligou a pág. 301 a nenhum dia).
+        // Sem datas, volta ao vínculo automático, que já roda no PUT (09/12): o dia 06 é o único livre de Alfa.
         (await fiscal.PutAsJsonAsync(RotaPagina(b, b.Pagina301), new { colaboradorId = b.AlfaId, tipoAnexo = "AtestadoMedico", descartar = false }))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
         (await fixture.NoBancoAsync(db => db.PaginasAnexas.AsNoTracking().SingleAsync(p => p.Id == b.Pagina301))).Datas.ShouldBeEmpty();
-        (await ListarAsync(fiscal, b)).Single(i => i.Colaborador.Id == b.AlfaId).Dias[2].Situacao.ShouldBe(SituacaoDocumento.SemDocumento);
+        var depois = (await ListarAsync(fiscal, b)).Single(i => i.Colaborador.Id == b.AlfaId);
+        depois.Dias[2].Situacao.ShouldBe(SituacaoDocumento.Comprovado);
+        depois.Dias[0].Situacao.ShouldBe(SituacaoDocumento.Sugerido);
+    }
+
+    [FactSkipSemBanco]
+    public async Task Confirmar_sem_datas_pagina_que_o_processamento_nao_ligou_comprova_na_hora()
+    {
+        var b = await PrepararAsync("2072-06", 6);
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+        (await ListarAsync(fiscal, b)).Single(i => i.Colaborador.Id == b.BetaId).Dias.Single().Situacao
+            .ShouldBe(SituacaoDocumento.SemDocumento);
+
+        // A pág. 301 (sem sugestão, não ligada) é o atestado de Beta. O PDF fictício não está no armazenamento: o vínculo
+        // segue sem as datas escritas na página (primeiro período livre de tipo compatível).
+        var resposta = await fiscal.PutAsJsonAsync(RotaPagina(b, b.Pagina301),
+            new { colaboradorId = b.BetaId, tipoAnexo = "AtestadoMedico", descartar = false });
+
+        resposta.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await resposta.Content.ReadFromJsonAsync<PaginaAnexaDto>(ApiFixture.Json))!.Datas.ToArray().ShouldBe(new[] { b.Dia(10) });
+        var beta = (await ListarAsync(fiscal, b)).Single(i => i.Colaborador.Id == b.BetaId);
+        beta.Dias.Single().Situacao.ShouldBe(SituacaoDocumento.Comprovado);
+        beta.Dias.Single().PaginaAnexaIds.ToArray().ShouldBe(new[] { b.Pagina301 });
+        beta.Contagens.ShouldBe(new ContagensDocumentosDto(1, 0, 0));
+
+        // A ligação fica no banco e no LogAcesso (só a data).
+        (await fixture.NoBancoAsync(db => db.Ocorrencias.AsNoTracking().SingleAsync(o => o.ColaboradorId == b.BetaId)))
+            .PaginaAnexaId.ShouldBe(b.Pagina301);
+        var log = await fixture.NoBancoAsync(db => db.LogsAcesso.AsNoTracking()
+            .Where(l => l.EntidadeId == b.Pagina301.ToString()).OrderByDescending(l => l.Em).FirstAsync());
+        log.Detalhes!.ShouldContain("diasLigados");
+        log.Detalhes.ShouldContain(b.Dia(10).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+
+        // A página de um tipo que não serve ao atestado não liga nada.
+        var outra = await fiscal.PutAsJsonAsync(RotaPagina(b, b.Pagina300),
+            new { colaboradorId = b.BetaId, tipoAnexo = "DeclaracaoComparecimento", descartar = false });
+        (await outra.Content.ReadFromJsonAsync<PaginaAnexaDto>(ApiFixture.Json))!.Datas.ShouldBeEmpty();
     }
 
     [FactSkipSemBanco]

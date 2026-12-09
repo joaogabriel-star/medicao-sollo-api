@@ -221,10 +221,16 @@ tests/MedicaoSollo.Tests/
   `Infrastructure/Conferencia/SituacaoDocumentos.cs` (puro): parte do vínculo do último processamento
   (`Ocorrencia.PaginaAnexaId`) e aplica o estado ATUAL das páginas. Comprovado = página confirmada do colaborador com
   `datas` que incluem o dia, ou a página ligada ainda dele e confirmada, ou (compensação) qualquer acordo confirmado dele,
-  ou anexo avulso (`TipoArquivo.Anexo`) com a data; Sugerido = a página ligada só sugerida; senão SemDocumento.
+  ou anexo avulso (`TipoArquivo.Anexo`) com a data e tipo compatível (`AnexoAvulso.Comprova`: vazio ou igual ao exigido);
+  Sugerido = a página ligada só sugerida; senão SemDocumento.
   Dia entra se `SituacaoDocumentos.ExigeDocumento` (abono só sem cobertura ou com dispensa). Resumo sem nome.
-  Página confirmada sem `datas` que o processamento não ligou só comprova depois de reprocessar (as datas escritas na
-  página só existem em memória).
+- Anexo avulso na R08 (coordenação 09/12): o processamento passa os avulsos em `EntradaRegras.Avulsos`; o dia comprovado
+  assim sai das datas da R08 (sem dia restante, sem R08). Não vale para a R02 (abono depende da dispensa) nem para a R04.
+- PUT sem `datas` (coordenação 09/12): `SituacaoDocumentos.LigarAoConfirmar` liga a página aos dias do dono sem documento
+  válido, com o `VinculadorAnexos.Ligar(..., aplicarDispensa: false)` (a dispensa muda a glosa: só no processamento).
+  As datas escritas nas páginas do item vêm de `ILeitorArquivosProcessamento.LerDatasPaginasAsync` (lê só essas páginas,
+  em memória); PDF ausente ou ilegível = sem datas. Página já ligada a um dia do dono não é reaproveitada.
+  `LogAcesso.Detalhes` leva `diasLigados`. `descartar` com `datas` = 400 (confirmado pela coordenação).
 - `PaginaAnexa.Datas` e `DecisaoPaginaAnexa.Datas` (jsonb, vazio = automático): o PUT com `datas` grava as duas;
   `DecisoesPaginas` parte o item quando as datas divergem; `VinculadorAnexos` liga exatamente esses dias (qualquer tipo)
   e tira a página do automático. PUT: `datas` com `descartar` → 400; data sem ocorrência do colaborador que exija

@@ -2,11 +2,22 @@ using System.Globalization;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Importacao;
 using MedicaoSollo.Domain.Medicao;
+using MedicaoSollo.Infrastructure.Importacao.Ponto;
 
 namespace MedicaoSollo.Infrastructure.Conferencia;
 
-/// <summary>"Outro documento" enviado avulso (ArquivoImportado do tipo Anexo) com colaborador e data.</summary>
-public sealed record AnexoAvulso(Guid Id, Guid ColaboradorId, DateOnly Data);
+/// <summary>"Outro documento" enviado avulso (ArquivoImportado do tipo Anexo) com colaborador, data e tipo.</summary>
+public sealed record AnexoAvulso(Guid Id, Guid ColaboradorId, DateOnly Data, TipoAnexo? Tipo = null)
+{
+    /// <summary>
+    /// Comprova o dia da ocorrência (coordenação, 09/12): mesmo colaborador, mesma data e tipo compatível (vazio ou igual
+    /// ao exigido, a regra do <see cref="VinculadorAnexos"/>). No processamento, só a R08 usa: abono (R02) depende do
+    /// e-mail virar dispensa e compensação (R04) do acordo, que seguem pelas páginas do PDF.
+    /// </summary>
+    public bool Comprova(Ocorrencia o, DateOnly data) =>
+        ColaboradorId == o.ColaboradorId && Data == data &&
+        o.DocumentoExigido is { } exigido && (Tipo is null || Tipo == exigido);
+}
 
 /// <summary>Um dia que exige documento, com a situação calculada na leitura (docs/02 3.5-A, v0.8).</summary>
 public sealed record DiaDocumento(
@@ -25,11 +36,12 @@ public sealed record DiaDocumento(
 /// que excluam o dia: confirmada → <c>Comprovado</c>; só sugerida → <c>Sugerido</c>;</item>
 /// <item>compensação: qualquer página confirmada como <c>AcordoCompensacao</c> do colaborador comprova (mesmo critério
 /// da R04);</item>
-/// <item>"Outros documentos" (anexo avulso do colaborador com a data do dia) → <c>Comprovado</c>;</item>
+/// <item>"Outros documentos" (anexo avulso do colaborador com a data do dia e tipo compatível,
+/// <see cref="AnexoAvulso.Comprova"/>; o mesmo critério da R08) → <c>Comprovado</c>;</item>
 /// <item>nada disso → <c>SemDocumento</c>.</item>
 /// </list>
-/// Página confirmada SEM <c>datas</c> que o processamento não ligou a nenhum dia só passa a comprovar no próximo
-/// processamento (o vínculo automático usa as datas escritas na página, que só existem em memória).
+/// Página confirmada SEM <c>datas</c> que o processamento não ligou a nenhum dia é ligada no próprio PUT
+/// (<see cref="LigarAoConfirmar"/>, coordenação 09/12), com as datas escritas na página lidas do PDF só em memória.
 /// </summary>
 public static class SituacaoDocumentos
 {
@@ -51,6 +63,8 @@ public static class SituacaoDocumentos
             .GroupBy(p => p.ColaboradorId!.Value)
             .ToDictionary(g => g.Key, g => g.OrderBy(p => p.PaginaInicial).ToList());
         var anexos = (avulsos ?? Enumerable.Empty<AnexoAvulso>()).ToLookup(a => (a.ColaboradorId, a.Data));
+        List<Guid> AvulsosQueComprovam(Ocorrencia o, DateOnly data) =>
+            anexos[(o.ColaboradorId, data)].Where(a => a.Comprova(o, data)).Select(a => a.Id).ToList();
 
         var porDia = new List<DiaDocumento>();
         foreach (var o in ocorrencias.Where(ExigeDocumento))
@@ -58,7 +72,7 @@ public static class SituacaoDocumentos
             var doColaborador = confirmadas.GetValueOrDefault(o.ColaboradorId) ?? new List<PaginaAnexa>();
             for (var data = o.DataInicio; data <= o.DataFim; data = data.AddDays(1))
             {
-                porDia.Add(Dia(o, data, porId, doColaborador, anexos[(o.ColaboradorId, data)].Select(a => a.Id).ToList()));
+                porDia.Add(Dia(o, data, porId, doColaborador, AvulsosQueComprovam(o, data)));
             }
         }
 
@@ -105,6 +119,52 @@ public static class SituacaoDocumentos
         return new DiaDocumento(
             o.ColaboradorId, data, o.Tipo, o.Fracao, o.DocumentoExigido!.Value, situacao,
             comprovam.Concat(sugeridas).Distinct().ToList(), anexoIds);
+    }
+
+    /// <summary>
+    /// PUT sem <c>datas</c> (coordenação, 09/12): liga a página recém-confirmada aos dias do dono ainda sem documento
+    /// válido, com o mesmo vínculo automático do processamento (<see cref="VinculadorAnexos.Ligar"/>: tipo compatível,
+    /// primeiro o período com uma data escrita na página, senão o primeiro período livre; uma página, um período).
+    /// Assim o dia vira <c>Comprovado</c> na hora, sem reprocessar. Não aplica a dispensa (muda a glosa: fica para o
+    /// processamento). Nada muda se a página já estiver ligada a algum dia do dono, se tiver <c>datas</c> ou se não estiver
+    /// confirmada. Devolve as ocorrências que passaram a apontar para ela.
+    /// </summary>
+    /// <param name="datasNaPagina">Datas escritas nas páginas do item (lidas do PDF no PUT, só em memória).</param>
+    public static IReadOnlyList<Ocorrencia> LigarAoConfirmar(
+        PaginaAnexa pagina, IReadOnlySet<DiaMes> datasNaPagina, IReadOnlyList<Ocorrencia> ocorrencias,
+        IReadOnlyCollection<PaginaAnexa> paginas)
+    {
+        if (pagina.Status != StatusVinculo.Confirmado || pagina.ColaboradorId is not { } dono || pagina.Datas.Count > 0)
+        {
+            return [];
+        }
+
+        var porId = paginas.ToDictionary(p => p.Id);
+        porId[pagina.Id] = pagina;
+        var doDono = ocorrencias.Where(o => o.ColaboradorId == dono && o.DocumentoExigido is not null).ToList();
+        if (doDono.Any(o => o.PaginaAnexaId == pagina.Id))
+        {
+            return []; // já ligada pelo processamento: uma página não é reaproveitada por outro período
+        }
+
+        bool TemDocumentoValido(Ocorrencia o) =>
+            o.PaginaAnexaId is { } id && porId.TryGetValue(id, out var ligada) && LigacaoValida(ligada, dono, o.DataInicio);
+        var livres = doDono.Where(o => !TemDocumentoValido(o)).ToList();
+        var anteriores = livres.ToDictionary(o => o, o => o.PaginaAnexaId);
+        foreach (var o in livres)
+        {
+            o.PaginaAnexaId = null;
+        }
+
+        var candidato = new AnexoCandidato(pagina.Id, pagina.PaginaInicial, dono, true, pagina.TipoAnexo, datasNaPagina);
+        VinculadorAnexos.Ligar(livres, [candidato], aplicarDispensa: false);
+
+        foreach (var o in livres.Where(o => o.PaginaAnexaId != pagina.Id))
+        {
+            o.PaginaAnexaId = anteriores[o]; // quem não foi ligado fica como estava
+        }
+
+        return livres.Where(o => o.PaginaAnexaId == pagina.Id).ToList();
     }
 
     /// <summary>A página ligada no processamento ainda vale para o dia: dono atual = colaborador, não descartada e sem datas que excluam o dia.</summary>

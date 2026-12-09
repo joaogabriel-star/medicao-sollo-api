@@ -72,7 +72,12 @@ public static class VinculadorAnexos
 {
     public const int FolgaMaximaDias = 3;
 
-    public static ResultadoVinculoAnexos Ligar(IReadOnlyList<Ocorrencia> ocorrencias, IReadOnlyList<AnexoCandidato> anexos)
+    /// <param name="aplicarDispensa">
+    /// Falso no PUT da página (<see cref="SituacaoDocumentos.LigarAoConfirmar"/>): a dispensa muda o tratamento e a glosa,
+    /// então só o processamento a aplica.
+    /// </param>
+    public static ResultadoVinculoAnexos Ligar(
+        IReadOnlyList<Ocorrencia> ocorrencias, IReadOnlyList<AnexoCandidato> anexos, bool aplicarDispensa = true)
     {
         var porDono = anexos
             .GroupBy(a => a.ColaboradorId)
@@ -81,7 +86,7 @@ public static class VinculadorAnexos
         var dispensas = 0;
 
         // 1. Dispensa: e-mail confirmado com a data da ausência.
-        foreach (var o in ocorrencias.Where(o => o.ContaComoAusencia && o.Tratamento == Tratamento.SemCobertura))
+        foreach (var o in ocorrencias.Where(o => aplicarDispensa && o.ContaComoAusencia && o.Tratamento == Tratamento.SemCobertura))
         {
             var email = porDono.GetValueOrDefault(o.ColaboradorId)?
                 .FirstOrDefault(a => a.Confirmado && a.Tipo == TipoAnexo.EmailDispensa && a.Datas.Contains(DiaMes.De(o.DataInicio)));
