@@ -93,10 +93,32 @@ public sealed class PendenciasApiTests(ApiFixture fixture)
                      "\"secaoOficio\":3", "\"pontosImr\":5", "\"indicadorImr\":\"Cobertura\"", "\"glosaSugerida\":193.55",
                      "\"advertencia\":false", "\"cienteFiscal\":{", "\"interacoes\":[", "\"perfil\":\"Sollo\"", "\"cpfMascarado\"",
                      "\"criadaEm\"", "\"atualizadaEm\"",
+                     // v0.8 (D32)
+                     "\"natureza\":\"Comprovada\"",
+                     $"\"evidencias\":[{{\"arquivoId\":\"{ArquivoFicticio}\",\"pagina\":118,\"descricao\":", // o texto é conferido pelo DTO
                  })
         {
             json.ShouldContain(trecho);
         }
+    }
+
+    [FactSkipSemBanco]
+    public async Task Natureza_e_evidencias_no_dto_e_lista_vazia_sem_evidencia()
+    {
+        var b = await PrepararAsync("2095-11", 11);
+        using var sollo = await fixture.CriarClienteAutenticadoAsync("sollo@teste.local");
+
+        var lista = (await sollo.GetFromJsonAsync<List<PendenciaDto>>($"/api/v1/competencias/{b.CompetenciaId}/pendencias", ApiFixture.Json))!;
+
+        var r01 = lista.Single(p => p.Id == b.AlfaR01Dia5);
+        r01.Natureza.ShouldBe(NaturezaPendencia.Comprovada);
+        var evidencia = r01.Evidencias.ShouldHaveSingleItem();
+        (evidencia.ArquivoId, evidencia.Pagina, evidencia.Descricao).ShouldBe((ArquivoFicticio, 118, "Cartao de ponto, dia 05/11"));
+
+        // Gravadas sem escolher: a natureza do domínio (Esclarecimento) e a lista vazia, nunca null.
+        var manual = lista.Single(p => p.Id == b.Manual);
+        manual.Natureza.ShouldBe(NaturezaPendencia.Esclarecimento);
+        manual.Evidencias.ShouldBeEmpty();
     }
 
     [FactSkipSemBanco]
@@ -129,6 +151,9 @@ public sealed class PendenciasApiTests(ApiFixture fixture)
 
     // ---------- Apoio ----------
 
+    /// <summary>Id fictício do PDF nas evidências (jsonb, sem chave estrangeira).</summary>
+    private static readonly Guid ArquivoFicticio = Guid.Parse("0190a000-0000-7000-8000-000000000118");
+
     private sealed record Base(
         Guid CompetenciaId, Guid Alfa, Guid Beta, Guid AlfaR01Dia5, Guid AlfaR08Dia5, Guid AlfaR01Dia9, Guid BetaR11, Guid Manual);
 
@@ -160,6 +185,8 @@ public sealed class PendenciasApiTests(ApiFixture fixture)
             alfaR01Dia5.PontosImr = 5;
             alfaR01Dia5.IndicadorImr = IndicadorImr.Cobertura;
             alfaR01Dia5.GlosaSugerida = 193.55m;
+            alfaR01Dia5.Natureza = NaturezaPendencia.Comprovada;
+            alfaR01Dia5.Evidencias.Add(new EvidenciaPendencia { ArquivoId = ArquivoFicticio, Pagina = 118, Descricao = "Cartao de ponto, dia 05/11" });
             alfaR01Dia5.CienteFiscalPorId = fiscalId;
             alfaR01Dia5.CienteFiscalEm = DateTimeOffset.UtcNow;
             alfaR01Dia5.Interacoes.Add(new PendenciaInteracao

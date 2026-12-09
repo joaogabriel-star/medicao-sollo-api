@@ -12,6 +12,10 @@ namespace MedicaoSollo.Infrastructure.Conferencia.Regras;
 /// Distingue achados diferentes da mesma regra para o mesmo colaborador (R09 "a-mais" × "abaixo"; R14 "sem-cartao" ×
 /// "sem-linha"; R19 "calculo" × "tabela"). Entra na chave; nulo nas demais.
 /// </param>
+/// <param name="NaturezaDefinida">Só quando a regra decide caso a caso (R07); nulo = natureza padrão da regra.</param>
+/// <param name="Paginas">
+/// Evidências (v0.8): páginas do PDF de ponto que mostram o problema. O arquivo entra na reconciliação (o PDF é único).
+/// </param>
 public sealed record PendenciaGerada(
     RegraId Regra,
     string? Variante,
@@ -23,9 +27,13 @@ public sealed record PendenciaGerada(
     int? LinhaPlanilha = null,
     DadosPendencia? Dados = null,
     decimal? GlosaSugerida = null,
-    bool Advertencia = false)
+    bool Advertencia = false,
+    NaturezaPendencia? NaturezaDefinida = null,
+    IReadOnlyList<PaginaEvidencia>? Paginas = null)
 {
     public int SecaoOficio => CatalogoRegras.SecaoOficio(Regra);
+
+    public NaturezaPendencia Natureza => NaturezaDefinida ?? CatalogoRegras.NaturezaPadrao(Regra);
 
     public string Chave => ChavePendencia.Montar(Regra, Variante, ColaboradorId, CatalogoRegras.ChaveComDatas(Regra) ? Datas : Array.Empty<DateOnly>());
 }
@@ -61,17 +69,34 @@ public static class CatalogoRegras
         RegraId.R07 => 1,
         RegraId.R01 or RegraId.R10 => 3,
         RegraId.R11 or RegraId.R12 => 4,
-        _ => 2, // R02, R04, R05, R06, R08, R09, R13, R14, R15, R21; avisos R16, R19, R20
+        _ => 2, // R02, R04, R05, R06, R08, R09, R13, R14, R15, R21; avisos R16, R19, R20, R30
     };
 
     /// <summary>
-    /// Q4: por dia (R01, R05, R06, R12, R21) e por período contínuo (R02, R08, R10) levam as datas na chave;
+    /// Q4: por dia (R01, R05, R06, R12, R21, R30) e por período contínuo (R02, R08, R10) levam as datas na chave;
     /// por colaborador (R04 desde 08/12, R07, R09, R11, R13, R14, R15, R16, R19) não.
     /// </summary>
     public static bool ChaveComDatas(RegraId regra) => regra is
-        RegraId.R01 or RegraId.R05 or RegraId.R06 or RegraId.R12 or RegraId.R21 or
+        RegraId.R01 or RegraId.R05 or RegraId.R06 or RegraId.R12 or RegraId.R21 or RegraId.R30 or
         RegraId.R02 or RegraId.R08 or RegraId.R10;
+
+    /// <summary>
+    /// Natureza padrão (docs/02 seção 3.8, v0.8, D32). A R07 começa como indício (escolaridade presumida) e vira
+    /// <see cref="NaturezaPendencia.Comprovada"/> na própria regra quando a escolaridade cadastrada decide. O aviso R09
+    /// "faturado abaixo do ponto" segue a regra (o ponto mostra). Regras sem pendência própria (R03, R10, R17, R18) e a
+    /// manual sem escolha caem em <see cref="NaturezaPendencia.Esclarecimento"/>; a manual sempre traz a sua no POST.
+    /// </summary>
+    public static NaturezaPendencia NaturezaPadrao(RegraId regra) => regra switch
+    {
+        RegraId.R01 or RegraId.R09 or RegraId.R11 or RegraId.R12 or RegraId.R13 or RegraId.R19 or RegraId.R21
+            => NaturezaPendencia.Comprovada,
+        RegraId.R07 or RegraId.R16 or RegraId.R20 or RegraId.R30 => NaturezaPendencia.Indicio,
+        _ => NaturezaPendencia.Esclarecimento, // R02, R04, R05, R06, R08, R14, R15
+    };
 }
+
+/// <summary>Página do PDF de ponto que serve de evidência, com a descrição sem nome nem CPF.</summary>
+public sealed record PaginaEvidencia(int Pagina, string Descricao);
 
 /// <summary>Formatação dos textos padrão (pt-BR), igual em todas as regras.</summary>
 internal static class TextoPendencia
@@ -79,6 +104,9 @@ internal static class TextoPendencia
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
     public static string Data(DateOnly data) => data.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+
+    /// <summary>"14/11", para as descrições das evidências.</summary>
+    public static string DiaMes(DateOnly data) => data.ToString("dd/MM", CultureInfo.InvariantCulture);
 
     /// <summary>"03/11/2026", "03/11/2026 e 05/11/2026" ou "03/11/2026, 05/11/2026 e 06/11/2026".</summary>
     public static string Lista(IReadOnlyList<DateOnly> datas) =>

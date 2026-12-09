@@ -34,9 +34,14 @@ public static class RegrasDocumento
     public const string TituloR08 = "Atestado não localizado";
     public const string TituloR15 = "Documentação demissional";
 
+    /// <param name="cartoes">
+    /// Evidências (v0.8): o cartão com os dias; na R08, também a página sugerida (se houver). Nulo = sem evidências.
+    /// </param>
     public static IEnumerable<PendenciaGerada> Gerar(
-        IEnumerable<Ocorrencia> ocorrencias, IReadOnlyDictionary<Guid, AnexoResumo> anexos, IReadOnlySet<Guid> medidos)
+        IEnumerable<Ocorrencia> ocorrencias, IReadOnlyDictionary<Guid, AnexoResumo> anexos, IReadOnlySet<Guid> medidos,
+        IndiceCartoes? cartoes = null)
     {
+        cartoes ??= IndiceCartoes.Vazio;
         var relevantes = ocorrencias
             .Where(o => o.DocumentoExigido is not null && medidos.Contains(o.ColaboradorId))
             .Where(o => o.DocumentoExigido != TipoAnexo.EmailDispensa || o.Tratamento == Tratamento.SemCobertura)
@@ -57,27 +62,34 @@ public static class RegrasDocumento
                 }
 
                 var datas = periodo.SelectMany(Dias).Distinct().Order().ToList();
-                var nota = Nota(paginas.FirstOrDefault(p => p is { Confirmado: false }));
+                var sugerida = paginas.FirstOrDefault(p => p is { Confirmado: false });
+                var nota = Nota(sugerida);
                 var quando = Periodo(datas);
+                var doCartao = cartoes.Evidencias(grupo.Key.ColaboradorId, datas);
 
                 yield return documento == TipoAnexo.EmailDispensa
                     ? new PendenciaGerada(
                         RegraId.R02, null, Severidade.Pendencia, grupo.Key.ColaboradorId, datas, TituloR02,
-                        $"Abono {quando} sem cobertura e sem o e-mail da chefia imediata com a data da dispensa.{nota}")
+                        $"Abono {quando} sem cobertura e sem o e-mail da chefia imediata com a data da dispensa.{nota}",
+                        Paginas: doCartao)
                     : new PendenciaGerada(
                         RegraId.R08, null, Severidade.Pendencia, grupo.Key.ColaboradorId, datas, TituloR08,
-                        $"Ocorrência {quando} sem o documento exigido anexado ({Documento(documento)}).{nota}");
+                        $"Ocorrência {quando} sem o documento exigido anexado ({Documento(documento)}).{nota}",
+                        Paginas: sugerida is null
+                            ? doCartao
+                            : [.. doCartao, new PaginaEvidencia(sugerida.PaginaInicial, DescricaoSugerida)]);
             }
         }
 
-        foreach (var r04 in R04(relevantes.Where(o => o.DocumentoExigido == TipoAnexo.AcordoCompensacao), anexos))
+        foreach (var r04 in R04(relevantes.Where(o => o.DocumentoExigido == TipoAnexo.AcordoCompensacao), anexos, cartoes))
         {
             yield return r04;
         }
     }
 
     /// <summary>R04, uma por colaborador: comprovada por qualquer autorização de compensação CONFIRMADA dele no mês.</summary>
-    private static IEnumerable<PendenciaGerada> R04(IEnumerable<Ocorrencia> compensacoes, IReadOnlyDictionary<Guid, AnexoResumo> anexos)
+    private static IEnumerable<PendenciaGerada> R04(
+        IEnumerable<Ocorrencia> compensacoes, IReadOnlyDictionary<Guid, AnexoResumo> anexos, IndiceCartoes cartoes)
     {
         foreach (var grupo in compensacoes.GroupBy(o => o.ColaboradorId).OrderBy(g => g.Min(o => o.DataInicio)))
         {
@@ -96,9 +108,13 @@ public static class RegrasDocumento
             yield return new PendenciaGerada(
                 RegraId.R04, null, Severidade.Pendencia, grupo.Key, datas, TituloR04,
                 $"Compensação {(datas.Count == 1 ? "em" : "nos dias")} {TextoPendencia.Lista(datas)} sem o e-mail da chefia " +
-                $"autorizando a compensação das horas.{Nota(sugerida)}");
+                $"autorizando a compensação das horas.{Nota(sugerida)}",
+                Paginas: cartoes.Evidencias(grupo.Key, datas));
         }
     }
+
+    /// <summary>Descrição da página só sugerida na evidência da R08 (sem nome).</summary>
+    public const string DescricaoSugerida = "Página sugerida, aguardando confirmação na T03";
 
     private static List<AnexoResumo?> Paginas(IEnumerable<Ocorrencia> ocorrencias, IReadOnlyDictionary<Guid, AnexoResumo> anexos) =>
         ocorrencias.Select(o => o.PaginaAnexaId is { } id ? anexos.GetValueOrDefault(id) : null).ToList();

@@ -29,7 +29,7 @@ public sealed class ProcessamentoApiTests(ApiFixture fixture)
     public async Task Fiscal_processa_e_o_resultado_aparece_no_detalhe_e_na_auditoria()
     {
         var mes = MesCompetencia.De(2091, 1);
-        var (competenciaId, _) = await PrepararAsync(mes);
+        var (competenciaId, arquivos) = await PrepararAsync(mes);
         await using var api = ApiComLeitor(Leitor(mes, 10));
         using var fiscal = await api.ClienteAsync("fiscal@teste.local");
 
@@ -44,8 +44,16 @@ public sealed class ProcessamentoApiTests(ApiFixture fixture)
         // Etapa 3a, passo 5: primeira execução, tudo o que as regras acharam é novo e está gravado.
         (r.Pendencias.Mantidas, r.Pendencias.ResolvidasPorReprocessamento).ShouldBe((0, 0));
         r.Pendencias.PorRegra.Values.Sum().ShouldBe(r.Pendencias.Novas);
-        (await fixture.NoBancoAsync(db => db.Pendencias.CountAsync(p => p.CompetenciaId == competenciaId)))
-            .ShouldBe(r.Pendencias.Novas);
+        var gravadas = await fixture.NoBancoAsync(db => db.Pendencias.AsNoTracking().Where(p => p.CompetenciaId == competenciaId).ToListAsync());
+        gravadas.Count.ShouldBe(r.Pendencias.Novas);
+
+        // Etapa 3c, passo 1 (v0.8): natureza padrão gravada e evidências sempre no PDF deste processamento.
+        // Beta tem cartão e não tem linha na planilha: R14 "sem-linha", que aponta o cartão dele.
+        gravadas.ShouldContain(p => p.Regra == RegraId.R14 && p.Evidencias.Count == 1);
+        gravadas.Where(p => p.Regra != RegraId.R07)
+            .ShouldAllBe(p => p.Natureza == MedicaoSollo.Infrastructure.Conferencia.Regras.CatalogoRegras.NaturezaPadrao(p.Regra));
+        gravadas.SelectMany(p => p.Evidencias).ShouldAllBe(e => e.ArquivoId == arquivos.Pdf && e.Pagina > 0 && e.Descricao != "");
+        gravadas.Where(p => p.Regra is RegraId.R09 or RegraId.R19 or RegraId.R15).ShouldAllBe(p => p.Evidencias.Count == 0);
 
         var nomeFiscal = await fixture.NoBancoAsync(db => db.Usuarios.Where(u => u.Email == "fiscal@teste.local").Select(u => u.Nome).SingleAsync());
         r.ExecutadoPor.ShouldBe(nomeFiscal);

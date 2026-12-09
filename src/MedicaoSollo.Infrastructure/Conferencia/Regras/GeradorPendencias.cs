@@ -40,29 +40,31 @@ public static class GeradorPendencias
 {
     public static IReadOnlyList<PendenciaGerada> Gerar(EntradaRegras e)
     {
+        var cartoes = e.Cartoes ?? Array.Empty<CartaoRegras>();
+        var indice = new IndiceCartoes(cartoes); // evidências (v0.8)
         var geradas = new List<PendenciaGerada>();
         foreach (var linha in e.Linhas.OrderBy(l => l.Linha.LinhaPlanilha))
         {
-            geradas.AddRange(RegraR01.Gerar(linha, e.Mes.DiasNoMes, e.Dispensas.GetValueOrDefault(linha.Linha.ColaboradorId)));
+            geradas.AddRange(RegraR01.Gerar(linha, e.Mes.DiasNoMes, e.Dispensas.GetValueOrDefault(linha.Linha.ColaboradorId), indice));
             geradas.AddRange(RegraR09.Gerar(linha));
             geradas.AddRange(RegraR14.SemCartao(linha));
             geradas.AddRange(RegraR19.Gerar(linha));
         }
 
-        geradas.AddRange(RegrasCobertura.Gerar(e.AchadosCobertura));
+        geradas.AddRange(RegrasCobertura.Gerar(e.AchadosCobertura, indice));
         geradas.AddRange(RegraR14.SemLinha(e.CartoesSemLinha));
 
         var medidos = e.Linhas.Select(l => l.Linha.ColaboradorId).ToHashSet();
         geradas.AddRange(RegrasDocumento.Gerar(
-            e.Ocorrencias ?? Array.Empty<Ocorrencia>(), e.Anexos ?? new Dictionary<Guid, AnexoResumo>(), medidos));
+            e.Ocorrencias ?? Array.Empty<Ocorrencia>(), e.Anexos ?? new Dictionary<Guid, AnexoResumo>(), medidos, indice));
         geradas.AddRange(RegrasDocumento.R15(e.Desligamentos ?? Array.Empty<Desligamento>(), e.ComTrct ?? new HashSet<Guid>()));
 
-        var cartoes = e.Cartoes ?? Array.Empty<CartaoRegras>();
         var cargos = e.Cargos ?? Array.Empty<Cargo>();
         geradas.AddRange(RegrasCartao.Gerar(cartoes, medidos));
         geradas.AddRange(RegraR16.Gerar(e.Linhas, e.Lancamentos ?? Array.Empty<LancamentoPlanilha>(), cartoes, cargos));
         geradas.AddRange(RegraR07.Gerar(
-            e.Coberturas ?? Array.Empty<Cobertura>(), e.Linhas, cargos, e.Escolaridades ?? new Dictionary<Guid, Escolaridade>(), e.CargosCadastro));
+            e.Coberturas ?? Array.Empty<Cobertura>(), e.Linhas, cargos, e.Escolaridades ?? new Dictionary<Guid, Escolaridade>(),
+            e.CargosCadastro, indice));
 
         return geradas.DistinctBy(g => g.Chave).ToList();
     }

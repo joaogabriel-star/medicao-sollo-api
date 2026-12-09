@@ -177,7 +177,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         var existentes = await db.Pendencias
             .Where(p => p.CompetenciaId == competencia.Id && p.ChaveIdentidade != null)
             .ToListAsync(ct);
-        var pendencias = ReconciliadorPendencias.Reconciliar(competencia.Id, existentes, geradas, agora);
+        var pendencias = ReconciliadorPendencias.Reconciliar(competencia.Id, existentes, geradas, agora, pdf.Id);
         db.Pendencias.AddRange(pendencias.Novas);
 
         // Passo 8: IMR automático (C06). As pendências levam o indicador e os pontos; os itens automáticos são refeitos.

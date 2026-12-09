@@ -1582,6 +1582,13 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("date[]")
                         .HasColumnName("datas");
 
+                    b.Property<string>("Evidencias")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("evidencias")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<decimal?>("GlosaSugerida")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -1595,6 +1602,12 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.Property<int?>("LinhaPlanilha")
                         .HasColumnType("integer")
                         .HasColumnName("linha_planilha");
+
+                    b.Property<string>("Natureza")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("natureza");
 
                     b.Property<int?>("PontosImr")
                         .HasColumnType("integer")

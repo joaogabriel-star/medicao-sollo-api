@@ -37,32 +37,35 @@ public static class RegrasCartao
             {
                 yield return new PendenciaGerada(
                     RegraId.R11, null, Severidade.Pendencia, colaborador, [], TituloR11,
-                    $"Saldo de horas do mês diferente de zero no cartão de ponto (pág. {primeiro.Pagina}): {Horas(saldo)}.");
+                    $"Saldo de horas do mês diferente de zero no cartão de ponto (pág. {primeiro.Pagina}): {Horas(saldo)}.",
+                    Paginas: [new PaginaEvidencia(primeiro.Pagina, "Cartão de ponto, saldo do mês")]);
             }
 
             var semIntervalo = porPagina
-                .SelectMany(c => c.Dias)
-                .Where(d => d.CargaMinutos == CargaComIntervaloMinutos && d.Batidas.Count == 2)
-                .Select(d => d.Data)
-                .Distinct()
-                .Order()
+                .SelectMany(c => c.Dias.Select(d => (c.Pagina, Dia: d)))
+                .Where(x => x.Dia.CargaMinutos == CargaComIntervaloMinutos && x.Dia.Batidas.Count == 2)
+                .DistinctBy(x => x.Dia.Data)
+                .OrderBy(x => x.Dia.Data)
                 .ToList();
             for (var i = 0; i < semIntervalo.Count; i++)
             {
                 var n = i + 1;
                 var advertencia = n >= OcorrenciaQueAdverte;
+                var data = semIntervalo[i].Dia.Data;
                 yield return new PendenciaGerada(
-                    RegraId.R12, null, Severidade.Pendencia, colaborador, [semIntervalo[i]], TituloR12,
-                    $"Em {TextoPendencia.Data(semIntervalo[i])}, jornada de 8 horas com só 2 marcações (sem registro do intervalo)." +
+                    RegraId.R12, null, Severidade.Pendencia, colaborador, [data], TituloR12,
+                    $"Em {TextoPendencia.Data(data)}, jornada de 8 horas com só 2 marcações (sem registro do intervalo)." +
                     (advertencia ? $" É a {n}ª no mês: advertência." : ""),
-                    Advertencia: advertencia);
+                    Advertencia: advertencia,
+                    Paginas: [new PaginaEvidencia(semIntervalo[i].Pagina, IndiceCartoes.Descrever(IndiceCartoes.Cartao, [data]))]);
             }
 
             if (porPagina.FirstOrDefault(c => !c.Assinado) is { } semAssinatura)
             {
                 yield return new PendenciaGerada(
                     RegraId.R13, null, Severidade.Pendencia, colaborador, [], TituloR13,
-                    $"Cartão de ponto da pág. {semAssinatura.Pagina} sem a linha de assinatura digital.");
+                    $"Cartão de ponto da pág. {semAssinatura.Pagina} sem a linha de assinatura digital.",
+                    Paginas: [new PaginaEvidencia(semAssinatura.Pagina, "Cartão de ponto sem assinatura")]);
             }
         }
     }

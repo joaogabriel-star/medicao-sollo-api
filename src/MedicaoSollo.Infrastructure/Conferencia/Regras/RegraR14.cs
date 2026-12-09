@@ -8,6 +8,7 @@ public sealed record CartaoSemLinha(Guid ColaboradorId, int Pagina);
 /// <summary>
 /// R14 (P, Q1; uma por colaborador): "ponto ausente" = linha da medição sem cartão no PDF (os dias ficam como a
 /// planilha lançou, sem R09); "colaborador não medido" = cartão sem linha na planilha.
+/// Evidências (v0.8): "sem-linha" aponta o cartão; "sem-cartao" é da planilha e vem com a lista vazia.
 /// </summary>
 public static class RegraR14
 {
@@ -34,5 +35,6 @@ public static class RegraR14
             .OrderBy(c => c.Pagina)
             .Select(c => new PendenciaGerada(
                 RegraId.R14, "sem-linha", Severidade.Pendencia, c.ColaboradorId, [], TituloSemLinha,
-                $"Cartão de ponto da pág. {c.Pagina} sem linha correspondente na planilha."));
+                $"Cartão de ponto da pág. {c.Pagina} sem linha correspondente na planilha.",
+                Paginas: [new PaginaEvidencia(c.Pagina, IndiceCartoes.Cartao)]));
 }

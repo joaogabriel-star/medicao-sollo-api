@@ -23,7 +23,8 @@ public static class RegraR07
 
     public static IEnumerable<PendenciaGerada> Gerar(
         IEnumerable<Cobertura> coberturas, IEnumerable<LinhaConferida> linhas, IReadOnlyList<Cargo> cargos,
-        IReadOnlyDictionary<Guid, Escolaridade> escolaridades, IReadOnlyDictionary<Guid, Guid>? cargosCadastro = null)
+        IReadOnlyDictionary<Guid, Escolaridade> escolaridades, IReadOnlyDictionary<Guid, Guid>? cargosCadastro = null,
+        IndiceCartoes? cartoes = null)
     {
         var cargoDaLinha = linhas.GroupBy(l => l.Linha.ColaboradorId).ToDictionary(g => g.Key, g => g.First().Linha.CargoId);
         var cargoPorId = cargos.ToDictionary(c => c.Id);
@@ -60,9 +61,19 @@ public static class RegraR07
             yield return new PendenciaGerada(
                 RegraId.R07, null, Severidade.Pendencia, g.Key, datas, Titulo,
                 $"Cobertura de posto de {nomesCargos} em {TextoPendencia.Lista(datas)} por colaborador com escolaridade " +
-                $"{Rotulo(doSubstituto)}{(presumida ? " (a exigida pelo cargo dele)" : "")}, inferior à exigida ({Rotulo(exigida)}).");
+                $"{Rotulo(doSubstituto)}{(presumida ? " (a exigida pelo cargo dele)" : "")}, inferior à exigida ({Rotulo(exigida)}).",
+                NaturezaDefinida: Natureza(doSubstituto, presumida),
+                Paginas: (cartoes ?? IndiceCartoes.Vazio).Evidencias(g.Key, datas));
         }
     }
+
+    /// <summary>
+    /// v0.8 (D32, coordenação 08/12): <see cref="NaturezaPendencia.Comprovada"/> só quando a escolaridade usada é a
+    /// CADASTRADA e está acima de Médio. Médio pode ser "não informado" (o cadastro ainda não distingue), então fica
+    /// <see cref="NaturezaPendencia.Indicio"/>, assim como a escolaridade presumida pelo cargo.
+    /// </summary>
+    public static NaturezaPendencia Natureza(Escolaridade usada, bool presumida) =>
+        !presumida && usada > Escolaridade.Medio ? NaturezaPendencia.Comprovada : NaturezaPendencia.Indicio;
 
     public static string Rotulo(Escolaridade e) => e switch
     {

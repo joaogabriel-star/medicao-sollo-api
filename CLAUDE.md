@@ -235,6 +235,12 @@ tests/MedicaoSollo.Tests/
   batida (Q24, Q27.2) já viram dia de ausência no `AvaliadorDias` e caem na R01; o atestado sai na R08.
 - Seção do ofício pelo mapa da seção 3.8 (08/12): R14 na seção 2; avisos R16, R19 e R20 também 2 (só entram no ofício
   promovidos a pendência manual). O ofício leva só severidade Pendência.
+- Natureza (v0.8, D32): `CatalogoRegras.NaturezaPadrao` segue a tabela da seção 3.8; a regra só a define caso a caso
+  (`NaturezaDefinida`) na R07: `Comprovada` só com escolaridade CADASTRADA acima de Médio; presumida ou Médio = `Indicio`.
+- Evidências (v0.8): as regras devolvem `PaginaEvidencia` (página + descrição sem nome, "Cartão de ponto, dia 14/11"),
+  com a página do cartão pelo `IndiceCartoes` (o cartão que tem o dia); o reconciliador grava `EvidenciaPendencia` com
+  o id do PDF do processamento (único, Q31). Regras da planilha (R09, R19, R14 sem-cartao, R15) vêm com a lista vazia.
+  Natureza e evidências são conteúdo da regra: o reprocessamento as atualiza.
 
 ## IMR (etapa 3a, passo 6)
 
@@ -282,6 +288,9 @@ tests/MedicaoSollo.Tests/
   (o login bem-sucedido é gravado pelo próprio `AuthController`).
 - **Controle de concorrência** (token de concorrência, p. ex. `xmin` do Postgres) em `Competencia` e `Pendencia`,
   para duas pessoas não decidirem sobre o mesmo item ao mesmo tempo.
+- **Escolaridade "não informada" × "Médio"** (etapa 3c, coordenação 08/12): `QualificacoesColaborador.Escolaridade`
+  tem padrão Médio, então o cadastro não distingue as duas. Enquanto isso, a R07 com Médio no cadastro fica `Indicio`.
+  Quando o cadastro ganhar o "não informado", rever `RegraR07.Natureza` e `EscolaridadeDe`.
 
 ## Roadmap (docs/02 seção 8)
 

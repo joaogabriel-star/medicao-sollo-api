@@ -46,7 +46,8 @@ public static class RegraR16
                 RegraId.R16, null, Severidade.Aviso, linha.Linha.ColaboradorId, [], Titulo,
                 $"A linha {linha.Linha.LinhaPlanilha} da planilha e o cartão de ponto da pág. {cartao.Pagina} divergem em: " +
                 $"{string.Join(", ", campos)}.",
-                LinhaPlanilha: linha.Linha.LinhaPlanilha);
+                LinhaPlanilha: linha.Linha.LinhaPlanilha,
+                Paginas: [new PaginaEvidencia(cartao.Pagina, "Cartão de ponto, cabeçalho")]);
         }
     }
 
