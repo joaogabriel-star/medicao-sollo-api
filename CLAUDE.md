@@ -257,6 +257,27 @@ tests/MedicaoSollo.Tests/
 - Testes: `AusenciasDiaTests` (puros, uma linha da tabela por teste, soma limpa e com M/N/VT), `AusenciasApiTests`
   (meses 2073, CPFs `CpfFicticio.Gerar("730nn000x")`), restrição em `RestricaoValoresSolloTests` (2030).
 
+## Bloco 3c-B (09/12)
+
+- `AusenciaDiaDto.cobertura.cartao` (`ConsultasAusencias.CartaoDoDia`): página do cartão de QUEM COBRIU que tem o dia;
+  sem nenhum com o dia, o primeiro dele (mesma regra do `IndiceCartoes.Pagina`); null sem substituto ou sem cartão.
+- `PaginaAnexa.DatasLidas` (jsonb `datas_lidas`, migration `AdicionaDatasLidasPaginaAnexa`) = `PaginaAnexaDto.datasLidas`:
+  datas dd/mm/aaaa (também `.` e `-`, ano com 4 dígitos, só datas que existem) do texto das páginas do item
+  (`InterpretadorPonto.DatasCompletasNoTexto`), filtradas para o mês da competência (`DatasLidasPaginas`). Gravadas no
+  processamento (o item é recriado); só datas, nunca texto. Página imagem = vazio.
+- `VinculadorAnexos`, passo 3, em três rodadas: (a) página com data lida do período; (b) data "dd/mm" solta (critério do
+  Conferidor); (c) qualquer página livre. Data lida sem ocorrência e página sem texto seguem a regra antiga. O PUT sem
+  `datas` (`LigarAoConfirmar`) usa as mesmas datas lidas.
+- Observação para o ofício (`PUT .../planilha/vinculos/{vinculoId}/observacao`, `Domain/Pendencias/ObservacaoOficio.cs`):
+  pendência `Manual`, `Esclarecimento`, seção 2, "Linha {n} da planilha", presa ao NÚMERO da linha (`Pendencia.LinhaPlanilha`;
+  o vínculo muda de id a cada processamento), sem chave (o reprocessamento não a toca). `colaboradorId` só se a linha está
+  `Confirmado`. Ordem: 404 → 400 (vazio ou > 2.000 depois do trim) → 409 (status da competência) → 409 (pendência fora de
+  `Aberta`: não edita nem remove). `null` apaga a pendência. Log com linha, ação e tamanho, nunca o texto.
+  "Nomes pendentes" (`linhasPlanilhaPendentes`) = Sugerido + SemSugestao SEM observação: no processamento e recalculado no
+  último processamento (se teve sucesso) a cada PUT.
+- Testes: `ObservacaoOficioApiTests` (meses 2074, CPFs 974.*), `ObservacaoOficioTests`, `VinculadorAnexosTests` (3c-B),
+  `TabelaCodigosPontoTests` (datas completas), `AusenciasApiTests` (cartão de quem cobriu).
+
 ## Pendências (etapa 3a, passo 5)
 
 - Código em `Infrastructure/Conferencia/Regras/`: uma classe pequena por regra (ou grupo), que devolve `PendenciaGerada`;

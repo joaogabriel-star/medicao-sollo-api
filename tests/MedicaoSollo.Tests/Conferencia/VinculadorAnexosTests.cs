@@ -196,6 +196,72 @@ public sealed class VinculadorAnexosTests
         falta.Tratamento.ShouldBe(Tratamento.Dispensa); // o e-mail escolhido para o dia 4 dispensa a ausência
     }
 
+    // ---------- 3c-B: datas dd/mm/aaaa lidas no texto (datasLidas) ----------
+
+    private static AnexoCandidato ComDatasLidas(int pagina, int[] lidas, int[]? diasEscritos = null) =>
+        Pagina(pagina, diasEscritos: diasEscritos) with { DatasLidas = lidas.Select(Nov).ToHashSet() };
+
+    [Fact]
+    public void Data_lida_igual_a_um_dia_com_ocorrencia_liga_nesse_dia()
+    {
+        // Caso do piloto: a declaração diz "23/11/2026", mas também traz um "12/11" solto (o critério antigo, pela ordem
+        // dos períodos, a punha no dia 12). Com a data lida, vai para o 23; o 12 fica com a página sem data.
+        var dia12 = Ausencia(12, TipoOcorrencia.AtestadoComparecimento);
+        var dia23 = Ausencia(23, TipoOcorrencia.AtestadoComparecimento);
+        var declaracao = ComDatasLidas(300, lidas: [23], diasEscritos: [12, 23]);
+        var semData = Pagina(301);
+
+        VinculadorAnexos.Ligar([dia12, dia23], [declaracao, semData]);
+
+        dia23.PaginaAnexaId.ShouldBe(declaracao.Id);
+        dia12.PaginaAnexaId.ShouldBe(semData.Id);
+    }
+
+    [Fact]
+    public void Data_lida_sem_ocorrencia_mantem_a_regra_atual()
+    {
+        // A página diz 23/11, mas o colaborador só tem ausência no 12: segue a proximidade (primeira página livre).
+        var dia12 = Ausencia(12);
+        var pagina = ComDatasLidas(300, lidas: [23], diasEscritos: [23]);
+
+        VinculadorAnexos.Ligar([dia12], [pagina]);
+
+        dia12.PaginaAnexaId.ShouldBe(pagina.Id);
+    }
+
+    [Fact]
+    public void Pagina_sem_texto_mantem_a_regra_atual()
+    {
+        // Páginas imagem (sem datas lidas nem escritas): cada período pega a primeira página livre, na ordem.
+        var dia3 = Ausencia(3);
+        var dia24 = Ausencia(24);
+        var primeira = ComDatasLidas(300, lidas: []);
+        var segunda = ComDatasLidas(301, lidas: []);
+
+        VinculadorAnexos.Ligar([dia24, dia3], [segunda, primeira]);
+
+        dia3.PaginaAnexaId.ShouldBe(primeira.Id);
+        dia24.PaginaAnexaId.ShouldBe(segunda.Id);
+    }
+
+    [Fact]
+    public void Candidato_da_pagina_leva_as_datas_lidas_e_o_preenchimento_fica_so_com_o_mes()
+    {
+        var item = new MedicaoSollo.Domain.Importacao.PaginaAnexa(Guid.NewGuid(), Guid.NewGuid(), 300, 301);
+        item.Sugerir(Titular, OrigemSugestao.Nome);
+        var lidas = new Dictionary<int, PaginaNaoCartao>
+        {
+            [300] = new(300, true, [], " ", DatasCompletas: [Nov(23), new DateOnly(2026, 10, 23)]), // outubro fica fora
+            [301] = new(301, true, [], " ", DatasCompletas: [Nov(5), Nov(23), new DateOnly(2025, 11, 5)]), // outro ano também
+        };
+
+        DatasLidasPaginas.Preencher([item], lidas, 2026, 11);
+        var candidato = AnexoCandidato.De(item, lidas)!;
+
+        item.DatasLidas.ToArray().ShouldBe(new[] { Nov(5), Nov(23) });
+        candidato.DatasLidasNaPagina.ShouldBe(new[] { Nov(5), Nov(23) }, ignoreOrder: true);
+    }
+
     [Theory]
     [InlineData(2, 5, 1)] // 3 dias de diferença: mesmo período
     [InlineData(2, 6, 2)] // 4 dias: períodos separados

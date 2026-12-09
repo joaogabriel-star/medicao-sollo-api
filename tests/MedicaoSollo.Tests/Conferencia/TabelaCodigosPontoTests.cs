@@ -135,4 +135,27 @@ public sealed class TabelaCodigosPontoTests
     [InlineData("32/08 e 05/13")]
     public void Nao_confunde_cpf_valor_e_data_invalida(string texto) =>
         InterpretadorPonto.DatasNoTexto(texto).ShouldBeEmpty();
+
+    // ---------- 3c-B: datas completas (dd/mm/aaaa), base de PaginaAnexa.datasLidas ----------
+
+    [Theory]
+    [InlineData("compareceu no dia 23/11/2026 das 08h às 10h", 2026, 11, 23)]
+    [InlineData("em 5.11.2026", 2026, 11, 5)]
+    [InlineData("em O5-ll-2O26", 2026, 11, 5)] // O no lugar de zero, l no lugar de 1
+    [InlineData("data 04 / 11 / 2026", 2026, 11, 4)]
+    public void Acha_a_data_completa_escrita_na_pagina(string texto, int ano, int mes, int dia) =>
+        InterpretadorPonto.DatasCompletasNoTexto(texto).ShouldBe(new[] { new DateOnly(ano, mes, dia) });
+
+    [Theory]
+    [InlineData("Afastamento de 18/11 a 19/11")] // sem ano não é data completa
+    [InlineData("31/11/2026 e 29/02/2026")]      // não existem no calendário
+    [InlineData("CPF 123.456.789-01 CNPJ 00.000.000/0000-00")]
+    [InlineData("valor 1.234,56 em 12/11/26")]   // ano com 2 dígitos fica fora
+    public void Data_completa_nao_confunde_data_sem_ano_invalida_cpf_e_valor(string texto) =>
+        InterpretadorPonto.DatasCompletasNoTexto(texto).ShouldBeEmpty();
+
+    [Fact]
+    public void Datas_completas_saem_em_ordem_e_sem_repetir() =>
+        InterpretadorPonto.DatasCompletasNoTexto("23/11/2026, 12/11/2026 e de novo 23/11/2026")
+            .ShouldBe(new[] { new DateOnly(2026, 11, 12), new DateOnly(2026, 11, 23) });
 }

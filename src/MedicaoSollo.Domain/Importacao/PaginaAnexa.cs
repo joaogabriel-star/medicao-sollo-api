@@ -39,6 +39,12 @@ public sealed class PaginaAnexa : EntidadeBase
     /// </summary>
     public List<DateOnly> Datas { get; private set; } = new();
 
+    /// <summary>
+    /// 3c-B (09/12): datas dd/mm/aaaa do mês da competência escritas no texto das páginas do item, em ordem. Vazio se a
+    /// página é imagem. Preenchidas no processamento; a ligação automática prefere esses dias aos da proximidade.
+    /// </summary>
+    public List<DateOnly> DatasLidas { get; private set; } = new();
+
     private PaginaAnexa()
     {
         // Usado pelo EF Core.
@@ -58,6 +64,9 @@ public sealed class PaginaAnexa : EntidadeBase
     }
 
     public IEnumerable<int> Paginas => Enumerable.Range(PaginaInicial, PaginaFinal - PaginaInicial + 1);
+
+    /// <summary>3c-B: grava as datas lidas no texto (já filtradas para o mês da competência).</summary>
+    public void DefinirDatasLidas(IEnumerable<DateOnly> datas) => DatasLidas = datas.Distinct().Order().ToList();
 
     public void Sugerir(Guid colaboradorId, OrigemSugestao origem)
     {

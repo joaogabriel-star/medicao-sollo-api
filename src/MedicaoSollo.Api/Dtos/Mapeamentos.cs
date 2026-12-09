@@ -30,7 +30,9 @@ public static class Mapeamentos
     /// VinculoLinhaPlanilhaDto (docs/02 seção 3.5-A). <paramref name="colaboradores"/> traz os colaboradores da linha
     /// e das sugestões; sugestão de colaborador que não existe mais é omitida.
     /// </summary>
-    public static VinculoLinhaPlanilhaDto ParaDto(this LancamentoPlanilha l, Dictionary<Guid, ColaboradorRefDto> colaboradores) => new(
+    /// <param name="observacoes">3c-B: observações para o ofício por número da linha (<c>ObservacoesOficioAsync</c>).</param>
+    public static VinculoLinhaPlanilhaDto ParaDto(
+        this LancamentoPlanilha l, Dictionary<Guid, ColaboradorRefDto> colaboradores, IReadOnlyDictionary<int, ObservacaoOficioDto> observacoes) => new(
         l.Id, l.LinhaPlanilha, l.NomeNaPlanilha, l.MatriculaNaPlanilha, l.CargoNaPlanilha, l.StatusVinculo,
         l.ColaboradorId is { } id ? colaboradores.GetValueOrDefault(id) : null,
         l.Sugestoes
@@ -40,7 +42,8 @@ public static class Mapeamentos
                 var c = colaboradores[s.ColaboradorId];
                 return new SugestaoColaboradorDto(c.Id, c.Nome, c.CpfMascarado, c.Matricula, s.Similaridade);
             })
-            .ToList());
+            .ToList(),
+        observacoes.GetValueOrDefault(l.LinhaPlanilha));
 
     /// <summary>
     /// ResultadoProcessamentoDto (docs/02 seção 3.6). <paramref name="executadoPor"/> é o nome do usuário.
@@ -70,7 +73,8 @@ public static class Mapeamentos
         p.Id, p.ArquivoId, p.PaginaInicial, p.PaginaFinal, p.Status,
         colaboradores.Ref(p.ColaboradorSugeridoId), p.OrigemSugestao,
         colaboradores.Ref(p.ColaboradorId), p.TipoAnexo,
-        datas.GetValueOrDefault(p.Id) ?? Array.Empty<DateOnly>());
+        datas.GetValueOrDefault(p.Id) ?? Array.Empty<DateOnly>(),
+        p.DatasLidas);
 
     /// <param name="perfil">Perfil do usuário do token: define <c>acoesPermitidas</c>.</param>
     public static ContratoDto ParaDto(this Contrato c, Perfil perfil) =>

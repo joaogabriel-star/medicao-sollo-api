@@ -126,7 +126,25 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
             .ToList();
         ConciliadorCoberturas.AplicarNasOcorrencias(ocorrencias, conciliacao);
         var lidas = ponto.PaginasNaoCartao.ToDictionary(p => p.Pagina);
-        VinculadorAnexos.Ligar(ocorrencias, paginasAnexas.Select(p => AnexoCandidato.De(p, lidas)).OfType<AnexoCandidato>().ToList());
+        DatasLidasPaginas.Preencher(paginasAnexas, lidas, mes.Ano, mes.Mes);
+        var candidatos = paginasAnexas.Select(p => AnexoCandidato.De(p, lidas)).OfType<AnexoCandidato>().ToList();
+
+        // 3c-B: a ligação de antes (sem as datas lidas) × a de agora, nas mesmas ocorrências. Em memória nada foi
+        // confirmado, então o Ligar só mexe no PaginaAnexaId: dá para zerar e ligar de novo.
+        VinculadorAnexos.Ligar(ocorrencias, candidatos.Select(c => c with { DatasLidas = null }).ToList());
+        var antes = ocorrencias.ToDictionary(o => o, o => o.PaginaAnexaId);
+        ocorrencias.ForEach(o => o.PaginaAnexaId = null);
+        VinculadorAnexos.Ligar(ocorrencias, candidatos);
+        var comDataNoMes = ponto.PaginasNaoCartao.Count(p => DatasLidasPaginas.DoMes(p.DatasCompletasNaPagina, mes.Ano, mes.Mes).Count > 0);
+        var diasMudaram = ocorrencias.Count(o => o.PaginaAnexaId != antes[o]);
+        var paginasMudaram = candidatos.Count(c =>
+            !ocorrencias.Where(o => o.PaginaAnexaId == c.Id).Select(o => o.DataInicio).ToHashSet()
+                .SetEquals(ocorrencias.Where(o => antes[o] == c.Id).Select(o => o.DataInicio)));
+        saida.WriteLine($"Datas lidas (3c-B): {ponto.PaginasNaoCartao.Count(p => p.TemTexto)} de {ponto.PaginasNaoCartao.Count} páginas com texto; " +
+                        $"{comDataNoMes} com data dd/mm/aaaa do mês; {ponto.PaginasNaoCartao.Count(p => p.DatasCompletasNaPagina.Count > 0)} com alguma data completa; " +
+                        $"itens com datasLidas: {paginasAnexas.Count(p => p.DatasLidas.Count > 0)} de {paginasAnexas.Count}");
+        saida.WriteLine($"  Ligação pelas datas lidas: {paginasMudaram} páginas mudaram de dia ({diasMudaram} dias de ocorrência com outra página); " +
+                        $"páginas ligadas antes {antes.Values.OfType<Guid>().Distinct().Count()}, agora {ocorrencias.Select(o => o.PaginaAnexaId).OfType<Guid>().Distinct().Count()}");
         var anexos = paginasAnexas.ToDictionary(p => p.Id, p => new AnexoResumo(p.PaginaInicial, p.Status == StatusVinculo.Confirmado, p.ColaboradorId, p.TipoAnexo));
         cronometro.Stop();
 

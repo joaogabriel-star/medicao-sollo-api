@@ -310,6 +310,9 @@ public sealed class ProcessadorCompetenciaTests(ApiFixture fixture, ITestOutputH
             var alfa = await db.Colaboradores.AsNoTracking().SingleAsync(c => c.ContratoId == b.ContratoId && c.Cpf == cpfAlfa);
             var beta = await db.Colaboradores.AsNoTracking().SingleAsync(c => c.ContratoId == b.ContratoId && c.Cpf == cpfBeta);
             var pagina3 = await db.PaginasAnexas.AsNoTracking().SingleAsync(p => p.CompetenciaId == b.CompetenciaId && p.PaginaInicial == 3);
+            pagina3.DatasLidas.ToArray().ShouldBe(new[] { new DateOnly(b.Mes.Ano, b.Mes.Mes, 4) }); // 3c-B: "04/mm/aaaa" no texto
+            (await db.PaginasAnexas.AsNoTracking().SingleAsync(p => p.CompetenciaId == b.CompetenciaId && p.PaginaInicial == 4))
+                .DatasLidas.ShouldBeEmpty(); // página imagem
             var ocorrencias = await db.Ocorrencias.AsNoTracking()
                 .Where(o => o.CompetenciaId == b.CompetenciaId).OrderBy(o => o.DataInicio).ToListAsync();
 

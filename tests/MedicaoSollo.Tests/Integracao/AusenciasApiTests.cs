@@ -22,7 +22,7 @@ namespace MedicaoSollo.Tests.Integracao;
 [Collection(ColecaoApi.Nome)]
 public sealed class AusenciasApiTests(ApiFixture fixture)
 {
-    private sealed record Base(Guid CompetenciaId, MesCompetencia Mes, Guid AlfaId, Guid BetaId, Guid GamaId, Guid CargoId, Guid R05Id)
+    private sealed record Base(Guid CompetenciaId, MesCompetencia Mes, Guid AlfaId, Guid BetaId, Guid GamaId, Guid CargoId, Guid R05Id, Guid PdfId)
     {
         public DateOnly Dia(int d) => new(Mes.Ano, Mes.Mes, d);
     }
@@ -56,6 +56,7 @@ public sealed class AusenciasApiTests(ApiFixture fixture)
         var cobertura = pendente.Cobertura.ShouldNotBeNull();
         (cobertura.Status, cobertura.EmDobro, cobertura.RequisitoOk).ShouldBe((StatusConciliacaoCobertura.SoTitular, false, null));
         cobertura.Substituto.ShouldBe(new SubstitutoCoberturaDto(null, "NOME LIDO FICTICIO"));
+        cobertura.Cartao.ShouldBeNull(); // quem cobriu não foi identificado
         pendente.Titular.Cargo!.Id.ShouldBe(b.CargoId);
 
         dias[1].Motivo.ShouldBe("FaltaInjustificada");
@@ -69,6 +70,7 @@ public sealed class AusenciasApiTests(ApiFixture fixture)
         conciliada.Explicacao.ShouldBe("Coberto, confirmado no ponto de quem cobriu: sem glosa.");
         conciliada.Cobertura!.RequisitoOk.ShouldBe(true); // efetiva e sem R07
         conciliada.Cobertura.Substituto.Id.ShouldBe(b.GamaId);
+        conciliada.Cobertura.Cartao.ShouldBe(new CartaoPaginaDto(b.PdfId, 12)); // 3c-B: o cartão de quem cobriu que tem o dia
         dias.ShouldAllBe(d => d.Documento == SituacaoDocumento.NaoExige && d.ExigeCobertura);
         dias.ShouldAllBe(d => !d.Explicacao.Contains("FICTICI"));
 
@@ -184,10 +186,18 @@ public sealed class AusenciasApiTests(ApiFixture fixture)
                 EnviadoPorId = (await db.Usuarios.SingleAsync(u => u.Email == "fiscal@teste.local")).Id, EnviadoEm = DateTimeOffset.UtcNow,
             };
             db.ArquivosImportados.Add(pdf);
-            db.CartoesPonto.Add(new CartaoPonto
-            {
-                CompetenciaId = competenciaId, ArquivoId = pdf.Id, ColaboradorId = gama.Id, PaginaPdf = 9, Layout = LayoutCartao.Estendido,
-            });
+            // Gama tem dois cartões: o da página 9 não traz o dia 5; o da 12 traz (é o que a cobertura aponta).
+            db.CartoesPonto.AddRange(
+                new CartaoPonto
+                {
+                    CompetenciaId = competenciaId, ArquivoId = pdf.Id, ColaboradorId = gama.Id, PaginaPdf = 9, Layout = LayoutCartao.Estendido,
+                    Dias = [new DiaPonto { Data = Dia(1), DiaSemana = "QUI", TipoDia = TipoDiaPonto.Normal }],
+                },
+                new CartaoPonto
+                {
+                    CompetenciaId = competenciaId, ArquivoId = pdf.Id, ColaboradorId = gama.Id, PaginaPdf = 12, Layout = LayoutCartao.Estendido,
+                    Dias = [new DiaPonto { Data = Dia(5), DiaSemana = "SEG", TipoDia = TipoDiaPonto.Normal }],
+                });
 
             var conciliada = new Cobertura
             {
@@ -216,7 +226,7 @@ public sealed class AusenciasApiTests(ApiFixture fixture)
                 Ausencia(beta, 4, OrigemAusenciaDia.SemRegistro, null, Tratamento.SemCobertura));
 
             await db.SaveChangesAsync();
-            return new Base(competenciaId, mes, alfa.Id, beta.Id, gama.Id, cargoId, r05.Id);
+            return new Base(competenciaId, mes, alfa.Id, beta.Id, gama.Id, cargoId, r05.Id, pdf.Id);
         });
     }
 }

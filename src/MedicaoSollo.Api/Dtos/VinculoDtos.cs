@@ -15,7 +15,14 @@ public sealed record VinculoLinhaPlanilhaDto(
     string? CargoNaPlanilha,
     StatusVinculo Status,
     ColaboradorRefDto? Colaborador,
-    IReadOnlyList<SugestaoColaboradorDto> Sugestoes);
+    IReadOnlyList<SugestaoColaboradorDto> Sugestoes,
+    ObservacaoOficioDto? ObservacaoOficio); // 3c-B: anotação da fiscalização que vai ao ofício
+
+/// <summary>3c-B: a pendência manual da linha (seção 2 do ofício) e o texto da fiscalização.</summary>
+public sealed record ObservacaoOficioDto(Guid PendenciaId, string Texto);
+
+/// <summary>Body do PUT /competencias/{id}/planilha/vinculos/{vinculoId}/observacao. Null remove a observação.</summary>
+public sealed record ObservacaoOficioRequest(string? Texto);
 
 public sealed record PaginaAnexaDto(
     Guid Id,
@@ -27,7 +34,8 @@ public sealed record PaginaAnexaDto(
     OrigemSugestao? OrigemSugestao,
     ColaboradorRefDto? Colaborador,
     TipoAnexo? TipoAnexo,
-    IReadOnlyList<DateOnly> Datas); // v0.8: dias que a página comprova (vazio enquanto não confirmada)
+    IReadOnlyList<DateOnly> Datas,      // v0.8: dias que a página comprova (vazio enquanto não confirmada)
+    IReadOnlyList<DateOnly> DatasLidas); // 3c-B: datas dd/mm/aaaa do mês no texto da página (vazio se imagem)
 
 // v0.8: GET /competencias/{id}/documentos-por-colaborador (T03, aba Atestados).
 

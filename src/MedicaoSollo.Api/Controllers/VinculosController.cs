@@ -10,6 +10,7 @@ using MedicaoSollo.Domain.Competencias;
 using MedicaoSollo.Domain.Contratos;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Importacao;
+using MedicaoSollo.Domain.Pendencias;
 using MedicaoSollo.Infrastructure.Importacao.Ponto;
 using MedicaoSollo.Infrastructure.Importacao.Processador;
 using MedicaoSollo.Infrastructure.Importacao.Vinculos;
@@ -63,7 +64,8 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
         var colaboradores = await db.ColaboradoresRefAsync(
             linhas.Select(l => l.ColaboradorId).Concat(linhas.SelectMany(l => l.Sugestoes.Select(s => (Guid?)s.ColaboradorId))), ct);
 
-        return Ok(linhas.Select(l => l.ParaDto(colaboradores)).ToList());
+        var observacoes = await db.ObservacoesOficioAsync(id, ct);
+        return Ok(linhas.Select(l => l.ParaDto(colaboradores, observacoes)).ToList());
     }
 
     /// <summary>
@@ -129,9 +131,124 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
         }
 
         AuditarDetalhes(new { anterior, novo = new { status = linha.StatusVinculo, colaboradorId = linha.ColaboradorId } });
+        return Ok(await DtoAsync(linha, ct));
+    }
+
+    /// <summary>
+    /// 3c-B (docs/02 3.5-A): anota a linha para o ofício. Texto preenchido cria (ou atualiza) a pendência manual
+    /// <see cref="ObservacaoOficio"/> (Esclarecimento, seção 2, "Linha {n} da planilha"); <c>null</c> a remove.
+    /// Ordem: 404 → 400 (texto vazio ou acima de 2.000 caracteres) → 409 (status da competência) → 409 (a pendência já
+    /// saiu de <c>Aberta</c>: a Sollo pode ter respondido, então não se edita nem se remove). Recalcula os "nomes
+    /// pendentes" do último processamento. O log guarda a linha, a ação e o tamanho do texto, nunca o texto.
+    /// </summary>
+    [HttpPut("api/v1/competencias/{id:guid}/planilha/vinculos/{vinculoId:guid}/observacao")]
+    [Authorize(Policy = Politicas.Coseg)]
+    [Auditar("LancamentoPlanilha", ParametroId = "vinculoId")]
+    [ProducesResponseType<VinculoLinhaPlanilhaDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<VinculoLinhaPlanilhaDto>> AnotarParaOficio(
+        Guid id, Guid vinculoId, ObservacaoOficioRequest corpo, CancellationToken ct)
+    {
+        var competencia = await CompetenciaAcessivelAsync(id, ct);
+        var linha = competencia is null
+            ? null
+            : await db.LancamentosPlanilha.AsNoTracking().SingleOrDefaultAsync(l => l.Id == vinculoId && l.CompetenciaId == id, ct);
+        if (competencia is null || linha is null)
+        {
+            return NaoEncontrado("Vínculo");
+        }
+
+        var texto = corpo.Texto?.Trim();
+        if (corpo.Texto is not null && (string.IsNullOrEmpty(texto) || texto.Length > ObservacaoOficio.MaximoCaracteres))
+        {
+            return ErroDeValidacao([("texto", "Informe o texto (até 2.000 caracteres) ou envie null para remover a anotação.")]);
+        }
+
+        if (StatusQueAceitamDecisao.Contains(competencia.Status) is false)
+        {
+            return Conflito($"A competência está em {competencia.Status}. Anotações só podem ser feitas em Rascunho, EmSaneamento ou Respondida.");
+        }
+
+        var existente = await db.Observacoes(id)
+            .Where(p => p.LinhaPlanilha == linha.LinhaPlanilha)
+            .OrderByDescending(p => p.CriadaEm)
+            .FirstOrDefaultAsync(ct);
+        if (existente is not null && existente.Status != StatusPendencia.Aberta)
+        {
+            return Conflito(
+                $"A anotação da linha {linha.LinhaPlanilha} já está {existente.Status} e não pode mais ser alterada nem removida.");
+        }
+
+        var agora = tempo.GetUtcNow();
+        string acao;
+        Guid? pendenciaId;
+        if (texto is null)
+        {
+            acao = existente is null ? "nada a remover" : "removida";
+            pendenciaId = existente?.Id;
+            if (existente is not null)
+            {
+                db.Pendencias.Remove(existente);
+            }
+        }
+        else if (existente is null)
+        {
+            var nova = ObservacaoOficio.Nova(
+                id, linha.LinhaPlanilha, linha.StatusVinculo == StatusVinculo.Confirmado ? linha.ColaboradorId : null, texto, agora);
+            db.Pendencias.Add(nova);
+            acao = "criada";
+            pendenciaId = nova.Id;
+        }
+        else
+        {
+            if (existente.Texto != texto)
+            {
+                existente.Texto = texto;
+                existente.AtualizadaEm = agora;
+            }
+
+            acao = "atualizada";
+            pendenciaId = existente.Id;
+        }
+
+        await db.SaveChangesAsync(ct);
+        await RecontarNomesPendentesAsync(id, ct);
+        AuditarDetalhes(new { linhaPlanilha = linha.LinhaPlanilha, acao, pendenciaId, caracteres = texto?.Length });
+        return Ok(await DtoAsync(linha, ct));
+    }
+
+    /// <summary>3c-B: "nomes pendentes" do último processamento (se teve sucesso), sem as linhas anotadas.</summary>
+    private async Task RecontarNomesPendentesAsync(Guid competenciaId, CancellationToken ct)
+    {
+        var ultimo = await db.Processamentos
+            .Where(p => p.CompetenciaId == competenciaId)
+            .OrderByDescending(p => p.ExecutadoEm)
+            .FirstOrDefaultAsync(ct);
+        if (ultimo is not { Sucesso: true })
+        {
+            return;
+        }
+
+        var linhas = await db.LancamentosPlanilha.AsNoTracking()
+            .Where(l => l.CompetenciaId == competenciaId)
+            .Select(l => new { l.StatusVinculo, l.LinhaPlanilha })
+            .ToListAsync(ct);
+        var anotadas = (await db.Observacoes(competenciaId).Select(p => p.LinhaPlanilha!.Value).ToListAsync(ct)).ToHashSet();
+        var pendentes = ObservacaoOficio.NomesPendentes(linhas.Select(l => (l.StatusVinculo, l.LinhaPlanilha)), anotadas);
+        if (ultimo.Contagens.LinhasPlanilhaPendentes != pendentes)
+        {
+            ultimo.Contagens.LinhasPlanilhaPendentes = pendentes;
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
+    /// <summary>O DTO da linha com os colaboradores e a observação para o ofício.</summary>
+    private async Task<VinculoLinhaPlanilhaDto> DtoAsync(LancamentoPlanilha linha, CancellationToken ct)
+    {
         var colaboradores = await db.ColaboradoresRefAsync(
             [linha.ColaboradorId, .. linha.Sugestoes.Select(s => (Guid?)s.ColaboradorId)], ct);
-        return Ok(linha.ParaDto(colaboradores));
+        return linha.ParaDto(colaboradores, await db.ObservacoesOficioAsync(linha.CompetenciaId, ct));
     }
 
     /// <summary>
@@ -231,9 +348,7 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
             anterior,
             novo = new { status = linha.StatusVinculo, colaboradorId = linha.ColaboradorId },
         });
-        var colaboradores = await db.ColaboradoresRefAsync(
-            [linha.ColaboradorId, .. linha.Sugestoes.Select(s => (Guid?)s.ColaboradorId)], ct);
-        return StatusCode(StatusCodes.Status201Created, linha.ParaDto(colaboradores));
+        return StatusCode(StatusCodes.Status201Created, await DtoAsync(linha, ct));
     }
 
     /// <summary>Códigos do 409 do <c>cadastrar-colaborador</c> (campo <c>codigo</c> do ProblemDetails).</summary>

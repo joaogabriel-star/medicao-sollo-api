@@ -48,6 +48,12 @@ public static class ConsultasAusencias
         var coberturas = await db.Coberturas.AsNoTracking()
             .Where(c => coberturaIds.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id, ct);
+        var substitutoIds = coberturas.Values.Where(c => c.SubstitutoId != null).Select(c => c.SubstitutoId!.Value).Distinct().ToList();
+        var cartoesSubstitutos = (await db.CartoesPonto.AsNoTracking()
+                .Where(c => c.CompetenciaId == id && c.ColaboradorId != null && substitutoIds.Contains(c.ColaboradorId!.Value))
+                .Select(c => new CartaoComDias(c.ColaboradorId!.Value, c.ArquivoId, c.PaginaPdf, c.Dias.Select(d => d.Data).ToList()))
+                .ToListAsync(ct))
+            .ToLookup(c => c.ColaboradorId);
         var paginas = await db.PaginasAnexas.AsNoTracking().Where(p => p.CompetenciaId == id).ToListAsync(ct);
         var avulsos = await db.AnexosAvulsosAsync(id, ct);
         var pendencias = await db.Pendencias.AsNoTracking()
@@ -95,13 +101,33 @@ public static class ConsultasAusencias
                         cobertura.SubstitutoId is { } sub && pessoas.TryGetValue(sub, out var quemCobriu) ? quemCobriu.Nome : cobertura.SubstitutoNomeLido),
                     cobertura.Status,
                     a.EmDobro,
-                    a.RequisitoOk),
+                    a.RequisitoOk,
+                    CartaoDoDia(cartoesSubstitutos, cobertura.SubstitutoId, cobertura.Data)),
                 avaliacao.Resultado,
                 avaliacao.Explicacao,
                 valor,
                 a.PendenciaIds);
             return new AusenciaComContexto(dto, pessoa?.NomeNormalizado ?? string.Empty);
         }).ToList();
+    }
+
+    /// <summary>Um cartão de ponto com os dias que ele traz (para achar a página de quem cobriu).</summary>
+    public sealed record CartaoComDias(Guid ColaboradorId, Guid ArquivoId, int PaginaPdf, List<DateOnly> Dias);
+
+    /// <summary>
+    /// <c>cobertura.cartao</c> (3c-B): a página do cartão de quem cobriu que tem o dia; sem nenhum com o dia, o primeiro
+    /// dele (mesma regra das evidências, <c>IndiceCartoes.Pagina</c>). Null sem substituto identificado ou sem cartão.
+    /// </summary>
+    public static CartaoPaginaDto? CartaoDoDia(ILookup<Guid, CartaoComDias> cartoes, Guid? substitutoId, DateOnly data)
+    {
+        if (substitutoId is not { } id)
+        {
+            return null;
+        }
+
+        var seus = cartoes[id].OrderBy(c => c.PaginaPdf).ToList();
+        var cartao = seus.FirstOrDefault(c => c.Dias.Contains(data)) ?? seus.FirstOrDefault();
+        return cartao is null ? null : new CartaoPaginaDto(cartao.ArquivoId, cartao.PaginaPdf);
     }
 
     /// <summary>"motivo": o TipoOcorrencia, "NaoReconhecido" (motivo fora da tabela) ou "SemRegistro".</summary>

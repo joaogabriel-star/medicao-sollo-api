@@ -119,6 +119,7 @@ internal sealed class PaginaAnexaConfiguracao : IEntityTypeConfiguration<PaginaA
 
         b.Ignore(x => x.Paginas);
         b.Property(x => x.Datas).ComoJsonb().IsRequired().HasDefaultValueSql("'[]'::jsonb"); // v0.8
+        b.Property(x => x.DatasLidas).ComoJsonb().IsRequired().HasDefaultValueSql("'[]'::jsonb"); // 3c-B
         b.HasIndex(x => new { x.ArquivoId, x.PaginaInicial }).IsUnique();
         b.HasIndex(x => x.CompetenciaId);
     }

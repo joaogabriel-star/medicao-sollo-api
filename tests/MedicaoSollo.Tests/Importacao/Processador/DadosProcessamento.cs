@@ -41,7 +41,11 @@ internal static class DadosProcessamento
             };
             return ajustar is null ? movido : ajustar(movido);
         }).ToList();
-        var paginas = original.PaginasNaoCartao.Select(p => p with { Cpfs = p.Cpfs.Select(Trocar).ToList() }).ToList();
+        var paginas = original.PaginasNaoCartao.Select(p => p with
+        {
+            Cpfs = p.Cpfs.Select(Trocar).ToList(),
+            DatasCompletas = p.DatasCompletasNaPagina.Select(d => d.AddMonths(meses)).ToList(), // 3c-B: datasLidas no mês do teste
+        }).ToList();
 
         return original with { Cartoes = cartoes, PaginasNaoCartao = paginas };
     }

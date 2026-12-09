@@ -206,6 +206,10 @@ public sealed class InterpretadorPontoTests
         atestado.TextoLimpo.ShouldContain(" ALFA FICTICIA DE TESTE M ");
         escaneada.TemTexto.ShouldBeFalse();
         escaneada.Cpfs.ShouldBeEmpty();
+
+        // 3c-B: a data completa do texto; página imagem não tem nenhuma.
+        atestado.DatasCompletasNaPagina.ToArray().ShouldBe(new[] { new DateOnly(2026, 8, 4) });
+        escaneada.DatasCompletasNaPagina.ShouldBeEmpty();
     }
 
     [Fact]

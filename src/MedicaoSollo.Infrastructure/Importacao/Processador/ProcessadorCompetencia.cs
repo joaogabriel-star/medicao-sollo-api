@@ -9,6 +9,7 @@ using MedicaoSollo.Domain.Contratos;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Importacao;
 using MedicaoSollo.Domain.Medicao;
+using MedicaoSollo.Domain.Pendencias;
 using MedicaoSollo.Infrastructure.Conferencia;
 using MedicaoSollo.Infrastructure.Conferencia.Imr;
 using MedicaoSollo.Infrastructure.Conferencia.Regras;
@@ -134,6 +135,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             .ToDictionaryAsync(d => d.Pagina, ct);
         var itens = DecisoesPaginas.Aplicar(sugestoes.Itens, decisoes);
         var paginasAnexas = itens.Select(i => i.Criar(competencia.Id, pdf.Id)).ToList();
+        DatasLidasPaginas.Preencher(paginasAnexas, ponto.PaginasNaoCartao.ToDictionary(p => p.Pagina), mes.Ano, mes.Mes); // 3c-B
         db.PaginasAnexas.AddRange(paginasAnexas);
         avisosPonto.AddRange(itens.Where(DecisoesPaginas.PrecisaDeDono).Select(i => DoPonto(new AvisoPonto(
             CodigosAvisoPonto.PaginaSemDono, i.Item.PaginaInicial, null,
@@ -213,7 +215,13 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
 
         processamento.Sucesso = true;
         processamento.Avisos = [.. avisosPlanilha, .. avisosPonto, .. avisosAnexos];
-        processamento.Contagens = Contar(ponto, lida, linhas, itens, ocorrencias, conciliacao, paginasAnexas, ligacao);
+        // 3c-B: linha anotada para o ofício (pendência manual com o número da linha) sai dos nomes pendentes.
+        var linhasAnotadas = (await db.Pendencias.AsNoTracking()
+                .Where(p => p.CompetenciaId == competencia.Id && p.Regra == RegraId.Manual && p.ChaveIdentidade == null && p.LinhaPlanilha != null)
+                .Select(p => p.LinhaPlanilha!.Value)
+                .ToListAsync(ct))
+            .ToHashSet();
+        processamento.Contagens = Contar(ponto, lida, linhas, itens, ocorrencias, conciliacao, paginasAnexas, ligacao, linhasAnotadas);
         processamento.Contagens.Pendencias = pendencias.Contagem;
         processamento.DuracaoMs = Duracao(inicio);
         db.Processamentos.Add(processamento);
@@ -770,7 +778,8 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
 
     private static ContagensProcessamento Contar(
         ResultadoLeituraPonto ponto, ResultadoLeituraPlanilha lida, List<LancamentoPlanilha> linhas, IReadOnlyList<ItemComDecisao> itens,
-        List<Ocorrencia> ocorrencias, ResultadoConciliacao conciliacao, List<PaginaAnexa> paginasAnexas, ResultadoVinculoAnexos ligacao)
+        List<Ocorrencia> ocorrencias, ResultadoConciliacao conciliacao, List<PaginaAnexa> paginasAnexas, ResultadoVinculoAnexos ligacao,
+        IReadOnlySet<int> linhasAnotadas)
     {
         var dias = ponto.Cartoes.SelectMany(c => c.Dias).ToList();
         var status = itens.Select(DecisoesPaginas.StatusFinal).ToList();
@@ -787,7 +796,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
                 p.Status is StatusVinculo.Confirmado or StatusVinculo.Sugerido && !ligacao.AnexosLigados.Contains(p.Id)),
             PaginasPdf = ponto.TotalPaginas,
             LinhasPlanilhaConfirmadas = linhas.Count(l => l.StatusVinculo == StatusVinculo.Confirmado),
-            LinhasPlanilhaPendentes = linhas.Count(l => l.StatusVinculo is StatusVinculo.Sugerido or StatusVinculo.SemSugestao),
+            LinhasPlanilhaPendentes = ObservacaoOficio.NomesPendentes(linhas.Select(l => (l.StatusVinculo, l.LinhaPlanilha)), linhasAnotadas),
             PaginasAnexasConfirmadas = status.Count(s => s == StatusVinculo.Confirmado),
             PaginasAnexasPendentes = status.Count(s => s is StatusVinculo.Sugerido or StatusVinculo.SemSugestao),
             CartoesSemAssinatura = ponto.CartoesSemAssinatura,

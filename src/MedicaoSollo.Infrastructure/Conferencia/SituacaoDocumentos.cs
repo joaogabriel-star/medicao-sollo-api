@@ -158,7 +158,8 @@ public static class SituacaoDocumentos
             o.PaginaAnexaId = null;
         }
 
-        var candidato = new AnexoCandidato(pagina.Id, pagina.PaginaInicial, dono, true, pagina.TipoAnexo, datasNaPagina);
+        var candidato = new AnexoCandidato(
+            pagina.Id, pagina.PaginaInicial, dono, true, pagina.TipoAnexo, datasNaPagina, DatasLidas: pagina.DatasLidas.ToHashSet());
         VinculadorAnexos.Ligar(livres, [candidato], aplicarDispensa: false);
 
         foreach (var o in livres.Where(o => o.PaginaAnexaId != pagina.Id))

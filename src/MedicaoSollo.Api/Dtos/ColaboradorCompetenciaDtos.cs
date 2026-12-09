@@ -87,8 +87,12 @@ public sealed record TitularAusenciaDto(Guid Id, string Nome, CargoResumoDto? Ca
 
 /// <param name="EmDobro">R21 de quem cobriu no dia.</param>
 /// <param name="RequisitoOk">R07; null = não avaliado (substituto não identificado ou cobertura não efetiva).</param>
+/// <param name="Cartao">
+/// 3c-B (09/12): página do cartão de QUEM COBRIU (o cartão que tem o dia; senão o primeiro dele). Null se o substituto
+/// não foi identificado ou não tem cartão na competência.
+/// </param>
 public sealed record CoberturaAusenciaDto(
-    SubstitutoCoberturaDto Substituto, StatusConciliacaoCobertura Status, bool EmDobro, bool? RequisitoOk);
+    SubstitutoCoberturaDto Substituto, StatusConciliacaoCobertura Status, bool EmDobro, bool? RequisitoOk, CartaoPaginaDto? Cartao);
 
 /// <summary>
 /// v0.8 (docs/02 seção 3.7): um dia de ausência de um titular, com o resultado calculado na leitura.

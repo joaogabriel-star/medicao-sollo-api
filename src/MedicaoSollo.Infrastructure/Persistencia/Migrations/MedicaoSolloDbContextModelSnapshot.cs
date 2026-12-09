@@ -943,6 +943,13 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnName("datas")
                         .HasDefaultValueSql("'[]'::jsonb");
 
+                    b.Property<string>("DatasLidas")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("datas_lidas")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<DateTimeOffset?>("DecididoEm")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("decidido_em");
