@@ -4,6 +4,8 @@ using MedicaoSollo.Api.Autenticacao;
 using MedicaoSollo.Api.Comum;
 using MedicaoSollo.Api.Dtos;
 using MedicaoSollo.Domain.Auditoria;
+using MedicaoSollo.Domain.Cadastros;
+using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Domain.Competencias;
 using MedicaoSollo.Domain.Contratos;
 using MedicaoSollo.Domain.Enums;
@@ -128,6 +130,125 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
             [linha.ColaboradorId, .. linha.Sugestoes.Select(s => (Guid?)s.ColaboradorId)], ct);
         return Ok(linha.ParaDto(colaboradores));
     }
+
+    /// <summary>
+    /// v0.8 (docs/02 3.5-A): para a linha sem cartão de ponto, cria o colaborador a partir da linha (nome, matrícula,
+    /// cargo, admissão e demissão) com o CPF informado e confirma o vínculo, numa só transação (um SaveChanges).
+    /// Ordem: 404 → 400 (CPF inválido) → 409 <c>STATUS_INVALIDO</c> → 422 (linha já confirmada, cargo não reconhecido)
+    /// → 409 <c>CPF_EXISTENTE</c> (com o <c>colaborador</c> que já tem o CPF). A linha só entra no cálculo no próximo
+    /// processamento. O CPF nunca volta na resposta nem vai para o log: só <c>cpfMascarado</c>.
+    /// </summary>
+    [HttpPost("api/v1/competencias/{id:guid}/planilha/vinculos/{vinculoId:guid}/cadastrar-colaborador")]
+    [Authorize(Policy = Politicas.Coseg)]
+    [Auditar("Colaborador", ParametroId = "vinculoId")]
+    [ProducesResponseType<VinculoLinhaPlanilhaDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<VinculoLinhaPlanilhaDto>> CadastrarColaborador(
+        Guid id, Guid vinculoId, CadastrarColaboradorRequest corpo, CancellationToken ct)
+    {
+        var competencia = await CompetenciaAcessivelAsync(id, ct);
+        var linha = competencia is null
+            ? null
+            : await db.LancamentosPlanilha.SingleOrDefaultAsync(l => l.Id == vinculoId && l.CompetenciaId == id, ct);
+        if (competencia is null || linha is null)
+        {
+            return NaoEncontrado("Vínculo");
+        }
+
+        var problemaCpf = Cpf.Validar(corpo.Cpf);
+        if (problemaCpf != ProblemaCpf.Nenhum)
+        {
+            return ErroDeValidacao([("cpf", MensagemCpf(problemaCpf))]);
+        }
+
+        if (StatusQueAceitamDecisao.Contains(competencia.Status) is false)
+        {
+            return Conflito(
+                $"A competência está em {competencia.Status}. Vínculos só podem ser alterados em Rascunho, EmSaneamento ou Respondida.",
+                CodigoStatusInvalido);
+        }
+
+        if (linha.StatusVinculo == StatusVinculo.Confirmado)
+        {
+            return Regra($"A linha {linha.LinhaPlanilha} já está confirmada. Para trocar o colaborador, use a confirmação de vínculo.");
+        }
+
+        var cargo = (await db.Cargos.AsNoTracking().Where(c => c.ContratoId == competencia.ContratoId).ToListAsync(ct))
+            .FirstOrDefault(c => c.Corresponde(linha.CargoNaPlanilha));
+        if (cargo is null)
+        {
+            return Regra($"O cargo da linha {linha.LinhaPlanilha} não foi reconhecido entre os cargos do contrato.");
+        }
+
+        var digitos = Cpf.Digitos(corpo.Cpf);
+        var formatado = Cpf.Formatar(digitos);
+        var existente = await db.Colaboradores.AsNoTracking()
+            .Where(c => c.ContratoId == competencia.ContratoId && (c.Cpf == formatado || c.Cpf == digitos))
+            .FirstOrDefaultAsync(ct);
+        if (existente is not null)
+        {
+            return CpfExistente(existente);
+        }
+
+        var colaborador = new Colaborador(competencia.ContratoId, formatado, linha.NomeNaPlanilha, null);
+        colaborador.DefinirAdmissaoEDemissao(linha.Admissao, linha.Demissao);
+        colaborador.DefinirCargo(cargo.Id);
+        if (!string.IsNullOrWhiteSpace(linha.MatriculaNaPlanilha))
+        {
+            colaborador.RegistrarMatricula(linha.MatriculaNaPlanilha);
+        }
+
+        colaborador.RegistrarNomeAlternativo(linha.NomeNaPlanilha);
+        db.Colaboradores.Add(colaborador);
+
+        var anterior = new { status = linha.StatusVinculo, colaboradorId = linha.ColaboradorId };
+        linha.Confirmar(colaborador.Id, UsuarioId, tempo.GetUtcNow());
+        try
+        {
+            await db.SaveChangesAsync(ct); // colaborador e vínculo juntos: ou os dois, ou nenhum
+        }
+        catch (DbUpdateException erro) when (IndicesUnicos.Violou(erro, IndicesUnicos.CpfNoContrato))
+        {
+            // Outro cadastro com o mesmo CPF passou pela checagem acima ao mesmo tempo: o índice barrou este.
+            db.ChangeTracker.Clear();
+            var vencedor = await db.Colaboradores.AsNoTracking()
+                .FirstAsync(c => c.ContratoId == competencia.ContratoId && c.Cpf == formatado, ct);
+            return CpfExistente(vencedor);
+        }
+
+        AuditarEntidadeCriada(colaborador.Id);
+        AuditarDetalhes(new
+        {
+            origem = "Linha da planilha sem cartão",
+            vinculoId = linha.Id,
+            linhaPlanilha = linha.LinhaPlanilha,
+            cargoId = cargo.Id,
+            anterior,
+            novo = new { status = linha.StatusVinculo, colaboradorId = linha.ColaboradorId },
+        });
+        var colaboradores = await db.ColaboradoresRefAsync(
+            [linha.ColaboradorId, .. linha.Sugestoes.Select(s => (Guid?)s.ColaboradorId)], ct);
+        return StatusCode(StatusCodes.Status201Created, linha.ParaDto(colaboradores));
+    }
+
+    /// <summary>Códigos do 409 do <c>cadastrar-colaborador</c> (campo <c>codigo</c> do ProblemDetails).</summary>
+    public const string CodigoCpfExistente = "CPF_EXISTENTE";
+    public const string CodigoStatusInvalido = "STATUS_INVALIDO";
+
+    private ObjectResult CpfExistente(Colaborador existente) =>
+        Conflito(
+            "Já existe um colaborador com este CPF no contrato. Ligue a linha a ele pela confirmação de vínculo.",
+            CodigoCpfExistente,
+            ("colaborador", existente.ParaRef()));
+
+    private static string MensagemCpf(ProblemaCpf problema) => problema switch
+    {
+        ProblemaCpf.Tamanho => "Informe o CPF com 11 dígitos.",
+        ProblemaCpf.TodosIguais => "CPF inválido: todos os dígitos são iguais.",
+        _ => "CPF inválido: o dígito verificador não confere.",
+    };
 
     /// <summary>
     /// Confirma, numa só transação, as linhas <c>Sugerido</c> com um único candidato de similaridade ≥ ao mínimo e sem

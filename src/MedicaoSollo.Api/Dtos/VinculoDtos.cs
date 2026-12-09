@@ -31,6 +31,12 @@ public sealed record PaginaAnexaDto(
 /// <summary>Body do PUT /competencias/{id}/planilha/vinculos/{vinculoId}.</summary>
 public sealed record ConfirmarVinculoRequest(Guid? ColaboradorId);
 
+/// <summary>
+/// Body do POST /competencias/{id}/planilha/vinculos/{vinculoId}/cadastrar-colaborador (docs/02 3.5-A, v0.8): só o CPF,
+/// com 11 dígitos (pontuação aceita). Nome, matrícula, cargo, admissão e demissão vêm da linha da planilha.
+/// </summary>
+public sealed record CadastrarColaboradorRequest(string? Cpf);
+
 /// <summary>Body do POST /competencias/{id}/planilha/vinculos/confirmar-lote (de 0,70 a 1,00).</summary>
 public sealed record ConfirmarLoteRequest(decimal? MinimoSimilaridade);
 

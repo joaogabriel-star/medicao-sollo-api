@@ -162,6 +162,14 @@ tests/MedicaoSollo.Tests/
 - `PONTO_PERIODO_DIVERGENTE` é **um único erro por arquivo** (contagem + até 3 páginas de exemplo), com `Local = "Ponto"`.
 - `confirmar-lote` (`SelecaoLote`): confirma a linha `Sugerido` só com **um único candidato** de similaridade ≥ mínimo, sem outra linha
   sugerida disputando o colaborador e sem ele já confirmado noutra linha; mínimo de 0,70 a 1,00 (senão 400). Um LogAcesso por linha.
+- `cadastrar-colaborador` (v0.8, linha sem cartão): body `{ cpf }`; nome, matrícula, cargo, admissão e demissão vêm da linha.
+  Ordem: 404 → 400 (`Cpf.Validar`: tamanho, todos iguais, dígito) → 409 `codigo: "STATUS_INVALIDO"` → 422 (linha já
+  confirmada, cargo não reconhecido) → 409 `codigo: "CPF_EXISTENTE"` + `colaborador: ColaboradorRefDto` (helper
+  `Conflito(detalhe, codigo, extras)` da base; corrida pelo índice `IndicesUnicos.CpfNoContrato`). 201 com o vínculo `Confirmado`.
+  CPF gravado como `000.000.000-00` (formato do cartão); nunca volta na resposta nem vai para o log. A linha só entra no
+  cálculo no próximo processamento: lá, os candidatos do vínculo são os donos dos cartões **e** quem foi confirmado à mão
+  numa linha desta competência (`ColaboradoresConhecidosAsync`), senão a linha voltaria a `SemSugestao`.
+  Testes: CPF de `CpfFicticio.Gerar("9 dígitos")` (calcula os verificadores; nunca CPF de documentação), meses 2071.
 - `enviar`: 422 sem processamento, com o último processamento em erro de layout, ou com arquivos vigentes diferentes dos do último
   processamento. Vínculos sem confirmação **não** bloqueiam. `iniciar-conferencia`: só O F G.
 - Violação de índice único vira 422/409 via `IndicesUnicos.Violou(...)`, nunca 500.
@@ -230,6 +238,9 @@ tests/MedicaoSollo.Tests/
   uma por dia, com a data e as batidas no texto, `Advertencia` a partir da 3ª no mês (Q15). Exatamente 6 h não é R12, nem
   com carga de 8 h (falta de horas é R11). R30 (aviso) = número ímpar, fora de ordem ou repetida no mesmo minuto; dia com
   batida fora de ordem não entra na R12; a repetida conta uma vez; ímpar deixa a última sem par.
+- R14 "sem-cartao" (v0.8, 08/12): não sai para quem foi demitido no 1º dia útil da competência ou antes
+  (`RegraR14.SemDiaUtilTrabalhado`, com `CalendarioCompetencia.PrimeiroDiaUtil`, feriados incluídos; a demissão vem da linha).
+  Quem saiu no 2º dia útil ou depois continua com a R14.
 - R16 (A): diz QUAIS campos divergem (nome, admissão, cargo, matrícula), nunca os valores. R07 (seção 1, por substituto):
   escolaridade inferior à do cargo da linha do titular, só em cobertura efetiva (Q9). Escolaridade do substituto (08/12) = a
   MAIOR entre o cadastro e a exigida pelo cargo dele (linha na medição; senão `CargoAtualId`): sem cadastro, presume-se a

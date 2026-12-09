@@ -13,6 +13,7 @@ namespace MedicaoSollo.Infrastructure.Conferencia.Regras;
 /// <param name="Desligamentos">Demissões da planilha dentro do mês (R15).</param>
 /// <param name="ComTrct">Colaboradores com página CONFIRMADA como TRCT (R15).</param>
 /// <param name="CargosCadastro">Cargo atual do cadastro por colaborador (R07, para o substituto sem linha na medição).</param>
+/// <param name="PrimeiroDiaUtil">Do calendário da competência (R14 v0.8: demitido sem dia útil trabalhado). Null = 1º dia de semana.</param>
 public sealed record EntradaRegras(
     MesCompetencia Mes,
     IReadOnlyList<LinhaConferida> Linhas,
@@ -29,7 +30,8 @@ public sealed record EntradaRegras(
     IReadOnlyList<Cobertura>? Coberturas = null,
     IReadOnlyDictionary<Guid, Escolaridade>? Escolaridades = null,
     IReadOnlyDictionary<Guid, Guid>? CargosCadastro = null,
-    int LimiteJornadaContinuaMinutos = RegrasCartao.LimitePadraoMinutos);
+    int LimiteJornadaContinuaMinutos = RegrasCartao.LimitePadraoMinutos,
+    DateOnly? PrimeiroDiaUtil = null);
 
 /// <summary>
 /// Passo 7 da seção 3.6: roda as regras e devolve as pendências e avisos automáticos, um por chave
@@ -44,11 +46,16 @@ public static class GeradorPendencias
         var cartoes = e.Cartoes ?? Array.Empty<CartaoRegras>();
         var indice = new IndiceCartoes(cartoes); // evidências (v0.8)
         var geradas = new List<PendenciaGerada>();
+        var demissaoPorLinha = (e.Lancamentos ?? Array.Empty<LancamentoPlanilha>())
+            .Where(l => l.ColaboradorId is not null)
+            .GroupBy(l => (l.LinhaPlanilha, l.ColaboradorId!.Value))
+            .ToDictionary(g => g.Key, g => g.First().Demissao);
         foreach (var linha in e.Linhas.OrderBy(l => l.Linha.LinhaPlanilha))
         {
             geradas.AddRange(RegraR01.Gerar(linha, e.Mes.DiasNoMes, e.Dispensas.GetValueOrDefault(linha.Linha.ColaboradorId), indice));
             geradas.AddRange(RegraR09.Gerar(linha));
-            geradas.AddRange(RegraR14.SemCartao(linha));
+            geradas.AddRange(RegraR14.SemCartao(
+                linha, demissaoPorLinha.GetValueOrDefault((linha.Linha.LinhaPlanilha, linha.Linha.ColaboradorId)), e.Mes, e.PrimeiroDiaUtil));
             geradas.AddRange(RegraR19.Gerar(linha));
         }
 

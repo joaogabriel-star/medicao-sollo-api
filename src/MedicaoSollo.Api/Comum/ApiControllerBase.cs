@@ -50,6 +50,25 @@ public abstract class ApiControllerBase : ControllerBase
     protected ObjectResult Conflito(string detalhe) =>
         Problem(statusCode: StatusCodes.Status409Conflict, title: "Conflito", detail: detalhe);
 
+    /// <summary>
+    /// 409 com o campo <c>codigo</c> no ProblemDetails (docs/02 3.5-A, v0.8), para o front distinguir os casos sem ler o
+    /// texto. <paramref name="extras"/> entram como campos adicionais (ex.: <c>colaborador</c>).
+    /// </summary>
+    protected ObjectResult Conflito(string detalhe, string codigo, params (string Campo, object Valor)[] extras)
+    {
+        var resultado = Conflito(detalhe);
+        if (resultado.Value is ProblemDetails problema)
+        {
+            problema.Extensions["codigo"] = codigo;
+            foreach (var (campo, valor) in extras)
+            {
+                problema.Extensions[campo] = valor;
+            }
+        }
+
+        return resultado;
+    }
+
     protected ActionResult ErroDeValidacao(IEnumerable<(string Campo, string Mensagem)> erros)
     {
         foreach (var (campo, mensagem) in erros)

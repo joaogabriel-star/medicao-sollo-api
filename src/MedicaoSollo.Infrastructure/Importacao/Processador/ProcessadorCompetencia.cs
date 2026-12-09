@@ -112,9 +112,11 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             .ToList();
         db.CartoesPonto.AddRange(cartoesNovos.Select(c => c.Entidade));
 
-        // Passo 3: vínculos da planilha. Candidatos = donos dos cartões (D5).
-        var candidatos = donoPorPagina.Values
-            .DistinctBy(c => c.Id)
+        // Passo 3: vínculos da planilha. Candidatos = donos dos cartões (D5) e, desde a v0.8, quem a fiscalização ligou à
+        // mão numa linha desta competência sem ter cartão (cadastrar-colaborador ou PUT de vínculo): senão a linha
+        // voltaria a SemSugestao e nunca entraria no cálculo.
+        var conhecidos = await ColaboradoresConhecidosAsync(competencia.Id, donoPorPagina, ct);
+        var candidatos = conhecidos.Values
             .Select(c => new CandidatoColaborador(c.Id, c.Nome, c.Cpf, c.Matriculas, c.NomesAlternativos))
             .ToList();
         var vinculos = VinculadorPlanilha.Vincular(lida.Linhas, candidatos, cargos);
@@ -144,14 +146,14 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         // Os achados de cobertura (R05, R06, R21) ficam em memória: viram pendências junto com as demais regras
         // (etapa 3a, passo 5), que trazem a identidade e o reprocessamento da seção 3.8.
         await db.Coberturas.Where(c => c.CompetenciaId == competencia.Id && c.Origem == OrigemOcorrencia.Ponto).ExecuteDeleteAsync(ct);
-        var (ocorrencias, conciliacao, ligacao, conferidos) = Conferir(competencia.Id, mes, parametros, cartoesNovos, donoPorPagina, citados, ponto, paginasAnexas);
+        var (ocorrencias, conciliacao, ligacao, conferidos, calendario) = Conferir(competencia.Id, mes, parametros, cartoesNovos, donoPorPagina, citados, ponto, paginasAnexas);
         db.Ocorrencias.AddRange(ocorrencias);
         db.Coberturas.AddRange(conciliacao.Coberturas);
 
         // Passo 6: linhas da medição (C01–C05) e R19. Os achados (R09 com a proposta, R19) também ficam em memória.
         var dispensas = DispensasPorColaborador(ocorrencias);
         var linhasConferidas = await GravarLinhasMedicaoAsync(
-            competencia.Id, mes, linhas, donoPorPagina, cargos, conferidos, conciliacao, dispensas, parametros, agora, avisosPlanilha, ct);
+            competencia.Id, mes, linhas, conhecidos, cargos, conferidos, conciliacao, dispensas, parametros, agora, avisosPlanilha, ct);
 
         // Passo 7: regras e pendências, com a identidade da seção 3.8 (as manuais nunca são tocadas).
         var medidos = linhasConferidas.Select(l => l.Linha.ColaboradorId).ToHashSet();
@@ -172,9 +174,10 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             linhas.Where(l => l.StatusVinculo == StatusVinculo.Confirmado).ToList(),
             cargos,
             conciliacao.Coberturas,
-            donoPorPagina.Values.DistinctBy(c => c.Id).ToDictionary(c => c.Id, c => c.Qualificacoes.Escolaridade),
-            donoPorPagina.Values.DistinctBy(c => c.Id).Where(c => c.CargoAtualId is not null).ToDictionary(c => c.Id, c => c.CargoAtualId!.Value),
-            parametros.LimiteJornadaContinuaMinutos));
+            conhecidos.Values.ToDictionary(c => c.Id, c => c.Qualificacoes.Escolaridade),
+            conhecidos.Values.Where(c => c.CargoAtualId is not null).ToDictionary(c => c.Id, c => c.CargoAtualId!.Value),
+            parametros.LimiteJornadaContinuaMinutos,
+            calendario.PrimeiroDiaUtil));
         var existentes = await db.Pendencias
             .Where(p => p.CompetenciaId == competencia.Id && p.ChaveIdentidade != null)
             .ToListAsync(ct);
@@ -326,6 +329,32 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         return donoPorPagina;
     }
 
+    /// <summary>
+    /// Donos dos cartões e, sem cartão neste mês, os colaboradores confirmados à mão (autor gravado) numa linha da planilha
+    /// desta competência. Chame ANTES de recriar as linhas: a confirmação anterior é lida delas.
+    /// </summary>
+    private async Task<Dictionary<Guid, Colaborador>> ColaboradoresConhecidosAsync(
+        Guid competenciaId, Dictionary<int, Colaborador> donoPorPagina, CancellationToken ct)
+    {
+        var conhecidos = donoPorPagina.Values.DistinctBy(c => c.Id).ToDictionary(c => c.Id);
+        var confirmadosAMao = await db.LancamentosPlanilha.AsNoTracking()
+            .Where(l => l.CompetenciaId == competenciaId && l.StatusVinculo == StatusVinculo.Confirmado
+                        && l.ConfirmadoPorId != null && l.ColaboradorId != null)
+            .Select(l => l.ColaboradorId!.Value)
+            .Distinct()
+            .ToListAsync(ct);
+        var faltam = confirmadosAMao.Where(id => !conhecidos.ContainsKey(id)).ToList();
+        if (faltam.Count > 0)
+        {
+            foreach (var c in await db.Colaboradores.Where(c => faltam.Contains(c.Id)).ToListAsync(ct))
+            {
+                conhecidos[c.Id] = c;
+            }
+        }
+
+        return conhecidos;
+    }
+
     private sealed record Mudanca(string Campo, object? Anterior, object? Novo);
 
     private static List<Mudanca> AtualizarPeloCartao(Colaborador colaborador, CartaoLido cartao, Cargo? cargo)
@@ -443,7 +472,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
 
     private sealed record ResultadoConferencia(
         List<Ocorrencia> Ocorrencias, ResultadoConciliacao Conciliacao, ResultadoVinculoAnexos Ligacao,
-        List<CartaoConferencia> Conferidos);
+        List<CartaoConferencia> Conferidos, CalendarioCompetencia Calendario);
 
     /// <summary>
     /// Passos 4 e 5 da seção 3.6, em memória: calendário (feriados detectados nos cartões dos colaboradores da planilha, ou
@@ -484,7 +513,7 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
 
         var lidas = ponto.PaginasNaoCartao.ToDictionary(p => p.Pagina);
         var anexos = paginasAnexas.Select(p => AnexoCandidato.De(p, lidas)).OfType<AnexoCandidato>().ToList();
-        return new ResultadoConferencia(ocorrencias, conciliacao, VinculadorAnexos.Ligar(ocorrencias, anexos), conferidos);
+        return new ResultadoConferencia(ocorrencias, conciliacao, VinculadorAnexos.Ligar(ocorrencias, anexos), conferidos, calendario);
     }
 
     // ------------------------------------------------------------------ linhas da medição (passo 6)
@@ -497,12 +526,11 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
     /// colaborador), para o id ficar estável; a que sumiu é apagada, salvo se tiver ajuste manual (etapa 4).
     /// </summary>
     private async Task<List<LinhaConferida>> GravarLinhasMedicaoAsync(
-        Guid competenciaId, MesCompetencia mes, List<LancamentoPlanilha> lancamentos, Dictionary<int, Colaborador> donoPorPagina,
+        Guid competenciaId, MesCompetencia mes, List<LancamentoPlanilha> lancamentos, IReadOnlyDictionary<Guid, Colaborador> colaboradores,
         List<Cargo> cargos, List<CartaoConferencia> conferidos, ResultadoConciliacao conciliacao,
         IReadOnlyDictionary<Guid, IReadOnlySet<DateOnly>> dispensas,
         ParametrosContrato parametros, DateTimeOffset agora, List<ErroImportacao> avisos, CancellationToken ct)
     {
-        var colaboradores = donoPorPagina.Values.DistinctBy(c => c.Id).ToDictionary(c => c.Id);
         var cartaoDe = conferidos.GroupBy(c => c.ColaboradorId).ToDictionary(g => g.Key, g => g.MinBy(c => c.Pagina)!);
         var conferidas = new List<LinhaConferida>();
         var cargosUsados = new List<Cargo>();
