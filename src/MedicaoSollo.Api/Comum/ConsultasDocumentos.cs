@@ -15,6 +15,14 @@ namespace MedicaoSollo.Api.Comum;
 /// </summary>
 public static class ConsultasDocumentos
 {
+    /// <summary>"Outros documentos" da competência com colaborador e data (comprovam o dia, se de tipo compatível).</summary>
+    public static Task<List<AnexoAvulso>> AnexosAvulsosAsync(this MedicaoSolloDbContext db, Guid competenciaId, CancellationToken ct) =>
+        db.ArquivosImportados.AsNoTracking()
+            .Where(a => a.CompetenciaId == competenciaId && a.Tipo == TipoArquivo.Anexo && !a.Excluido
+                        && a.ColaboradorId != null && a.Data != null)
+            .Select(a => new AnexoAvulso(a.Id, a.ColaboradorId!.Value, a.Data!.Value, a.TipoAnexo))
+            .ToListAsync(ct);
+
     /// <summary><c>PaginaAnexaDto.datas</c> de todas as páginas da competência.</summary>
     public static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<DateOnly>>> DatasDasPaginasAsync(
         this MedicaoSolloDbContext db, Guid competenciaId, IReadOnlyCollection<PaginaAnexa> paginas, CancellationToken ct)
@@ -45,11 +53,7 @@ public static class ConsultasDocumentos
             .Where(p => p.CompetenciaId == competenciaId)
             .OrderBy(p => p.PaginaInicial)
             .ToListAsync(ct);
-        var avulsos = await db.ArquivosImportados.AsNoTracking()
-            .Where(a => a.CompetenciaId == competenciaId && a.Tipo == TipoArquivo.Anexo && !a.Excluido
-                        && a.ColaboradorId != null && a.Data != null)
-            .Select(a => new AnexoAvulso(a.Id, a.ColaboradorId!.Value, a.Data!.Value, a.TipoAnexo))
-            .ToListAsync(ct);
+        var avulsos = await db.AnexosAvulsosAsync(competenciaId, ct);
 
         var dias = SituacaoDocumentos.Calcular(ocorrencias, paginas, avulsos);
         var datas = SituacaoDocumentos.DatasComprovadas(ocorrencias, paginas);

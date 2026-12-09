@@ -237,6 +237,25 @@ tests/MedicaoSollo.Tests/
   documento → 422 (só as datas no texto). `PaginaAnexaDto.datas` = `SituacaoDocumentos.DatasComprovadas`.
 - Testes: meses 2072, CPFs `CpfFicticio.Gerar("720nn000x")`.
 
+## Ausências e coberturas por dia (etapa 3c, passo 5)
+
+- `GET /competencias/{id}/ausencias` (auditado; `?resultado`, `?q`, `?cargoId`, `?data`; lista simples) e
+  `ColaboradorCompetenciaDto.ausencias`, mesma montagem em `Api/Comum/ConsultasAusencias.cs`. Ordem: Pendente, Glosa,
+  SemGlosa; depois data, nome.
+- Fatos gravados no processamento: tabela `ausencia_dia` (`AusenciaDia`), recriada a cada processamento por
+  `MontadorAusencias` (puro): dias ÚTEIS no vínculo da conta do ponto (`ContaPonto.Vinculo`), ausentes (origem
+  Ocorrencia, NaoReconhecido, SemMarcacao ou SemRegistro; isenção FeriasR17 ou DispensaAntesVigencia pela conta),
+  compensação sem batida e meio período com batida (fração 0,5, isenção MeioPeriodo).
+- Resultado na LEITURA (`ResultadoAusencias.Avaliar`, puro), com o estado atual de documentos (`SituacaoDocumentos`) e
+  pendências (Aberta, Respondida ou Mantida). Conciliada com R05, R06 ou R21 ativa → Pendente (coordenação 09/12).
+  Explicação pronta, sem nome. `motivo`: o TipoOcorrencia, `"NaoReconhecido"` ou `"SemRegistro"` (sem marcação também).
+- `valorGlosa` = E ÷ dias do mês × fração (2 casas), null em SemGlosa, sem linha ou com `valoresRestritos`. É só o valor
+  do dia: a soma não fecha com a glosa da linha quando há M, N, VT, K < d ou a planilha prevalece (contrato, 09/12).
+- `ColaboradorCompetenciaDto.colaborador` `{ id, nome, cpfMascarado, cargo }`, sempre presente (cargo da linha; sem
+  linha, o `CargoAtualId`).
+- Testes: `AusenciasDiaTests` (puros, uma linha da tabela por teste, soma limpa e com M/N/VT), `AusenciasApiTests`
+  (meses 2073, CPFs `CpfFicticio.Gerar("730nn000x")`), restrição em `RestricaoValoresSolloTests` (2030).
+
 ## Pendências (etapa 3a, passo 5)
 
 - Código em `Infrastructure/Conferencia/Regras/`: uma classe pequena por regra (ou grupo), que devolve `PendenciaGerada`;

@@ -83,12 +83,41 @@ public sealed class MedicaoController(MedicaoSolloDbContext db) : ApiControllerB
 
         var (restringir, solloOperaEnvio) = await db.ParametrosDeFaseAsync(competencia.ContratoId, ct);
         var dto = await db.MontarAsync(
-            id, colaboradorId,
+            competencia, colaboradorId,
             competencia.ValoresVisiveisPara(PerfilUsuario, restringir),
             OperacaoEnvio.PodeVerVinculosEPaginas(PerfilUsuario, solloOperaEnvio),
             ct);
 
         return dto is null ? NaoEncontrado("Colaborador nesta competência") : Ok(dto);
+    }
+
+    /// <summary>
+    /// v0.8: um item por dia de ausência de cada titular, com o resultado calculado na leitura. Filtros ?resultado=,
+    /// ?q= (nome), ?cargoId=, ?data=. Ordem: Pendente, Glosa, SemGlosa; dentro de cada grupo, data e nome. Lista simples.
+    /// Todos os perfis; <c>valorGlosa</c> null para quem tem os valores restritos (regra 9 do CLAUDE.md). O filtro por
+    /// resultado continua permitido: o resultado (com a explicação) é fato da conferência que a Sollo precisa ver para
+    /// responder; o valor é que fica restrito.
+    /// </summary>
+    [HttpGet("api/v1/competencias/{id:guid}/ausencias")]
+    [Auditar("Colaborador", RegistrarLeitura = true, ParametroId = "id")]
+    [ProducesResponseType<List<AusenciaDiaDto>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<List<AusenciaDiaDto>>> ListarAusencias(
+        Guid id,
+        [FromQuery] ResultadoAusencia? resultado,
+        [FromQuery] string? q,
+        [FromQuery] Guid? cargoId,
+        [FromQuery] DateOnly? data,
+        CancellationToken ct)
+    {
+        var competencia = await db.Competencias.AsNoTracking().SingleOrDefaultAsync(c => c.Id == id, ct);
+        if (competencia is null || !PodeAcessarContrato(competencia.ContratoId))
+        {
+            return NaoEncontrado("Competência");
+        }
+
+        var restringir = await db.RestringeValoresSolloAsync(competencia.ContratoId, ct);
+        var dias = await db.AusenciasAsync(competencia, competencia.ValoresVisiveisPara(PerfilUsuario, restringir), null, ct);
+        return Ok(ConsultasAusencias.Ordenar(ConsultasAusencias.Filtrar(dias, new FiltroAusencias(resultado, q, cargoId, data))));
     }
 
     /// <summary>

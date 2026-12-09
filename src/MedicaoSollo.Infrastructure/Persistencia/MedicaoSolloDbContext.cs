@@ -29,6 +29,7 @@ public sealed class MedicaoSolloDbContext(DbContextOptions<MedicaoSolloDbContext
     public DbSet<LinhaMedicao> LinhasMedicao => Set<LinhaMedicao>();
     public DbSet<Ocorrencia> Ocorrencias => Set<Ocorrencia>();
     public DbSet<Cobertura> Coberturas => Set<Cobertura>();
+    public DbSet<AusenciaDia> AusenciasDia => Set<AusenciaDia>();
     public DbSet<Pendencia> Pendencias => Set<Pendencia>();
     public DbSet<PendenciaInteracao> PendenciaInteracoes => Set<PendenciaInteracao>();
     public DbSet<AjusteManual> AjustesManuais => Set<AjusteManual>();

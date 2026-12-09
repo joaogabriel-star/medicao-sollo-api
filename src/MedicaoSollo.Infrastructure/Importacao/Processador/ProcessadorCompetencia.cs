@@ -155,6 +155,10 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
         var linhasConferidas = await GravarLinhasMedicaoAsync(
             competencia.Id, mes, linhas, conhecidos, cargos, conferidos, conciliacao, dispensas, parametros, agora, avisosPlanilha, ct);
 
+        // v0.8: dias de ausência de cada titular (fatos; o resultado é calculado na leitura). Recriados.
+        await db.AusenciasDia.Where(a => a.CompetenciaId == competencia.Id).ExecuteDeleteAsync(ct);
+        db.AusenciasDia.AddRange(DiasDeAusencia(competencia.Id, linhasConferidas, conferidos, ocorrencias, conciliacao));
+
         // Passo 7: regras e pendências, com a identidade da seção 3.8 (as manuais nunca são tocadas).
         var medidos = linhasConferidas.Select(l => l.Linha.ColaboradorId).ToHashSet();
         var geradas = GeradorPendencias.Gerar(new EntradaRegras(
@@ -615,6 +619,20 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             .Where(o => o.Tratamento == Tratamento.Dispensa)
             .GroupBy(o => o.ColaboradorId)
             .ToDictionary(g => g.Key, g => (IReadOnlySet<DateOnly>)g.Select(o => o.DataInicio).ToHashSet());
+
+    /// <summary>Dias de ausência (v0.8) de quem tem linha com conta do ponto, pelo mesmo cartão usado na linha.</summary>
+    private static IEnumerable<AusenciaDia> DiasDeAusencia(
+        Guid competenciaId, List<LinhaConferida> linhas, List<CartaoConferencia> conferidos, List<Ocorrencia> ocorrencias,
+        ResultadoConciliacao conciliacao)
+    {
+        var cartaoDe = conferidos.GroupBy(c => c.ColaboradorId).ToDictionary(g => g.Key, g => g.MinBy(c => c.Pagina)!);
+        return linhas
+            .Where(l => l.Conta is not null && cartaoDe.ContainsKey(l.Linha.ColaboradorId))
+            .SelectMany(l => MontadorAusencias.Montar(
+                competenciaId, l.Linha.ColaboradorId, l.Conta!, cartaoDe[l.Linha.ColaboradorId].Dias, ocorrencias,
+                conciliacao.Coberturas))
+            .ToList();
+    }
 
     /// <summary>"Outros documentos" da competência com colaborador e data (R08, coordenação 09/12).</summary>
     private Task<List<AnexoAvulso>> AnexosAvulsosAsync(Guid competenciaId, CancellationToken ct) =>
