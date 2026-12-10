@@ -1,9 +1,14 @@
+using System.Text.Json;
+using MedicaoSollo.Api.Arquivos;
 using MedicaoSollo.Api.Auditoria;
 using MedicaoSollo.Api.Autenticacao;
 using MedicaoSollo.Api.Comum;
 using MedicaoSollo.Api.Dtos;
+using MedicaoSollo.Domain.Auditoria;
 using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Comum;
+using MedicaoSollo.Infrastructure.Importacao.Cadastro;
+using MedicaoSollo.Infrastructure.Importacao.Planilha;
 using MedicaoSollo.Infrastructure.Persistencia;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -201,6 +206,121 @@ public sealed class ColaboradoresAtivosController(MedicaoSolloDbContext db, Time
         var cargos = cargo is null ? new Dictionary<Guid, Cargo>() : new Dictionary<Guid, Cargo> { [cargo.Id] = cargo };
         return Ok(colaborador.ParaAtivoDto(cargos, tempo.HojeEmBrasilia()));
     }
+
+    /// <summary>
+    /// Atualiza o cadastro pela planilha da Sollo (layout D18, sem CPF): cargo, matrícula, admissão e demissão de quem já
+    /// existe; nunca cria nem desliga ninguém (regra em <see cref="ImportacaoCadastro"/>). O arquivo é lido em memória e
+    /// descartado (não vira ArquivoImportado). Ordem: 400 (arquivo) → 413 → 422 (layout, usuário com mais de um contrato).
+    /// Um LogAcesso por colaborador alterado, com a linha e os NOMES dos campos.
+    /// </summary>
+    [HttpPost("api/v1/colaboradores/importar-planilha")]
+    [Authorize(Policy = Politicas.PapelAdminOuPreposta)]
+    [Auditar("Colaborador")]
+    [RequestSizeLimit(RegrasUpload.LimitePlanilha + RegrasUpload.FolgaMultipart)]
+    [RequestFormLimits(MultipartBodyLengthLimit = RegrasUpload.LimitePlanilha + RegrasUpload.FolgaMultipart)]
+    [ProducesResponseType<ImportacaoColaboradoresDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ImportacaoColaboradoresDto>> ImportarPlanilha(IFormFile? arquivo, CancellationToken ct)
+    {
+        if (arquivo is null || arquivo.Length == 0)
+        {
+            return ErroDeValidacao([("arquivo", "Envie a planilha (.xlsx) no campo 'arquivo'.")]);
+        }
+
+        // Mensagens citam só a extensão, nunca o nome do arquivo.
+        var extensao = Path.GetExtension(arquivo.FileName).ToLowerInvariant();
+        if (extensao != ".xlsx")
+        {
+            return ErroDeValidacao([("arquivo", $"Extensão '{extensao}' não aceita aqui. Use: .xlsx.")]);
+        }
+
+        if (arquivo.Length > RegrasUpload.LimitePlanilha)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status413PayloadTooLarge,
+                title: "Arquivo grande demais",
+                detail: $"O limite para a planilha é de {RegrasUpload.LimitePlanilha / RegrasUpload.Megabyte} MB.");
+        }
+
+        using var conteudo = new MemoryStream((int)arquivo.Length);
+        await using (var leitura = arquivo.OpenReadStream())
+        {
+            await leitura.CopyToAsync(conteudo, ct);
+        }
+
+        if (!RegrasUpload.AssinaturaConfere(extensao, conteudo.GetBuffer().AsSpan(0, (int)Math.Min(conteudo.Length, RegrasUpload.BytesCabecalho))))
+        {
+            return ErroDeValidacao([("arquivo", "O conteúdo não corresponde a um arquivo .xlsx.")]);
+        }
+
+        if (ContratoIdsUsuario.Count != 1)
+        {
+            return Regra("A importação vale para um contrato só, e o usuário tem acesso a mais de um.");
+        }
+
+        var contratoId = ContratoIdsUsuario.Single();
+        var hoje = tempo.HojeEmBrasilia();
+        conteudo.Position = 0;
+        ResultadoLeituraPlanilha leituraPlanilha;
+        try
+        {
+            // O mês só serve aos avisos de data fora da competência, que esta rota não usa.
+            leituraPlanilha = LeitorPlanilha.Ler(conteudo, MesCompetencia.De(hoje.Year, hoje.Month));
+        }
+        catch (Exception erro) when (erro is not OperationCanceledException)
+        {
+            return Regra("Não foi possível ler a planilha. Confira se o arquivo abre no Excel e está no layout da medição.");
+        }
+
+        if (!leituraPlanilha.Sucesso)
+        {
+            return Regra(string.Join(" ", leituraPlanilha.Erros.Select(e => e.Mensagem)));
+        }
+
+        var colaboradores = await db.Colaboradores.Where(c => c.ContratoId == contratoId).ToListAsync(ct);
+        var cargos = await db.Cargos.AsNoTracking().Where(c => c.ContratoId == contratoId).ToListAsync(ct);
+        var resultado = ImportacaoCadastro.Aplicar(leituraPlanilha.Linhas, colaboradores, cargos, hoje);
+
+        var agora = tempo.GetUtcNow();
+        var acao = $"{Request.Method} /{ControllerContext.ActionDescriptor.AttributeRouteInfo?.Template}";
+        foreach (var atualizado in resultado.Atualizados)
+        {
+            db.LogsAcesso.Add(new LogAcesso
+            {
+                UsuarioId = UsuarioId,
+                UsuarioNome = User.ObterNome(),
+                Perfil = PerfilUsuario,
+                Acao = acao,
+                Entidade = "Colaborador",
+                EntidadeId = atualizado.Colaborador.Id.ToString(),
+                Finalidade = "Importação da planilha",
+                Ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "desconhecido",
+                Em = agora,
+                StatusHttp = StatusCodes.Status200OK,
+                Detalhes = JsonSerializer.Serialize(
+                    new { linhaPlanilha = atualizado.Linha, camposAlterados = atualizado.Campos }, OpcoesJson),
+            });
+        }
+
+        await db.SaveChangesAsync(ct);
+        AuditarDetalhes(new
+        {
+            linhasLidas = leituraPlanilha.Linhas.Count,
+            atualizados = resultado.Atualizados.Count,
+            semCpf = resultado.SemCadastro.Count,
+            ausentesDaPlanilha = resultado.AusentesDaPlanilha.Count,
+        });
+
+        var cargosPorId = cargos.ToDictionary(c => c.Id);
+        return Ok(new ImportacaoColaboradoresDto(
+            resultado.Atualizados.Count,
+            resultado.SemCadastro.Select(l => new LinhaSemCpfDto(l.Linha, l.NomeNaPlanilha, l.Matricula, l.Cargo)).ToList(),
+            resultado.AusentesDaPlanilha.Select(c => c.ParaAtivoDto(cargosPorId, hoje)).ToList()));
+    }
+
+    private static readonly JsonSerializerOptions OpcoesJson = new(JsonSerializerDefaults.Web);
 
     private static List<(string Campo, string Mensagem)> ValidarDados(string? nome, string? matricula)
     {

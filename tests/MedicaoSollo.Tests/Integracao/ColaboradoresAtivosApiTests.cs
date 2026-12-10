@@ -122,8 +122,8 @@ public sealed class ColaboradoresAtivosApiTests(ApiFixture fixture)
         var detalhes = await fixture.NoBancoAsync(db => db.LogsAcesso.AsNoTracking()
             .Where(l => l.Entidade == "Colaborador" && l.EntidadeId == criado.Id.ToString() && l.Acao.StartsWith("PUT"))
             .Select(l => l.Detalhes)
-            .SingleAsync());
-        detalhes!.ShouldContain("desligamento");
+            .SingleAsync()) ?? string.Empty; // sem Detalhes, o ShouldContain abaixo falha
+        detalhes.ShouldContain("desligamento");
         detalhes.ShouldNotContain("Corrigido");
 
         // Reativa (desligamento null) e a matrícula antiga volta a ser a atual.

@@ -310,6 +310,13 @@ tests/MedicaoSollo.Tests/
   `PUT /colaboradores/{id}` (A P; substitui nome, cargo, admissão e desligamento, `null` reativa; matrícula informada vira
   a atual, sem apagar o histórico; CPF não muda). DTO em C# `ColaboradorAtivoDto` (no JSON, o `ColaboradorDto` do docs/04).
   Log com só os nomes dos campos alterados. Testes: `BuscaColaboradoresTests`, `ColaboradoresAtivosApiTests` (CPFs 811nn000k).
+- `POST /colaboradores/importar-planilha` (A P, multipart `arquivo`, .xlsx até 20 MB, lido em memória e descartado; usa o
+  `LeitorPlanilha`): regra pura em `Infrastructure/Importacao/Cadastro/ImportacaoCadastro.cs`. Acha pela matrícula
+  (atual ou antiga), depois pelo nome (`TemNome`); mais de um candidato = ninguém; linha repetida no mesmo colaborador
+  vai para o `semCpf`. Atualiza cargo (`Cargo.Corresponde`), matrícula, admissão e demissão; célula vazia não apaga;
+  nome não muda; nunca cria nem desliga. `atualizados` = colaboradores com algum campo alterado; `ausentesDaPlanilha` =
+  ativos hoje sem linha. 400 (arquivo) → 413 → 422 (layout ou usuário com mais de um contrato). Um LogAcesso por
+  colaborador alterado (linha e nomes dos campos). Testes: `ImportacaoCadastroTests`, `ImportacaoColaboradoresApiTests` (CPFs 81401000k).
 
 ## Pendências (etapa 3a, passo 5)
 

@@ -16,6 +16,19 @@ public sealed record ColaboradorAtivoDto(
     DateOnly? Desligamento,
     bool Ativo);
 
+/// <summary>
+/// POST /colaboradores/importar-planilha (docs/04 seção 4). <c>Atualizados</c> = colaboradores com pelo menos um campo
+/// alterado. <c>SemCpf</c> = linhas sem ninguém no cadastro (a preposta cadastra com o CPF pelo POST /colaboradores).
+/// </summary>
+public sealed record ImportacaoColaboradoresDto(
+    int Atualizados,
+    IReadOnlyList<LinhaSemCpfDto> SemCpf,
+    IReadOnlyList<ColaboradorAtivoDto> AusentesDaPlanilha);
+
+/// <param name="Linha">Número da linha no Excel.</param>
+/// <param name="Cargo">O texto do cargo como veio na planilha.</param>
+public sealed record LinhaSemCpfDto(int Linha, string NomeNaPlanilha, string? Matricula, string? Cargo);
+
 /// <summary>POST /colaboradores (admissão à mão). Campos anuláveis para o 400 dizer qual falta.</summary>
 public sealed record AdmitirColaboradorRequest(string? Nome, string? Cpf, string? Matricula, Guid? CargoId, DateOnly? Admissao);
 
