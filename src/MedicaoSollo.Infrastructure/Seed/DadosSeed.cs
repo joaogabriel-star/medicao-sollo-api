@@ -147,6 +147,7 @@ internal static class DadosSeed
         new("fiscal@teste.local", "Fiscal COSEG (teste)", Perfil.Fiscal),
         new("gestor@teste.local", "Gestor COSEG (teste)", Perfil.Gestor),
         new("leitura@teste.local", "Leitura (teste)", Perfil.Leitura),
+        new("preposta@teste.local", "Preposta RH (teste)", Perfil.Preposta), // D35
     ];
 
     /// <summary>Parâmetros padrão (ParametrosDto).</summary>

@@ -22,8 +22,8 @@ public sealed class SeedTests(ApiFixture fixture)
         depois.ShouldBe(antes);
         depois.Contratos.ShouldBe(1);
         depois.Cargos.ShouldBe(8);
-        depois.Usuarios.ShouldBe(5);
-        depois.Vinculos.ShouldBe(5);
+        depois.Usuarios.ShouldBe(6); // D35: + preposta@teste.local
+        depois.Vinculos.ShouldBe(6);
     }
 
     [FactSkipSemBanco]

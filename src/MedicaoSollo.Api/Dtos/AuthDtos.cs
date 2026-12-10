@@ -11,4 +11,5 @@ public sealed record LoginRequest(
 
 public sealed record LoginResponse(string Token, DateTimeOffset ExpiraEm, UsuarioDto Usuario);
 
-public sealed record UsuarioDto(Guid Id, string Nome, string Email, Perfil Perfil, IReadOnlyList<Guid> ContratoIds);
+/// <param name="Papel">D35 (docs/04 seção 2, 10/12): papel derivado do perfil (<see cref="Papeis.De"/>).</param>
+public sealed record UsuarioDto(Guid Id, string Nome, string Email, Perfil Perfil, Papel Papel, IReadOnlyList<Guid> ContratoIds);
