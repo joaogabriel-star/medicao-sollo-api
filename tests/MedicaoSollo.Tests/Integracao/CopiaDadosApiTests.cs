@@ -122,23 +122,29 @@ public sealed class CopiaDadosApiTests(ApiFixture fixture)
     /// <summary>Migra o schema novo com o próprio DbContext da aplicação: tabelas e histórico dentro dele (search path).</summary>
     private static async Task MigrarAsync(string schema, string ate)
     {
-        await using var db = ContextoNoSchema(schema);
+        await using var db = await ContextoNoSchemaAsync(schema);
         await db.GetService<IMigrator>().MigrateAsync(ate);
     }
 
     private static async Task<List<string>> MigrationsDoCodigoAsync()
     {
-        await using var db = ContextoNoSchema(Publico);
+        await using var db = await ContextoNoSchemaAsync(Publico);
         return db.Database.GetMigrations().ToList();
     }
 
     private static async Task<string> UltimaMigrationDoCodigoAsync() => (await MigrationsDoCodigoAsync()).Max()!;
 
-    private static MedicaoSolloDbContext ContextoNoSchema(string schema)
+    /// <summary>
+    /// DbContext numa conexão já aberta com <c>SET search_path</c>. O parâmetro "Search Path" da connection string vai na
+    /// abertura da conexão, e o proxy do Neon o ignora (10/12): a migration caía no "public". O SET vale em qualquer Postgres.
+    /// </summary>
+    private static async Task<MedicaoSolloDbContext> ContextoNoSchemaAsync(string schema)
     {
-        var conexao = new NpgsqlConnectionStringBuilder(BancoDeTestes.ConnectionString) { SearchPath = schema }.ConnectionString;
+        var conexao = new NpgsqlConnection(BancoDeTestes.ConnectionString);
+        await conexao.OpenAsync();
+        await ExecutarAsync(conexao, $"SET search_path TO \"{schema}\"");
         var opcoes = new DbContextOptionsBuilder<MedicaoSolloDbContext>()
-            .UseNpgsql(conexao, o => o.MigrationsHistoryTable(CopiaDados.TabelaMigrations, schema))
+            .UseNpgsql(conexao, contextOwnsConnection: true, o => o.MigrationsHistoryTable(CopiaDados.TabelaMigrations, schema))
             .Options;
         return new MedicaoSolloDbContext(opcoes);
     }

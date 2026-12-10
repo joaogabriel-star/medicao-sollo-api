@@ -87,7 +87,9 @@ Free/Trial e 5 GB no Hobby (as versões antigas do ponto ficam guardadas).
   7. **A Railway NÃO aplica migrations**: quem migra é o `-- seed` de produção, da máquina do responsável. Antes de publicar
      código com migration nova: cópia (`exportar-dados`), `-- seed` de produção, e só então o push para o `main`.
 - Segurança para a internet (`Api/Seguranca/`): `ForwardedHeaders` em Producao (X-Forwarded-For e Proto, `ForwardLimit` 1,
-  listas de proxies limpas; nos testes, `ForwardedHeaders:Habilitar`); `GET /health` anônimo (banco + escrita na pasta;
+  listas de proxies limpas; nos testes, `ForwardedHeaders:Habilitar`); CORS = `Cors__Origins` + o preview de branch do
+  front (D33, `Ambientes/OrigemPreviewVercel`: `https://medicao-sollo-web-git-<branch>-joaogabriel-stars-projects.vercel.app`,
+  padrão exato, branch em minúsculas/dígitos/hífens simples); `GET /health` anônimo (banco + escrita na pasta;
   só "Healthy"/"Unhealthy"); limite de login por IP (política `login-por-ip`) e por e-mail (`LimitadorLoginPorEmail`),
   ambos 429, configuráveis em `LimiteLogin` (a fixture sobe os limites).
 

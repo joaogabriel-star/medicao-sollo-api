@@ -47,6 +47,12 @@ public sealed class SegurancaApiTests(ApiFixture fixture)
         // Nos testes vale o padrão de fora de produção (Vite local).
         (await PreflightAsync("http://localhost:5173")).Headers.GetValues("Access-Control-Allow-Origin").ShouldBe(new[] { "http://localhost:5173" });
         (await PreflightAsync("https://outro-site.exemplo")).Headers.Contains("Access-Control-Allow-Origin").ShouldBeFalse();
+
+        // D33: o preview de branch do front passa; quase iguais, não.
+        const string preview = "https://medicao-sollo-web-git-feat-3c-c-joaogabriel-stars-projects.vercel.app";
+        (await PreflightAsync(preview)).Headers.GetValues("Access-Control-Allow-Origin").ShouldBe(new[] { preview });
+        (await PreflightAsync("https://medicao-sollo-web-git-feat-3c-c-outra-equipe.vercel.app")).Headers.Contains("Access-Control-Allow-Origin").ShouldBeFalse();
+        (await PreflightAsync(preview + ".exemplo")).Headers.Contains("Access-Control-Allow-Origin").ShouldBeFalse();
     }
 
     [FactSkipSemBanco]

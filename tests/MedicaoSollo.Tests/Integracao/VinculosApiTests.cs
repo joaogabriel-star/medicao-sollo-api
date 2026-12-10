@@ -236,6 +236,56 @@ public sealed class VinculosApiTests(ApiFixture fixture)
         decisoes.Single().Descartada.ShouldBeTrue();
     }
 
+    // ---------- B2 (3c-C): avisos resolvidos somem na leitura ----------
+
+    [FactSkipSemBanco]
+    public async Task Avisos_resolvidos_na_T03_saem_do_detalhe_sem_reprocessar()
+    {
+        var b = await PrepararAsync("2070-11", 11);
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+        await fixture.NoBancoAsync(async db =>
+        {
+            ErroImportacao Aviso(ArquivoErroImportacao arquivo, string local, string codigo) =>
+                new() { Arquivo = arquivo, Local = local, Codigo = codigo, Mensagem = "Fictício." };
+            db.Processamentos.Add(new Processamento
+            {
+                CompetenciaId = b.CompetenciaId, ArquivoPlanilhaId = b.ArquivoPlanilhaId, ArquivoPontoId = b.ArquivoPontoId,
+                ExecutadoPorId = (await db.Usuarios.SingleAsync(u => u.Email == "fiscal@teste.local")).Id,
+                ExecutadoEm = DateTimeOffset.UtcNow, Sucesso = true,
+                Avisos =
+                [
+                    Aviso(ArquivoErroImportacao.Planilha, "Planilha linha 11, coluna NOME", "PLAN_NOME_SEM_VINCULO"),
+                    Aviso(ArquivoErroImportacao.Planilha, "Planilha linha 12, coluna NOME", "PLAN_NOME_SEM_VINCULO"),
+                    Aviso(ArquivoErroImportacao.Planilha, "Planilha linha 11, coluna CARGO", "PLAN_CARGO_DESCONHECIDO"),
+                    Aviso(ArquivoErroImportacao.Ponto, "Ponto pág. 303", "PONTO_PAGINA_SEM_DONO"),
+                ],
+            });
+            return await db.SaveChangesAsync();
+        });
+
+        async Task<string[]> AvisosAsync() =>
+            (await fiscal.GetFromJsonAsync<CompetenciaDetalheDto>($"/api/v1/competencias/{b.CompetenciaId}", ApiFixture.Json))!
+                .UltimoProcessamento!.AvisosImportacao.Select(a => $"{a.Codigo} {a.Local}").ToArray();
+
+        (await AvisosAsync()).Length.ShouldBe(4);
+
+        (await fiscal.PutAsJsonAsync($"/api/v1/competencias/{b.CompetenciaId}/planilha/vinculos/{b.LinhaB}",
+            new { colaboradorId = b.BetaId })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await fiscal.PutAsJsonAsync($"/api/v1/competencias/{b.CompetenciaId}/paginas-anexas/{b.PaginaC}",
+            new { colaboradorId = (Guid?)null, tipoAnexo = (string?)null, descartar = true })).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Sai: linha 11 confirmada e página 303 descartada. Fica: linha 12 (sem vínculo) e o cargo (depende do arquivo).
+        (await AvisosAsync()).ShouldBe(new[]
+        {
+            "PLAN_NOME_SEM_VINCULO Planilha linha 12, coluna NOME",
+            "PLAN_CARGO_DESCONHECIDO Planilha linha 11, coluna CARGO",
+        });
+
+        // O processamento gravado não muda.
+        (await fixture.NoBancoAsync(db => db.Processamentos.AsNoTracking().SingleAsync(p => p.CompetenciaId == b.CompetenciaId)))
+            .Avisos.Count.ShouldBe(4);
+    }
+
     // ---------- Apoio ----------
 
     private async Task<List<VinculoLinhaPlanilhaDto>> ListarVinculosAsync(HttpClient cliente, Base b) =>
