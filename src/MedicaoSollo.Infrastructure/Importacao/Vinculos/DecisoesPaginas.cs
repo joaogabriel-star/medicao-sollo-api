@@ -59,16 +59,21 @@ public static class DecisoesPaginas
         (a, b) switch
         {
             (null, null) => true,
-            ({ } x, { } y) => x.Descartada == y.Descartada && x.ColaboradorId == y.ColaboradorId && x.TipoAnexo == y.TipoAnexo
-                              && x.Datas.SequenceEqual(y.Datas),
+            ({ } x, { } y) => x.Descartada == y.Descartada && x.Devolvida == y.Devolvida && x.ColaboradorId == y.ColaboradorId
+                              && x.TipoAnexo == y.TipoAnexo && x.Datas.SequenceEqual(y.Datas),
             _ => false,
         };
 
-    /// <summary>Status do item depois de reaplicar: só os ainda sem decisão contam para o aviso de página sem dono.</summary>
-    public static bool PrecisaDeDono(ItemComDecisao item) => item.Decisao is null && item.Item.ColaboradorSugeridoId is null;
+    /// <summary>
+    /// Status do item depois de reaplicar: contam para o aviso de página sem dono os ainda sem decisão e sem sugestão, e
+    /// os devolvidos (3c-C, B6), que voltaram a precisar de dono.
+    /// </summary>
+    public static bool PrecisaDeDono(ItemComDecisao item) =>
+        item.Decisao is { Devolvida: true } || (item.Decisao is null && item.Item.ColaboradorSugeridoId is null);
 
     public static StatusVinculo StatusFinal(ItemComDecisao item) => item.Decisao switch
     {
+        { Devolvida: true } => StatusVinculo.SemSugestao,
         { Descartada: true } => StatusVinculo.Descartado,
         { } => StatusVinculo.Confirmado,
         null => item.Item.ColaboradorSugeridoId is null ? StatusVinculo.SemSugestao : StatusVinculo.Sugerido,

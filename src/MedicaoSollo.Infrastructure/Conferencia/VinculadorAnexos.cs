@@ -16,7 +16,7 @@ namespace MedicaoSollo.Infrastructure.Conferencia;
 /// </summary>
 public sealed record AnexoCandidato(
     Guid Id, int PaginaInicial, Guid ColaboradorId, bool Confirmado, TipoAnexo? Tipo, IReadOnlySet<DiaMes> Datas,
-    IReadOnlySet<DateOnly>? DatasEscolhidas = null, IReadOnlySet<DateOnly>? DatasLidas = null)
+    IReadOnlySet<DateOnly>? DatasEscolhidas = null, IReadOnlySet<DateOnly>? DatasLidas = null, TipoAnexo? TipoDetectado = null)
 {
     public bool TemDatasEscolhidas => DatasEscolhidas is { Count: > 0 };
 
@@ -29,7 +29,7 @@ public sealed record AnexoCandidato(
         {
             return new AnexoCandidato(
                 pagina.Id, pagina.PaginaInicial, donoConfirmado, true, pagina.TipoAnexo,
-                pagina.Datas.Select(DiaMes.De).ToHashSet(), pagina.Datas.ToHashSet());
+                pagina.Datas.Select(DiaMes.De).ToHashSet(), pagina.Datas.ToHashSet(), TipoDetectado: pagina.TipoDetectado);
         }
 
         var (dono, confirmado) = pagina.Status switch
@@ -47,7 +47,8 @@ public sealed record AnexoCandidato(
             .SelectMany(p => lidas.TryGetValue(p, out var lida) ? lida.DatasNaPagina : Array.Empty<DiaMes>())
             .ToHashSet();
         return new AnexoCandidato(
-            pagina.Id, pagina.PaginaInicial, colaboradorId, confirmado, pagina.TipoAnexo, datas, DatasLidas: pagina.DatasLidas.ToHashSet());
+            pagina.Id, pagina.PaginaInicial, colaboradorId, confirmado, pagina.TipoAnexo, datas, DatasLidas: pagina.DatasLidas.ToHashSet(),
+            TipoDetectado: pagina.TipoDetectado);
     }
 }
 
@@ -157,14 +158,19 @@ public static class VinculadorAnexos
             {
                 var dias = periodo.Select(o => o.DataInicio).ToHashSet();
                 var datas = dias.Select(DiaMes.De).ToHashSet();
+                // 3c-C, B3: dentro da mesma rodada, a confirmada continua na frente; entre iguais, a página cujo tipo
+                // DETECTADO bate com o documento exigido desempata (OrderBy é estável: depois, a ordem da página).
                 var escolhido = (porDono.GetValueOrDefault(colaboradorId) ?? [])
                     .Where(a => !a.TemDatasEscolhidas && !usados.Contains(a.Id) && (a.Tipo is null || a.Tipo == documento))
-                    .FirstOrDefault(a => preferencia switch
+                    .Where(a => preferencia switch
                     {
                         Preferencia.DataLida => a.DatasLidasNaPagina.Overlaps(dias),
                         Preferencia.DataNaPagina => a.Datas.Overlaps(datas),
                         _ => true,
-                    });
+                    })
+                    .OrderByDescending(a => a.Confirmado)
+                    .ThenByDescending(a => a.TipoDetectado == documento)
+                    .FirstOrDefault();
                 if (escolhido is null)
                 {
                     continue;

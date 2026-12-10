@@ -457,7 +457,8 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
     [Authorize(Policy = Politicas.VerVinculos)]
     [Auditar("Colaborador", RegistrarLeitura = true, ParametroId = "id")]
     public async Task<ActionResult<IReadOnlyList<PaginaAnexaDto>>> ListarPaginasAnexas(
-        Guid id, [FromQuery] StatusVinculo? status, [FromQuery] Guid? colaboradorId, CancellationToken ct)
+        Guid id, [FromQuery] StatusVinculo? status, [FromQuery] Guid? colaboradorId, [FromQuery] TipoAnexo? tipo,
+        [FromQuery] string? q, CancellationToken ct)
     {
         var competencia = await CompetenciaAcessivelAsync(id, ct);
         if (competencia is null)
@@ -468,6 +469,17 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
         if (await ExigirLeituraAsync(competencia.ContratoId, ct) is { } proibido)
         {
             return proibido;
+        }
+
+        // 3c-C, B4: a busca é só entre as páginas sem dono (docs/02 3.5-A).
+        if (!string.IsNullOrWhiteSpace(q) && status != StatusVinculo.SemSugestao)
+        {
+            return ErroDeValidacao([("q", "A busca (q) vale só com status=SemSugestao.")]);
+        }
+
+        if (q is { Length: > 100 })
+        {
+            return ErroDeValidacao([("q", "Use até 100 caracteres na busca.")]);
         }
 
         var consulta = db.PaginasAnexas.AsNoTracking().Where(p => p.CompetenciaId == id);
@@ -481,7 +493,10 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
             consulta = consulta.Where(p => p.Status != StatusVinculo.Descartado && (p.ColaboradorId ?? p.ColaboradorSugeridoId) == dono);
         }
 
-        var paginas = await consulta.OrderBy(p => p.PaginaInicial).ToListAsync(ct);
+        var paginas = (await consulta.OrderBy(p => p.PaginaInicial).ToListAsync(ct))
+            .Where(p => tipo is not { } t || FiltroPaginasAnexas.TipoCorresponde(p, t))
+            .Where(p => string.IsNullOrWhiteSpace(q) || FiltroPaginasAnexas.Busca(p, q))
+            .ToList();
         var colaboradores = await db.ColaboradoresRefAsync(
             paginas.SelectMany(p => new[] { p.ColaboradorId, p.ColaboradorSugeridoId }), ct);
         var datas = await db.DatasDasPaginasAsync(id, paginas, ct);
@@ -536,12 +551,18 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
             return NaoEncontrado("Página anexa");
         }
 
+        // 3c-C, B6: devolver sozinho (sem descartar, colaborador nem datas).
+        if (corpo.Devolver && (corpo.Descartar || corpo.ColaboradorId is not null || corpo.Datas is { Count: > 0 }))
+        {
+            return ErroDeValidacao([("devolver", "Para devolver a página, não informe descartar, colaborador nem datas.")]);
+        }
+
         if (corpo.Descartar && corpo.ColaboradorId is not null)
         {
             return ErroDeValidacao([("descartar", "Para descartar, não informe o colaborador.")]);
         }
 
-        if (!corpo.Descartar && corpo.ColaboradorId is null)
+        if (!corpo.Devolver && !corpo.Descartar && corpo.ColaboradorId is null)
         {
             return ErroDeValidacao([("colaboradorId", "Informe o colaborador ou use descartar = true.")]);
         }
@@ -577,6 +598,16 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
 
         var anterior = new { status = pagina.Status, colaboradorId = pagina.ColaboradorId, tipoAnexo = pagina.TipoAnexo, datas = pagina.Datas.ToList() };
         var agora = tempo.GetUtcNow();
+        if (corpo.Devolver)
+        {
+            pagina.Devolver(UsuarioId, agora);
+            await GravarDevolucaoAsync(competencia.ContratoId, sha256, pagina, agora, ct);
+            await db.SaveChangesAsync(ct);
+            AuditarDetalhes(new { anterior, novo = new { status = pagina.Status }, acao = "devolver" });
+            var semDono = await db.DatasDasPaginasAsync(id, [pagina], ct);
+            return Ok(pagina.ParaDto(new Dictionary<Guid, ColaboradorRefDto>(), semDono));
+        }
+
         if (corpo.Descartar)
         {
             pagina.Descartar(UsuarioId, agora);
@@ -674,6 +705,26 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
             }
 
             decisao.Registrar(item);
+        }
+    }
+
+    /// <summary>3c-C, B6: a devolução também fica guardada por página, para o reprocessamento não trazer de volta a sugestão recusada.</summary>
+    private async Task GravarDevolucaoAsync(Guid contratoId, string sha256, PaginaAnexa item, DateTimeOffset agora, CancellationToken ct)
+    {
+        var numeros = item.Paginas.ToList();
+        var existentes = await db.DecisoesPaginasAnexas
+            .Where(d => d.ContratoId == contratoId && d.Sha256Pdf == sha256 && numeros.Contains(d.Pagina))
+            .ToDictionaryAsync(d => d.Pagina, ct);
+
+        foreach (var numero in numeros)
+        {
+            if (!existentes.TryGetValue(numero, out var decisao))
+            {
+                decisao = new DecisaoPaginaAnexa(contratoId, sha256, numero);
+                db.DecisoesPaginasAnexas.Add(decisao);
+            }
+
+            decisao.RegistrarDevolucao(UsuarioId, agora);
         }
     }
 

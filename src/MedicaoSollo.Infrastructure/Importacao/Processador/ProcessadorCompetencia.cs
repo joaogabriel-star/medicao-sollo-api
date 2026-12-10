@@ -135,7 +135,9 @@ public sealed class ProcessadorCompetencia(MedicaoSolloDbContext db, ILeitorArqu
             .ToDictionaryAsync(d => d.Pagina, ct);
         var itens = DecisoesPaginas.Aplicar(sugestoes.Itens, decisoes);
         var paginasAnexas = itens.Select(i => i.Criar(competencia.Id, pdf.Id)).ToList();
-        DatasLidasPaginas.Preencher(paginasAnexas, ponto.PaginasNaoCartao.ToDictionary(p => p.Pagina), mes.Ano, mes.Mes); // 3c-B
+        var lidasPorPagina = ponto.PaginasNaoCartao.ToDictionary(p => p.Pagina);
+        DatasLidasPaginas.Preencher(paginasAnexas, lidasPorPagina, mes.Ano, mes.Mes); // 3c-B
+        TitulosPagina.Preencher(paginasAnexas, lidasPorPagina); // 3c-C, B3
         db.PaginasAnexas.AddRange(paginasAnexas);
         avisosPonto.AddRange(itens.Where(DecisoesPaginas.PrecisaDeDono).Select(i => DoPonto(new AvisoPonto(
             CodigosAvisoPonto.PaginaSemDono, i.Item.PaginaInicial, null,

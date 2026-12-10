@@ -262,6 +262,46 @@ public sealed class VinculadorAnexosTests
         candidato.DatasLidasNaPagina.ShouldBe(new[] { Nov(5), Nov(23) }, ignoreOrder: true);
     }
 
+    // ---------- 3c-C, B3: o tipo detectado desempata ----------
+
+    [Fact]
+    public void Tipo_detectado_igual_ao_exigido_desempata_entre_paginas_iguais()
+    {
+        var atestado = Ausencia(3); // exige atestado médico
+        var comparecimento = Pagina(300) with { TipoDetectado = TipoAnexo.DeclaracaoComparecimento };
+        var medico = Pagina(301) with { TipoDetectado = TipoAnexo.AtestadoMedico };
+
+        VinculadorAnexos.Ligar([atestado], [comparecimento, medico]);
+
+        atestado.PaginaAnexaId.ShouldBe(medico.Id); // sem o tipo detectado, seria a 300 (a primeira)
+    }
+
+    [Fact]
+    public void Tipo_detectado_nao_passa_na_frente_da_confirmada_nem_da_data_lida()
+    {
+        var atestado = Ausencia(3);
+        var detectada = Pagina(300) with { TipoDetectado = TipoAnexo.AtestadoMedico };
+        var confirmada = Pagina(301, confirmada: true);
+        VinculadorAnexos.Ligar([atestado], [detectada, confirmada]);
+        atestado.PaginaAnexaId.ShouldBe(confirmada.Id);
+
+        var outro = Ausencia(10);
+        var detectada2 = Pagina(310) with { TipoDetectado = TipoAnexo.AtestadoMedico };
+        var comDataLida = ComDatasLidas(311, [10]);
+        VinculadorAnexos.Ligar([outro], [detectada2, comDataLida]);
+        outro.PaginaAnexaId.ShouldBe(comDataLida.Id);
+    }
+
+    [Fact]
+    public void Candidato_da_pagina_leva_o_tipo_detectado()
+    {
+        var item = new MedicaoSollo.Domain.Importacao.PaginaAnexa(Guid.NewGuid(), Guid.NewGuid(), 300, 300);
+        item.Sugerir(Titular, OrigemSugestao.Nome);
+        item.DefinirDeteccao("Atestado médico", TipoAnexo.AtestadoMedico);
+
+        AnexoCandidato.De(item, new Dictionary<int, PaginaNaoCartao>())!.TipoDetectado.ShouldBe(TipoAnexo.AtestadoMedico);
+    }
+
     [Theory]
     [InlineData(2, 5, 1)] // 3 dias de diferença: mesmo período
     [InlineData(2, 6, 2)] // 4 dias: períodos separados

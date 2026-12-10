@@ -45,6 +45,15 @@ public sealed class PaginaAnexa : EntidadeBase
     /// </summary>
     public List<DateOnly> DatasLidas { get; private set; } = new();
 
+    /// <summary>
+    /// 3c-C, B3 (10/12): título curto do topo da página, sempre um dos títulos do catálogo fixo (nunca o texto da página).
+    /// Null em página imagem ou sem título conhecido. Preenchido no processamento.
+    /// </summary>
+    public string? TituloDetectado { get; private set; }
+
+    /// <summary>3c-C, B3: tipo deduzido do título e das palavras da página. Só desempata a ligação automática.</summary>
+    public TipoAnexo? TipoDetectado { get; private set; }
+
     private PaginaAnexa()
     {
         // Usado pelo EF Core.
@@ -67,6 +76,29 @@ public sealed class PaginaAnexa : EntidadeBase
 
     /// <summary>3c-B: grava as datas lidas no texto (já filtradas para o mês da competência).</summary>
     public void DefinirDatasLidas(IEnumerable<DateOnly> datas) => DatasLidas = datas.Distinct().Order().ToList();
+
+    /// <summary>3c-C, B3: grava o título e o tipo detectados (o título vem do catálogo fixo).</summary>
+    public void DefinirDeteccao(string? titulo, TipoAnexo? tipo)
+    {
+        TituloDetectado = titulo;
+        TipoDetectado = tipo;
+    }
+
+    /// <summary>
+    /// 3c-C, B6 (10/12): "Não é deste colaborador" ou desfazer o descarte. A página volta a <c>SemSugestao</c>, sem dono,
+    /// sem sugestão, sem tipo e sem <c>datas</c>, e aparece de novo entre as páginas sem dono.
+    /// </summary>
+    public void Devolver(Guid usuarioId, DateTimeOffset em)
+    {
+        ColaboradorId = null;
+        ColaboradorSugeridoId = null;
+        OrigemSugestao = null;
+        TipoAnexo = null;
+        Datas = new();
+        Status = StatusVinculo.SemSugestao;
+        DecididoPorId = usuarioId;
+        DecididoEm = em;
+    }
 
     public void Sugerir(Guid colaboradorId, OrigemSugestao origem)
     {
@@ -103,7 +135,11 @@ public sealed class PaginaAnexa : EntidadeBase
     /// <summary>Reaplica uma decisão já tomada para estas páginas num processamento anterior (mesmo PDF).</summary>
     public void Reaplicar(DecisaoPaginaAnexa decisao)
     {
-        if (decisao.Descartada)
+        if (decisao.Devolvida)
+        {
+            Devolver(decisao.DecididoPorId, decisao.DecididoEm); // 3c-C, B6: continua sem dono e sem sugestão
+        }
+        else if (decisao.Descartada)
         {
             Descartar(decisao.DecididoPorId, decisao.DecididoEm);
         }
@@ -146,6 +182,12 @@ public sealed class DecisaoPaginaAnexa : EntidadeBase
     public TipoAnexo? TipoAnexo { get; private set; }
     public bool Descartada { get; private set; }
 
+    /// <summary>
+    /// 3c-C, B6: a fiscalização devolveu a página ("não é deste colaborador" ou desfez o descarte). O reprocessamento a
+    /// deixa sem dono e SEM a sugestão automática, que ela já recusou.
+    /// </summary>
+    public bool Devolvida { get; private set; }
+
     public Guid DecididoPorId { get; private set; }
     public DateTimeOffset DecididoEm { get; private set; }
 
@@ -161,10 +203,23 @@ public sealed class DecisaoPaginaAnexa : EntidadeBase
         }
 
         Descartada = item.Status == StatusVinculo.Descartado;
+        Devolvida = false;
         ColaboradorId = item.ColaboradorId;
         TipoAnexo = item.TipoAnexo;
         Datas = item.Datas.ToList();
         DecididoPorId = item.DecididoPorId.Value;
         DecididoEm = item.DecididoEm.Value;
+    }
+
+    /// <summary>3c-C, B6: registra a devolução (sem dono, sem tipo, sem datas).</summary>
+    public void RegistrarDevolucao(Guid usuarioId, DateTimeOffset em)
+    {
+        Devolvida = true;
+        Descartada = false;
+        ColaboradorId = null;
+        TipoAnexo = null;
+        Datas = new();
+        DecididoPorId = usuarioId;
+        DecididoEm = em;
     }
 }

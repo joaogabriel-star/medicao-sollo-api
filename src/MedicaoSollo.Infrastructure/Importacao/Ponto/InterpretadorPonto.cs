@@ -472,7 +472,8 @@ public static partial class InterpretadorPonto
             .ToList();
 
         var textoLimpo = " " + string.Join(' ', linhas.Select(l => TextoPdf.Limpar(l.Texto)).Where(t => t.Length > 0)) + " ";
-        return new PaginaNaoCartao(pagina.Numero, todas.Count > 0, cpfs, textoLimpo, DatasNoTexto(juntas), DatasCompletasNoTexto(juntas));
+        return new PaginaNaoCartao(pagina.Numero, todas.Count > 0, cpfs, textoLimpo, DatasNoTexto(juntas), DatasCompletasNoTexto(juntas),
+            TitulosPagina.Detectar(linhas.Select(l => l.Texto))); // 3c-C, B3
     }
 
     /// <summary>

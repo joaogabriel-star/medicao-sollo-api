@@ -286,6 +286,85 @@ public sealed class VinculosApiTests(ApiFixture fixture)
             .Avisos.Count.ShouldBe(4);
     }
 
+    // ---------- 3c-C: B6 (devolver) e B4 (?tipo= e ?q=) ----------
+
+    [FactSkipSemBanco]
+    public async Task Devolver_desfaz_o_descarte_e_tira_o_dono_e_fica_guardado()
+    {
+        var b = await PrepararAsync("2070-12", 12);
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+        using var leitura = await fixture.CriarClienteAutenticadoAsync("leitura@teste.local");
+        var rotaC = $"/api/v1/competencias/{b.CompetenciaId}/paginas-anexas/{b.PaginaC}";
+        var rotaA = $"/api/v1/competencias/{b.CompetenciaId}/paginas-anexas/{b.PaginaA}";
+
+        // 400: devolver sozinho.
+        (await fiscal.PutAsJsonAsync(rotaC, new { colaboradorId = (Guid?)null, tipoAnexo = (string?)null, descartar = true, devolver = true }))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await fiscal.PutAsJsonAsync(rotaC, new { colaboradorId = b.AlfaId, tipoAnexo = (string?)null, descartar = false, devolver = true }))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await fiscal.PutAsJsonAsync(rotaC, new { colaboradorId = (Guid?)null, tipoAnexo = (string?)null, descartar = false, datas = new[] { "2070-12-03" }, devolver = true }))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await leitura.PutAsJsonAsync(rotaC, new { colaboradorId = (Guid?)null, tipoAnexo = (string?)null, descartar = false, devolver = true }))
+            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        // Desfazer descarte.
+        (await fiscal.PutAsJsonAsync(rotaC, new { colaboradorId = (Guid?)null, tipoAnexo = (string?)null, descartar = true }))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        var resposta = await fiscal.PutAsJsonAsync(rotaC, new { colaboradorId = (Guid?)null, tipoAnexo = (string?)null, descartar = false, devolver = true });
+        resposta.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await resposta.Content.ReadFromJsonAsync<PaginaAnexaDto>(ApiFixture.Json))!.Status.ShouldBe(StatusVinculo.SemSugestao);
+
+        // "Não é deste colaborador": a confirmada (e a sugestão) saem.
+        (await fiscal.PutAsJsonAsync(rotaA, new { colaboradorId = b.AlfaId, tipoAnexo = "AtestadoMedico", descartar = false }))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        var devolvida = (await (await fiscal.PutAsJsonAsync(rotaA, new { colaboradorId = (Guid?)null, tipoAnexo = (string?)null, descartar = false, devolver = true }))
+            .Content.ReadFromJsonAsync<PaginaAnexaDto>(ApiFixture.Json))!;
+        devolvida.Status.ShouldBe(StatusVinculo.SemSugestao);
+        devolvida.Colaborador.ShouldBeNull();
+        devolvida.ColaboradorSugerido.ShouldBeNull();
+        devolvida.TipoAnexo.ShouldBeNull();
+
+        // Guardada por página: o reprocessamento não traz de volta a sugestão recusada.
+        var decisoes = await DecisoesAsync(b);
+        decisoes.Select(d => d.Pagina).ToArray().ShouldBe(new[] { 300, 303 });
+        decisoes.ShouldAllBe(d => d.Devolvida && !d.Descartada && d.ColaboradorId == null);
+
+        // E aparece de novo entre as sem dono.
+        var semDono = await fiscal.GetFromJsonAsync<List<PaginaAnexaDto>>(
+            $"/api/v1/competencias/{b.CompetenciaId}/paginas-anexas?status=SemSugestao", ApiFixture.Json);
+        semDono!.Select(p => p.PaginaInicial).ToArray().ShouldBe(new[] { 300, 303 });
+    }
+
+    [FactSkipSemBanco]
+    public async Task Paginas_filtram_por_tipo_e_buscam_entre_as_sem_dono()
+    {
+        var b = await PrepararAsync("2075-01", 13); // 2070 já está todo em uso nesta classe; 2075 é só dela
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+        await fixture.NoBancoAsync(async db =>
+        {
+            (await db.PaginasAnexas.SingleAsync(p => p.Id == b.PaginaB)).DefinirDeteccao("Atestado médico", TipoAnexo.AtestadoMedico);
+            (await db.PaginasAnexas.SingleAsync(p => p.Id == b.PaginaC)).DefinirDeteccao("Declaração de comparecimento", TipoAnexo.DeclaracaoComparecimento);
+            return await db.SaveChangesAsync();
+        });
+        var rota = $"/api/v1/competencias/{b.CompetenciaId}/paginas-anexas";
+
+        async Task<int[]> PaginasAsync(string filtro) =>
+            (await fiscal.GetFromJsonAsync<List<PaginaAnexaDto>>($"{rota}?{filtro}", ApiFixture.Json))!.Select(p => p.PaginaInicial).ToArray();
+
+        (await PaginasAsync("tipo=AtestadoMedico")).ShouldBe(new[] { 301 });
+        (await PaginasAsync("tipo=AtestadoComparecimento")).ShouldBe(new[] { 303 }); // comparecimento inclui a declaração
+        (await PaginasAsync("status=SemSugestao&q=303")).ShouldBe(new[] { 303 });
+        (await PaginasAsync("status=SemSugestao&q=comparecimento")).ShouldBe(new[] { 303 });
+        (await PaginasAsync("status=SemSugestao&q=medico")).ShouldBeEmpty(); // a 301 tem dono sugerido: fora da busca
+
+        var dto = (await fiscal.GetFromJsonAsync<List<PaginaAnexaDto>>($"{rota}?tipo=AtestadoMedico", ApiFixture.Json))!.Single();
+        dto.TituloDetectado.ShouldBe("Atestado médico");
+        dto.TipoDetectado.ShouldBe(TipoAnexo.AtestadoMedico);
+
+        (await fiscal.GetAsync($"{rota}?q=303")).StatusCode.ShouldBe(HttpStatusCode.BadRequest); // q só com status=SemSugestao
+        (await fiscal.GetAsync($"{rota}?tipo=Inexistente")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
     // ---------- Apoio ----------
 
     private async Task<List<VinculoLinhaPlanilhaDto>> ListarVinculosAsync(HttpClient cliente, Base b) =>

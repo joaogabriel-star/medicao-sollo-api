@@ -28,7 +28,48 @@ public sealed class AuthTests(ApiFixture fixture)
         login.ExpiraEm.ShouldBeGreaterThan(DateTimeOffset.UtcNow);
         login.Usuario.Email.ShouldBe("gestor@teste.local");
         login.Usuario.Perfil.ShouldBe(Perfil.Gestor);
+        login.Usuario.Papel.ShouldBe(Papel.Admin); // D35
         login.Usuario.ContratoIds.Count.ShouldBe(1);
+    }
+
+    // ---------- D35: papel e trava da preposta nas rotas antigas ----------
+
+    [TheorySkipSemBanco]
+    [InlineData("gestor@teste.local", "Admin")]
+    [InlineData("fiscal@teste.local", "Fiscalizacao")]
+    [InlineData("operador@teste.local", "Fiscalizacao")]
+    [InlineData("preposta@teste.local", "Preposta")]
+    [InlineData("leitura@teste.local", "Leitura")]
+    [InlineData("sollo@teste.local", "Sollo")]
+    public async Task Me_traz_o_papel_ao_lado_do_perfil(string email, string papel)
+    {
+        using var cliente = await fixture.CriarClienteAutenticadoAsync(email);
+
+        var json = await cliente.GetStringAsync("/api/v1/auth/me");
+
+        json.ShouldContain($"\"papel\":\"{papel}\"");
+        json.ShouldContain("\"perfil\":"); // o campo antigo continua (D33: o front publicado não quebra)
+    }
+
+    [FactSkipSemBanco]
+    public async Task Preposta_nao_entra_nas_rotas_antigas_de_competencia()
+    {
+        var contratoId = await fixture.ContratoSeedIdAsync();
+        using var preposta = await fixture.CriarClienteAutenticadoAsync("preposta@teste.local");
+        using var leitura = await fixture.CriarClienteAutenticadoAsync("leitura@teste.local");
+
+        (await preposta.GetAsync($"/api/v1/contratos/{contratoId}/competencias")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await preposta.GetAsync($"/api/v1/competencias/{Guid.NewGuid()}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await preposta.GetAsync($"/api/v1/contratos/{contratoId}/colaboradores")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await preposta.GetAsync($"/api/v1/arquivos/{Guid.NewGuid()}/download")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        // Liberadas de propósito: o próprio usuário e o contrato (sem dado de colaborador).
+        (await preposta.GetAsync("/api/v1/auth/me")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await preposta.GetAsync("/api/v1/contratos")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await preposta.GetAsync($"/api/v1/contratos/{contratoId}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Os outros perfis seguem como antes.
+        (await leitura.GetAsync($"/api/v1/contratos/{contratoId}/competencias")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     [FactSkipSemBanco]

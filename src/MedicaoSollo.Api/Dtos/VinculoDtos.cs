@@ -35,6 +35,8 @@ public sealed record PaginaAnexaDto(
     ColaboradorRefDto? Colaborador,
     TipoAnexo? TipoAnexo,
     IReadOnlyList<DateOnly> Datas,      // v0.8: dias que a página comprova (vazio enquanto não confirmada)
+    string? TituloDetectado,            // 3c-C, B3: título do catálogo fixo; null em imagem ou sem título conhecido
+    TipoAnexo? TipoDetectado,           // 3c-C, B3: deduzido do título e das palavras; só desempata a ligação
     IReadOnlyList<DateOnly> DatasLidas); // 3c-B: datas dd/mm/aaaa do mês no texto da página (vazio se imagem)
 
 // v0.8: GET /competencias/{id}/documentos-por-colaborador (T03, aba Atestados).
@@ -80,4 +82,6 @@ public sealed record ConfirmarLoteResponse(int Confirmados, int Ignorados);
 /// Body do PUT /competencias/{id}/paginas-anexas/{paginaId}. <c>Datas</c> (v0.8, opcional): os dias que a página
 /// comprova; nulo ou vazio = vínculo automático pelo tipo e pela proximidade.
 /// </summary>
-public sealed record DecidirPaginaAnexaRequest(Guid? ColaboradorId, TipoAnexo? TipoAnexo, bool Descartar, IReadOnlyList<DateOnly>? Datas = null);
+/// <param name="Devolver">3c-C, B6: a página volta a SemSugestao, sem dono (não é deste colaborador; desfaz descarte).</param>
+public sealed record DecidirPaginaAnexaRequest(
+    Guid? ColaboradorId, TipoAnexo? TipoAnexo, bool Descartar, IReadOnlyList<DateOnly>? Datas = null, bool Devolver = false);

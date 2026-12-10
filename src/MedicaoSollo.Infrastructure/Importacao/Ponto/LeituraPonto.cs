@@ -73,11 +73,14 @@ public sealed record DiaLido(
 /// </summary>
 public sealed record PaginaNaoCartao(
     int Pagina, bool TemTexto, IReadOnlyList<string> Cpfs, string TextoLimpo, IReadOnlyList<DiaMes>? Datas = null,
-    IReadOnlyList<DateOnly>? DatasCompletas = null)
+    IReadOnlyList<DateOnly>? DatasCompletas = null, DeteccaoPagina? Deteccao = null)
 {
     public IReadOnlyList<DiaMes> DatasNaPagina => Datas ?? [];
 
     public IReadOnlyList<DateOnly> DatasCompletasNaPagina => DatasCompletas ?? [];
+
+    /// <summary>3c-C, B3: título (do catálogo) e tipo detectados.</summary>
+    public DeteccaoPagina DeteccaoNaPagina => Deteccao ?? DeteccaoPagina.Nenhuma;
 }
 
 /// <summary>Data "dd/mm" escrita numa página anexa (sem ano: o atestado pode trazer só dia e mês).</summary>

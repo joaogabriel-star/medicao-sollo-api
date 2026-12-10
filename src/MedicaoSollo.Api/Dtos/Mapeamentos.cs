@@ -12,7 +12,7 @@ namespace MedicaoSollo.Api.Dtos;
 public static class Mapeamentos
 {
     public static UsuarioDto ParaDto(this Usuario u) =>
-        new(u.Id, u.Nome, u.Email, u.Perfil, u.Contratos.Select(c => c.ContratoId).ToList());
+        new(u.Id, u.Nome, u.Email, u.Perfil, Papeis.De(u.Perfil), u.Contratos.Select(c => c.ContratoId).ToList());
 
     /// <summary>
     /// ArquivoDto (docs/02 seção 3.5). <paramref name="enviadoPor"/> é o nome de quem enviou;
@@ -74,6 +74,8 @@ public static class Mapeamentos
         colaboradores.Ref(p.ColaboradorSugeridoId), p.OrigemSugestao,
         colaboradores.Ref(p.ColaboradorId), p.TipoAnexo,
         datas.GetValueOrDefault(p.Id) ?? Array.Empty<DateOnly>(),
+        p.TituloDetectado,
+        p.TipoDetectado,
         p.DatasLidas);
 
     /// <param name="perfil">Perfil do usuário do token: define <c>acoesPermitidas</c>.</param>

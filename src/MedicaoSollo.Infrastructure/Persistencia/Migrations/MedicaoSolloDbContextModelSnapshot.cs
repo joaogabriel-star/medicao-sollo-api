@@ -643,6 +643,12 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("descartada");
 
+                    b.Property<bool>("Devolvida")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("devolvida");
+
                     b.Property<int>("Pagina")
                         .HasColumnType("integer")
                         .HasColumnName("pagina");
@@ -981,6 +987,16 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
                         .HasColumnName("tipo_anexo");
+
+                    b.Property<string>("TipoDetectado")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("tipo_detectado");
+
+                    b.Property<string>("TituloDetectado")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("titulo_detectado");
 
                     b.HasKey("Id")
                         .HasName("pk_pagina_anexa");

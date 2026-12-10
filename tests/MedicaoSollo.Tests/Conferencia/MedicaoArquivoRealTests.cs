@@ -146,6 +146,16 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
                         $"itens com datasLidas: {paginasAnexas.Count(p => p.DatasLidas.Count > 0)} de {paginasAnexas.Count}");
         saida.WriteLine($"  Ligação pelas datas lidas: {paginasMudaram} páginas mudaram de dia ({diasMudaram} dias de ocorrência com outra página); " +
                         $"páginas ligadas antes {antes.Values.OfType<Guid>().Distinct().Count()}, agora {ocorrencias.Select(o => o.PaginaAnexaId).OfType<Guid>().Distinct().Count()}");
+        // 3c-C, B3: título (do catálogo) e tipo detectados, e quantos dias mudam de página com o desempate pelo tipo.
+        TitulosPagina.Preencher(paginasAnexas, lidas);
+        var comTipo = paginasAnexas.Select(p => AnexoCandidato.De(p, lidas)).OfType<AnexoCandidato>().ToList();
+        var semDesempate = ocorrencias.ToDictionary(o => o, o => o.PaginaAnexaId); // a ligação acima foi sem o tipo detectado
+        ocorrencias.ForEach(o => o.PaginaAnexaId = null);
+        VinculadorAnexos.Ligar(ocorrencias, comTipo);
+        saida.WriteLine($"Títulos (3c-C, B3): {paginasAnexas.Count(p => p.TituloDetectado is not null)} de {paginasAnexas.Count} itens com título; " +
+                        $"por título: {Contagem(paginasAnexas.Select(p => p.TituloDetectado ?? "(sem título)"))}");
+        saida.WriteLine($"  tipo detectado: {Contagem(paginasAnexas.Select(p => p.TipoDetectado?.ToString() ?? "(nenhum)"))}");
+        saida.WriteLine($"  desempate pelo tipo: {ocorrencias.Count(o => o.PaginaAnexaId != semDesempate[o])} dias de ocorrência com outra página");
         var anexos = paginasAnexas.ToDictionary(p => p.Id, p => new AnexoResumo(p.PaginaInicial, p.Status == StatusVinculo.Confirmado, p.ColaboradorId, p.TipoAnexo));
         cronometro.Stop();
 

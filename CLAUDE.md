@@ -292,6 +292,36 @@ tests/MedicaoSollo.Tests/
 - Testes: `ObservacaoOficioApiTests` (meses 2074, CPFs 974.*), `ObservacaoOficioTests`, `VinculadorAnexosTests` (3c-B),
   `TabelaCodigosPontoTests` (datas completas), `AusenciasApiTests` (cartão de quem cobriu).
 
+## Fluxo da preposta (D35, `docs/04`): M1 no branch `feat/m1-preposta`
+
+- O bloco 3c-C e tudo do PDF único estão pausados (branch `feat/3c-c`, sem merge).
+- Papéis (`Domain/Enums/Papel.cs`, `Papeis.De`): G → Admin, F e O → Fiscalizacao, Preposta (perfil novo, texto, sem
+  migration) → Preposta, L → Leitura, S → Sollo. `UsuarioDto.papel` no login e no `/auth/me`, ao lado do `perfil`.
+- Rotas novas usam as políticas `PapelAdmin` (A), `PapelAdminOuPreposta` (A P) e `PapelAdminFiscalizacaoOuPreposta`
+  (A F P), montadas a partir dos papéis. L e S ficam fora delas.
+- Trava da preposta (`Autenticacao/AcessoPreposta.cs`): a política padrão (o `[Authorize]` da base) barra a preposta
+  com 403 em toda rota antiga, menos as das políticas D35 e as marcadas com `[AcessoPreposta]` (`/auth/*`, `GET /contratos`
+  e `GET /contratos/{id}`). Download de arquivo: só no item do registro de ausência, e só arquivos de registro.
+- Usuário de teste: `preposta@teste.local`. Testes: `PapeisTests`, `AuthTests` (papel e trava).
+
+## Bloco 3c-C (10/12)
+
+- B2: avisos já resolvidos na T03 saem da leitura do detalhe (`AvisosEmAberto` + `ConsultasAvisos.EstadoAlvosAvisosAsync`),
+  sem reprocessar; a linha anotada (observação para o ofício) conta como resolvida.
+- B3: `PaginaAnexa.TituloDetectado` (só títulos do catálogo fixo de `Importacao/Ponto/TitulosPagina.cs`, máx. 60, **nunca
+  o texto da página**) e `TipoDetectado` (do título; senão por palavras), gravados no processamento como `datasLidas`;
+  imagem = null. Item de várias páginas: o primeiro título e o primeiro tipo. Na ligação automática (`VinculadorAnexos`,
+  passo 3), o tipo detectado igual ao exigido só desempata: depois de "confirmada" e dentro de cada rodada de datas.
+- B4: `GET /paginas-anexas?tipo=` (tipo confirmado; sem ele, o detectado; comparecimento = atestado e declaração) e
+  `?q=` (só com `status=SemSugestao`, senão 400; número da página, data lida dd/mm ou dd/mm/aaaa, título, rótulo do
+  tipo), puros em `Api/Comum/FiltroPaginasAnexas.cs`. O `?tipo=` em `documentos-por-colaborador` NÃO está no docs/02.
+- B6: PUT com `devolver: true` (sozinho; com `descartar`, `colaboradorId` ou `datas` = 400) → `SemSugestao`, sem dono,
+  sugestão, tipo e datas; grava `DecisaoPaginaAnexa.Devolvida` por página, e o reprocessamento mantém a página sem dono
+  (a sugestão recusada não volta; o aviso de página sem dono volta). Desfaz descarte. A dispensa que o e-mail já tinha
+  aplicado só sai no próximo processamento (como no descarte).
+- Testes: `TitulosPaginaTests`, `FiltroPaginasAnexasTests`, `VinculadorAnexosTests` (3c-C), `VinculosApiTests`
+  (meses 2070-12 e 2075-01).
+
 ## Pendências (etapa 3a, passo 5)
 
 - Código em `Infrastructure/Conferencia/Regras/`: uma classe pequena por regra (ou grupo), que devolve `PendenciaGerada`;
