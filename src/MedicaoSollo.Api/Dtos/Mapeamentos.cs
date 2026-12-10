@@ -168,6 +168,17 @@ public static class Mapeamentos
         Cursos = (d.Cursos ?? []).ToList(),
     };
 
+    /// <summary>D35 (docs/04): ColaboradorDto das rotas novas.</summary>
+    public static ColaboradorAtivoDto ParaAtivoDto(this Colaborador c, IReadOnlyDictionary<Guid, Cargo> cargos, DateOnly hoje) => new(
+        c.Id,
+        c.Nome,
+        Cpf.Mascarar(c.Cpf),
+        c.Matriculas.FirstOrDefault(),
+        c.CargoAtualId is { } id && cargos.TryGetValue(id, out var cargo) ? new CargoResumoDto(cargo.Id, cargo.Nome) : null,
+        c.Admissao,
+        c.Demissao,
+        BuscaColaboradores.Ativo(c, hoje));
+
     public static ColaboradorDto ParaDto(this Colaborador c, Cargo? cargoAtual) => new(
         c.Id,
         Cpf.Mascarar(c.Cpf),

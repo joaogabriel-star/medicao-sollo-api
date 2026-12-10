@@ -303,6 +303,13 @@ tests/MedicaoSollo.Tests/
   com 403 em toda rota antiga, menos as das políticas D35 e as marcadas com `[AcessoPreposta]` (`/auth/*`, `GET /contratos`
   e `GET /contratos/{id}`). Download de arquivo: só no item do registro de ausência, e só arquivos de registro.
 - Usuário de teste: `preposta@teste.local`. Testes: `PapeisTests`, `AuthTests` (papel e trava).
+- Colaboradores ativos (`ColaboradoresAtivosController`; as rotas antigas do docs/02 3.3 continuam): `GET /colaboradores`
+  (A F P, lista simples por nome; `?q=` nome, nomes alternativos, matrícula ou dígitos do CPF a partir de 3; `?ativo=`;
+  busca pura em `Api/Comum/BuscaColaboradores.cs`), `GET /cargos` (A F P, `{ id, nome }[]` por nome sem acento),
+  `POST /colaboradores` (A P; 400 → 422 cargo fora do contrato → 409 `CPF_EXISTENTE`; contrato = o do cargo) e
+  `PUT /colaboradores/{id}` (A P; substitui nome, cargo, admissão e desligamento, `null` reativa; matrícula informada vira
+  a atual, sem apagar o histórico; CPF não muda). DTO em C# `ColaboradorAtivoDto` (no JSON, o `ColaboradorDto` do docs/04).
+  Log com só os nomes dos campos alterados. Testes: `BuscaColaboradoresTests`, `ColaboradoresAtivosApiTests` (CPFs 811nn000k).
 
 ## Pendências (etapa 3a, passo 5)
 
