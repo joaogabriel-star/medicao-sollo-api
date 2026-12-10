@@ -74,8 +74,10 @@ builder.Services.AddHealthChecks().AddCheck<ChecagemSaude>("banco-e-pasta");
 var origensCors = producao && comandoLocal
     ? new List<string>()
     : TravasProducao.OrigensCors(builder.Configuration, producao);
+// D33: também o link fixo do preview de cada branch do front (OrigemPreviewVercel, padrão exato).
+var origensPermitidas = new HashSet<string>(origensCors, StringComparer.OrdinalIgnoreCase);
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
-    .WithOrigins([.. origensCors])
+    .SetIsOriginAllowed(origem => origensPermitidas.Contains(origem) || OrigemPreviewVercel.Aceita(origem))
     .AllowAnyHeader()
     .AllowAnyMethod()));
 

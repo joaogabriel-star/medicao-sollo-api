@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using MedicaoSollo.Api.Comum;
 using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Domain.Enums;
@@ -348,6 +349,33 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
                          .OrderBy(g => g.Key.Resultado).ThenByDescending(g => g.Count()))
             {
                 saida.WriteLine($"  {grupo.Key.Resultado} {grupo.Count()}: {grupo.Key.Explicacao}");
+            }
+
+            // 3c-C (10/12): cobertura.cartao nos dias de ausência com "Cob.:" no titular, pela MESMA função do
+            // GET /ausencias e do GET /colaboradores/{id} (ConsultasAusencias.CartaoDoDia). Só contagens e um exemplo por página.
+            var cartoesSub = conferidos
+                .Select(c => new ConsultasAusencias.CartaoComDias(c.ColaboradorId, Guid.Empty, c.Pagina, c.Dias.Select(d => d.Data).ToList()))
+                .ToLookup(c => c.ColaboradorId);
+            var coberturaPorId = conciliacao.Coberturas.ToDictionary(c => c.Id);
+            var comCob = diasAusencia
+                .Where(d => d.CoberturaId is { } cid && coberturaPorId.ContainsKey(cid)
+                            && conferidos.Any(c => c.ColaboradorId == d.ColaboradorId
+                                                   && c.Dias.Any(x => x.Data == d.Data && x.Dia?.CoberturaTipo == TipoCoberturaPonto.Cob)))
+                .Select(d =>
+                {
+                    var cobertura = coberturaPorId[d.CoberturaId!.Value];
+                    return (Dia: d, Cobertura: cobertura, Cartao: ConsultasAusencias.CartaoDoDia(cartoesSub, cobertura.SubstitutoId, d.Data));
+                })
+                .ToList();
+            saida.WriteLine($"cobertura.cartao (3c-C) nos dias de ausência com Cob. no titular: {comCob.Count} dias; " +
+                            $"preenchido {comCob.Count(x => x.Cartao is not null)}; nulo {comCob.Count(x => x.Cartao is null)} " +
+                            $"(sem substituto identificado {comCob.Count(x => x.Cobertura.SubstitutoId is null)}); " +
+                            $"por motivo: {Contagem(comCob.Select(x => $"{x.Dia.Motivo?.ToString() ?? "sem motivo"} {(x.Cartao is null ? "nulo" : "preenchido")}"))}");
+            var exemplo = comCob.FirstOrDefault(x => x.Dia.Motivo == TipoOcorrencia.AtestadoMedico && x.Cartao is not null);
+            if (exemplo.Dia is not null)
+            {
+                saida.WriteLine($"  exemplo (atestado médico): titular na pág. {cartaoDe[exemplo.Dia.ColaboradorId].Pagina}, dia {exemplo.Dia.Data:dd/MM}; " +
+                                $"cobertura.cartao = pág. {exemplo.Cartao!.PaginaPdf}");
             }
 
             return linhas.Count;

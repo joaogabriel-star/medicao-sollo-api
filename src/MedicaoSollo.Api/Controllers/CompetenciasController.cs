@@ -5,6 +5,7 @@ using MedicaoSollo.Api.Dtos;
 using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Domain.Competencias;
 using MedicaoSollo.Domain.Enums;
+using MedicaoSollo.Infrastructure.Importacao;
 using MedicaoSollo.Infrastructure.Persistencia;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -288,6 +289,12 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
             .Where(p => p.CompetenciaId == id)
             .OrderByDescending(p => p.ExecutadoEm)
             .FirstOrDefaultAsync(ct);
+
+        // B2 (3c-C): só os avisos em aberto; o alvo resolvido na T03 sai da lista (sem reprocessar, nada é gravado).
+        if (ultimoProcessamento is { Avisos.Count: > 0 })
+        {
+            ultimoProcessamento.Avisos = AvisosEmAberto.Filtrar(ultimoProcessamento.Avisos, await db.EstadoAlvosAvisosAsync(id, ct));
+        }
 
         var usuarioIds = competencia.Historico.Select(h => h.UsuarioId)
             .Concat(arquivos.Select(a => a.EnviadoPorId))
