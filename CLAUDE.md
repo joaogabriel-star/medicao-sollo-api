@@ -292,19 +292,7 @@ tests/MedicaoSollo.Tests/
 - Testes: `ObservacaoOficioApiTests` (meses 2074, CPFs 974.*), `ObservacaoOficioTests`, `VinculadorAnexosTests` (3c-B),
   `TabelaCodigosPontoTests` (datas completas), `AusenciasApiTests` (cartão de quem cobriu).
 
-## Fluxo da preposta (D35, `docs/04`): M1 no branch `feat/m1-preposta`
-
-- O bloco 3c-C e tudo do PDF único estão pausados (branch `feat/3c-c`, sem merge).
-- Papéis (`Domain/Enums/Papel.cs`, `Papeis.De`): G → Admin, F e O → Fiscalizacao, Preposta (perfil novo, texto, sem
-  migration) → Preposta, L → Leitura, S → Sollo. `UsuarioDto.papel` no login e no `/auth/me`, ao lado do `perfil`.
-- Rotas novas usam as políticas `PapelAdmin` (A), `PapelAdminOuPreposta` (A P) e `PapelAdminFiscalizacaoOuPreposta`
-  (A F P), montadas a partir dos papéis. L e S ficam fora delas.
-- Trava da preposta (`Autenticacao/AcessoPreposta.cs`): a política padrão (o `[Authorize]` da base) barra a preposta
-  com 403 em toda rota antiga, menos as das políticas D35 e as marcadas com `[AcessoPreposta]` (`/auth/*`, `GET /contratos`
-  e `GET /contratos/{id}`). Download de arquivo: só no item do registro de ausência, e só arquivos de registro.
-- Usuário de teste: `preposta@teste.local`. Testes: `PapeisTests`, `AuthTests` (papel e trava).
-
-## Bloco 3c-C (10/12)
+## Bloco 3c-C (10/12, pausado pela D35: este branch não vai para o main por enquanto)
 
 - B2: avisos já resolvidos na T03 saem da leitura do detalhe (`AvisosEmAberto` + `ConsultasAvisos.EstadoAlvosAvisosAsync`),
   sem reprocessar; a linha anotada (observação para o ofício) conta como resolvida.
