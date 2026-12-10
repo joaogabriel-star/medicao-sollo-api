@@ -15,7 +15,6 @@ public sealed class ContratosController(MedicaoSolloDbContext db) : ApiControlle
 {
     /// <summary>Contratos a que o usuário tem acesso.</summary>
     [HttpGet]
-    [AcessoPreposta] // D35: sem dado de colaborador; o front carrega o contrato depois do login
     public async Task<ActionResult<IReadOnlyList<ContratoDto>>> Listar(CancellationToken ct)
     {
         var ids = ContratoIdsUsuario.ToList();
@@ -29,7 +28,6 @@ public sealed class ContratosController(MedicaoSolloDbContext db) : ApiControlle
     }
 
     [HttpGet("{contratoId:guid}")]
-    [AcessoPreposta]
     public async Task<ActionResult<ContratoDto>> Obter(Guid contratoId, CancellationToken ct)
     {
         if (!PodeAcessarContrato(contratoId))

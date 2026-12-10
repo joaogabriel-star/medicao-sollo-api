@@ -1,5 +1,4 @@
 using MedicaoSollo.Domain.Enums;
-using Microsoft.AspNetCore.Authorization;
 
 namespace MedicaoSollo.Api.Autenticacao;
 
@@ -44,30 +43,9 @@ public static class Politicas
     /// <summary>G: fechar, autorizar NF, editar cargos, valores e parâmetros, ver auditoria.</summary>
     public const string SomenteGestor = nameof(SomenteGestor);
 
-    // ---- D35 (docs/04): rotas novas, por papel (Papeis.De). "A F P" da tabela = Admin, Fiscalização, Preposta. ----
-
-    /// <summary>A: usuários.</summary>
-    public const string PapelAdmin = nameof(PapelAdmin);
-
-    /// <summary>A P: importar a planilha, admitir e desligar, registrar e corrigir ausências.</summary>
-    public const string PapelAdminOuPreposta = nameof(PapelAdminOuPreposta);
-
-    /// <summary>A F P: listas de colaboradores, cargos e registros de ausência.</summary>
-    public const string PapelAdminFiscalizacaoOuPreposta = nameof(PapelAdminFiscalizacaoOuPreposta);
-
-    /// <summary>As políticas das rotas D35 que incluem a preposta (<see cref="TravaRotasPreposta"/>).</summary>
-    public static readonly IReadOnlySet<string> DoFluxoPreposta =
-        new HashSet<string> { PapelAdminOuPreposta, PapelAdminFiscalizacaoOuPreposta };
-
     public static IServiceCollection AddPoliticasAutorizacao(this IServiceCollection services)
     {
-        services.AddSingleton<IAuthorizationHandler, TravaRotasPreposta>();
         services.AddAuthorizationBuilder()
-            // O [Authorize] da ApiControllerBase: autenticado e, para a preposta, só nas rotas dela (D35).
-            .SetDefaultPolicy(new AuthorizationPolicyBuilder()
-                .RequireAuthenticatedUser()
-                .AddRequirements(new RequisitoRotaDaPreposta())
-                .Build())
             .AddPolicy(SomenteSollo, p => p.RequireRole(Nomes(Perfil.Sollo)))
             .AddPolicy(SolloECoseg, p => p.RequireRole(Nomes(Perfil.Sollo, Perfil.Operador, Perfil.Fiscal, Perfil.Gestor)))
             .AddPolicy(OperarEnvio, p => p.RequireRole(Nomes(Perfil.Sollo, Perfil.Operador, Perfil.Fiscal, Perfil.Gestor)))
@@ -75,16 +53,10 @@ public static class Politicas
             .AddPolicy(Coseg, p => p.RequireRole(Nomes(Perfil.Operador, Perfil.Fiscal, Perfil.Gestor)))
             .AddPolicy(CosegELeitura, p => p.RequireRole(Nomes(Perfil.Operador, Perfil.Fiscal, Perfil.Gestor, Perfil.Leitura)))
             .AddPolicy(FiscalOuGestor, p => p.RequireRole(Nomes(Perfil.Fiscal, Perfil.Gestor)))
-            .AddPolicy(SomenteGestor, p => p.RequireRole(Nomes(Perfil.Gestor)))
-            .AddPolicy(PapelAdmin, p => p.RequireRole(Nomes(Papel.Admin)))
-            .AddPolicy(PapelAdminOuPreposta, p => p.RequireRole(Nomes(Papel.Admin, Papel.Preposta)))
-            .AddPolicy(PapelAdminFiscalizacaoOuPreposta, p => p.RequireRole(Nomes(Papel.Admin, Papel.Fiscalizacao, Papel.Preposta)));
+            .AddPolicy(SomenteGestor, p => p.RequireRole(Nomes(Perfil.Gestor)));
 
         return services;
     }
 
     private static string[] Nomes(params Perfil[] perfis) => perfis.Select(p => p.ToString()).ToArray();
-
-    /// <summary>O token traz o perfil como role; o papel vira a lista dos perfis que o têm.</summary>
-    private static string[] Nomes(params Papel[] papeis) => Nomes(Papeis.PerfisCom(papeis).ToArray());
 }

@@ -15,7 +15,6 @@ using Microsoft.EntityFrameworkCore;
 namespace MedicaoSollo.Api.Controllers;
 
 [Route("api/v1/auth")]
-[AcessoPreposta] // D35: /auth/me (e a troca de senha) valem para todos os papéis
 public sealed class AuthController(
     MedicaoSolloDbContext db,
     IPasswordHasher<Usuario> hasher,
