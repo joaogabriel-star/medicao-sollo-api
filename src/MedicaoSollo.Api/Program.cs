@@ -29,7 +29,9 @@ var builder = WebApplication.CreateBuilder(args);
 var producao = AmbienteProducao.EhProducao(builder.Environment.EnvironmentName);
 var comandoSeed = args.Contains("seed", StringComparer.OrdinalIgnoreCase);
 var comandoRedefinirSenha = args.Contains(ComandoRedefinirSenha.Nome, StringComparer.OrdinalIgnoreCase);
-var comandoLocal = comandoSeed || comandoRedefinirSenha;
+var comandoExportar = args.Contains(ComandoCopiaDados.NomeExportar, StringComparer.OrdinalIgnoreCase);
+var comandoImportar = args.Contains(ComandoCopiaDados.NomeImportar, StringComparer.OrdinalIgnoreCase);
+var comandoLocal = comandoSeed || comandoRedefinirSenha || comandoExportar || comandoImportar;
 if (producao && comandoLocal)
 {
     AmbienteProducao.AdicionarSegredosDoSeed(builder.Configuration);
@@ -103,6 +105,22 @@ if (comandoRedefinirSenha)
 {
     var email = ComandoRedefinirSenha.EmailDosArgumentos(args);
     Environment.ExitCode = await ComandoRedefinirSenha.ExecutarAsync(app.Services, email, producao) ? 0 : 1;
+    return;
+}
+
+// ---- Modos "exportar-dados" e "importar-dados": cópia de segurança do banco de produção sem pg_dump (10/12) ----
+// Producao: dotnet run --project src/MedicaoSollo.Api --launch-profile Producao -- exportar-dados C:\Piloto\backup
+if (comandoExportar)
+{
+    var pasta = ComandoCopiaDados.ArgumentoDepois(args, ComandoCopiaDados.NomeExportar);
+    Environment.ExitCode = await ComandoCopiaDados.ExportarAsync(app.Services, pasta, producao) ? 0 : 1;
+    return;
+}
+
+if (comandoImportar)
+{
+    var pasta = ComandoCopiaDados.ArgumentoDepois(args, ComandoCopiaDados.NomeImportar);
+    Environment.ExitCode = await ComandoCopiaDados.ImportarAsync(app.Services, pasta, producao) ? 0 : 1;
     return;
 }
 

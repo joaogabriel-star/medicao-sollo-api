@@ -76,6 +76,16 @@ Free/Trial e 5 GB no Hobby (as versões antigas do ponto ficam guardadas).
      `Seed/RedefinicaoSenha.cs`). Confere o marcador, acha só usuário ativo, senha sem eco duas vezes (mínimo 12, diferente
      da atual) e grava `LogAcesso` (Ip `comando-local`, operador do SO em `Detalhes`). Tokens já emitidos continuam válidos
      até expirar: para derrubá-los, troque `Jwt__Chave` na Railway (todos precisam entrar de novo).
+  6. Cópia de segurança sem pg_dump (10/12: a máquina do responsável não roda os executáveis do PostgreSQL nem Docker):
+     `-- exportar-dados <pasta>` e `-- importar-dados <pasta-da-copia>` (perfil Producao, mesmo cofre; `Producao/ComandoCopiaDados.cs`
+     + `Infrastructure/Copia/CopiaDados.cs`). Exporta um CSV por tabela (COPY do Postgres, numa transação REPEATABLE READ
+     só de leitura) e o `resumo.json` (marcador, última migration, linhas e SHA-256 de cada arquivo) numa subpasta nova
+     `producao-<data-hora>Z`, fora do Git e do OneDrive. A importação só grava num banco NOVO (sem marcador, sem migration
+     mais nova que a da cópia), pede `IMPORTAR`, migra até a versão da cópia, confere os SHA-256, carrega na ordem das chaves
+     estrangeiras e confere as contagens, tudo numa transação. Tela só com nomes de tabelas e contagens.
+     Testes: `CopiaDadosTests` (puros) e `CopiaDadosApiTests` (ida e volta num schema novo; o `public` não é tocado).
+  7. **A Railway NÃO aplica migrations**: quem migra é o `-- seed` de produção, da máquina do responsável. Antes de publicar
+     código com migration nova: cópia (`exportar-dados`), `-- seed` de produção, e só então o push para o `main`.
 - Segurança para a internet (`Api/Seguranca/`): `ForwardedHeaders` em Producao (X-Forwarded-For e Proto, `ForwardLimit` 1,
   listas de proxies limpas; nos testes, `ForwardedHeaders:Habilitar`); `GET /health` anônimo (banco + escrita na pasta;
   só "Healthy"/"Unhealthy"); limite de login por IP (política `login-por-ip`) e por e-mail (`LimitadorLoginPorEmail`),
