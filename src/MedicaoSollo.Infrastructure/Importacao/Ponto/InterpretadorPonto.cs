@@ -449,10 +449,20 @@ public static partial class InterpretadorPonto
 
     // ------------------------------------------------------------------ páginas que não são cartão
 
+    /// <summary>
+    /// Datas escritas nas páginas (o mesmo texto e o mesmo critério do <see cref="LerPaginaNaoCartao"/>), só em memória.
+    /// Usado pelo PUT da página anexa (v0.8) para ligar a página aos dias sem reprocessar.
+    /// </summary>
+    public static IReadOnlySet<DiaMes> DatasDasPaginas(IEnumerable<PaginaPdf> paginas) =>
+        paginas.SelectMany(p => DatasNoTexto(TextoJunto(p))).ToHashSet();
+
+    private static string TextoJunto(PaginaPdf pagina) =>
+        string.Join(' ', pagina.Palavras.Concat(pagina.PalavrasGiradas).Select(p => p.Texto));
+
     private static PaginaNaoCartao LerPaginaNaoCartao(PaginaPdf pagina, List<Linha> linhas)
     {
         var todas = pagina.Palavras.Concat(pagina.PalavrasGiradas).ToList();
-        var juntas = string.Join(' ', todas.Select(p => p.Texto));
+        var juntas = TextoJunto(pagina);
         var semEspacos = string.Concat(todas.Select(p => p.Texto));
         var cpfs = RegexCpf().Matches(juntas)
             .Concat(RegexCpf().Matches(semEspacos))
@@ -462,7 +472,30 @@ public static partial class InterpretadorPonto
             .ToList();
 
         var textoLimpo = " " + string.Join(' ', linhas.Select(l => TextoPdf.Limpar(l.Texto)).Where(t => t.Length > 0)) + " ";
-        return new PaginaNaoCartao(pagina.Numero, todas.Count > 0, cpfs, textoLimpo, DatasNoTexto(juntas));
+        return new PaginaNaoCartao(pagina.Numero, todas.Count > 0, cpfs, textoLimpo, DatasNoTexto(juntas), DatasCompletasNoTexto(juntas));
+    }
+
+    /// <summary>
+    /// 3c-B: datas completas "dd/mm/aaaa" (também com "." ou "-", dia e mês com 1 ou 2 dígitos) escritas na página, com a
+    /// mesma correção de O, l, I e | do <see cref="DatasNoTexto"/>. Só datas que existem no calendário; sem filtro de mês
+    /// (quem usa filtra pelo mês da competência).
+    /// </summary>
+    internal static IReadOnlyList<DateOnly> DatasCompletasNoTexto(string texto)
+    {
+        var corrigido = texto.Replace('O', '0').Replace('o', '0').Replace('l', '1').Replace('I', '1').Replace('|', '1');
+        var datas = new List<DateOnly>();
+        foreach (Match m in RegexDataCompleta().Matches(corrigido))
+        {
+            var dia = int.Parse(m.Groups["d"].Value, CultureInfo.InvariantCulture);
+            var mes = int.Parse(m.Groups["m"].Value, CultureInfo.InvariantCulture);
+            var ano = int.Parse(m.Groups["a"].Value, CultureInfo.InvariantCulture);
+            if (mes is >= 1 and <= 12 && ano is >= 1900 and <= 2999 && dia >= 1 && dia <= DateTime.DaysInMonth(ano, mes))
+            {
+                datas.Add(new DateOnly(ano, mes, dia));
+            }
+        }
+
+        return datas.Distinct().Order().ToList();
     }
 
     /// <summary>
@@ -545,6 +578,9 @@ public static partial class InterpretadorPonto
 
     [GeneratedRegex(@"(?<!\d)(?<d>\d{1,2})\s*[/.\-]\s*(?<m>\d{2})(?!\d)")]
     private static partial Regex RegexDiaMes();
+
+    [GeneratedRegex(@"(?<!\d)(?<d>\d{1,2})\s*[/.\-]\s*(?<m>\d{1,2})\s*[/.\-]\s*(?<a>\d{4})(?!\d)")]
+    private static partial Regex RegexDataCompleta();
 
     [GeneratedRegex(@"^(?<hora>\d{2}:\d{2})(?<ajuste>\*)?$")]
     private static partial Regex RegexBatida();

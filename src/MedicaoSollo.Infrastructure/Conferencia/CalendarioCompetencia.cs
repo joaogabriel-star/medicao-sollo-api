@@ -36,6 +36,9 @@ public sealed class CalendarioCompetencia
 
     public IEnumerable<DateOnly> DiasUteis => Dias.Where(EhUtil);
 
+    /// <summary>Null só num mês sem dia útil (todos feriados), o que não acontece na prática.</summary>
+    public DateOnly? PrimeiroDiaUtil => DiasUteis.Select(d => (DateOnly?)d).FirstOrDefault();
+
     /// <param name="cartoes">Os cartões que contam para a detecção (o processador passa os dos colaboradores da planilha).</param>
     public static CalendarioCompetencia Montar(MesCompetencia mes, IEnumerable<CartaoLido> cartoes, IEnumerable<DateOnly> feriadosExtras)
     {

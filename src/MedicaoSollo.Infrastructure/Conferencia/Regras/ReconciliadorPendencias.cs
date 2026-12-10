@@ -22,8 +22,12 @@ public sealed record ResultadoReconciliacao(IReadOnlyList<Pendencia> Novas, Cont
 /// </summary>
 public static class ReconciliadorPendencias
 {
+    /// <param name="arquivoPontoId">
+    /// PDF de ponto do processamento (único, Q31): as páginas das evidências são dele. Nulo = evidências vazias.
+    /// </param>
     public static ResultadoReconciliacao Reconciliar(
-        Guid competenciaId, IReadOnlyList<Pendencia> existentes, IReadOnlyList<PendenciaGerada> geradas, DateTimeOffset agora)
+        Guid competenciaId, IReadOnlyList<Pendencia> existentes, IReadOnlyList<PendenciaGerada> geradas, DateTimeOffset agora,
+        Guid? arquivoPontoId = null)
     {
         var automaticas = existentes
             .Where(p => p.ChaveIdentidade is not null)
@@ -47,13 +51,13 @@ public static class ReconciliadorPendencias
                     CriadaEm = agora,
                     AtualizadaEm = agora,
                 };
-                Copiar(gerada, nova);
+                Copiar(gerada, nova, arquivoPontoId);
                 novas.Add(nova);
                 contagem.Novas++;
                 continue;
             }
 
-            var mudou = Copiar(gerada, existente);
+            var mudou = Copiar(gerada, existente, arquivoPontoId);
             if (existente.Status == StatusPendencia.ResolvidaPorReprocessamento)
             {
                 existente.Status = StatusPendencia.Aberta;
@@ -81,16 +85,24 @@ public static class ReconciliadorPendencias
         return new ResultadoReconciliacao(novas, contagem);
     }
 
-    /// <summary>Copia o conteúdo gerado (nunca status, interações, ciente ou datas de criação). Devolve se algo mudou.</summary>
-    private static bool Copiar(PendenciaGerada g, Pendencia p)
+    /// <summary>
+    /// Copia o conteúdo gerado (nunca status, interações, ciente ou datas de criação). Devolve se algo mudou.
+    /// Natureza e evidências (v0.8) também são conteúdo da regra: acompanham o reprocessamento.
+    /// </summary>
+    private static bool Copiar(PendenciaGerada g, Pendencia p, Guid? arquivoPontoId)
     {
         var datas = g.Datas.Distinct().Order().ToList();
         var dados = g.Dados ?? new DadosPendencia();
+        var evidencias = Evidencias(g, arquivoPontoId);
         var mudou =
             p.Regra != g.Regra || p.Severidade != g.Severidade || p.ColaboradorId != g.ColaboradorId ||
             !p.Datas.SequenceEqual(datas) || p.Titulo != g.Titulo || p.Texto != g.Texto ||
             p.SecaoOficio != g.SecaoOficio || p.Advertencia != g.Advertencia || p.LinhaPlanilha != g.LinhaPlanilha ||
-            p.GlosaSugerida != g.GlosaSugerida || JsonSerializer.Serialize(p.Dados) != JsonSerializer.Serialize(dados);
+            p.GlosaSugerida != g.GlosaSugerida || JsonSerializer.Serialize(p.Dados) != JsonSerializer.Serialize(dados) ||
+            p.Natureza != g.Natureza || JsonSerializer.Serialize(p.Evidencias) != JsonSerializer.Serialize(evidencias);
+
+        p.Natureza = g.Natureza;
+        p.Evidencias = evidencias;
 
         p.Regra = g.Regra;
         p.Severidade = g.Severidade;
@@ -105,4 +117,13 @@ public static class ReconciliadorPendencias
         p.Dados = dados;
         return mudou;
     }
+
+    /// <summary>Páginas da regra no PDF de ponto, sem repetir página com a mesma descrição, na ordem da regra.</summary>
+    private static List<EvidenciaPendencia> Evidencias(PendenciaGerada g, Guid? arquivoPontoId) =>
+        arquivoPontoId is not { } arquivo || g.Paginas is null
+            ? new List<EvidenciaPendencia>()
+            : g.Paginas
+                .DistinctBy(p => (p.Pagina, p.Descricao))
+                .Select(p => new EvidenciaPendencia { ArquivoId = arquivo, Pagina = p.Pagina, Descricao = p.Descricao })
+                .ToList();
 }

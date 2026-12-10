@@ -33,6 +33,18 @@ public sealed class PaginaAnexa : EntidadeBase
     public Guid? DecididoPorId { get; private set; }
     public DateTimeOffset? DecididoEm { get; private set; }
 
+    /// <summary>
+    /// v0.8: dias que a fiscalização disse que a página comprova (quadradinhos da T03), em ordem. Vazio = o vínculo é
+    /// automático, pelo tipo e pela proximidade (<c>VinculadorAnexos</c>). Só existe em página confirmada.
+    /// </summary>
+    public List<DateOnly> Datas { get; private set; } = new();
+
+    /// <summary>
+    /// 3c-B (09/12): datas dd/mm/aaaa do mês da competência escritas no texto das páginas do item, em ordem. Vazio se a
+    /// página é imagem. Preenchidas no processamento; a ligação automática prefere esses dias aos da proximidade.
+    /// </summary>
+    public List<DateOnly> DatasLidas { get; private set; } = new();
+
     private PaginaAnexa()
     {
         // Usado pelo EF Core.
@@ -53,6 +65,9 @@ public sealed class PaginaAnexa : EntidadeBase
 
     public IEnumerable<int> Paginas => Enumerable.Range(PaginaInicial, PaginaFinal - PaginaInicial + 1);
 
+    /// <summary>3c-B: grava as datas lidas no texto (já filtradas para o mês da competência).</summary>
+    public void DefinirDatasLidas(IEnumerable<DateOnly> datas) => DatasLidas = datas.Distinct().Order().ToList();
+
     public void Sugerir(Guid colaboradorId, OrigemSugestao origem)
     {
         ColaboradorSugeridoId = colaboradorId;
@@ -60,14 +75,18 @@ public sealed class PaginaAnexa : EntidadeBase
         Status = StatusVinculo.Sugerido;
     }
 
-    /// <summary>Confirma (ou troca) o colaborador. A sugestão continua guardada, para a tela mostrar de onde veio.</summary>
-    public void Confirmar(Guid colaboradorId, TipoAnexo? tipoAnexo, Guid usuarioId, DateTimeOffset em)
+    /// <summary>
+    /// Confirma (ou troca) o colaborador. A sugestão continua guardada, para a tela mostrar de onde veio.
+    /// <paramref name="datas"/> (v0.8): os dias que a página comprova; nulo ou vazio = vínculo automático.
+    /// </summary>
+    public void Confirmar(Guid colaboradorId, TipoAnexo? tipoAnexo, Guid usuarioId, DateTimeOffset em, IEnumerable<DateOnly>? datas = null)
     {
         ColaboradorId = colaboradorId;
         TipoAnexo = tipoAnexo;
         Status = StatusVinculo.Confirmado;
         DecididoPorId = usuarioId;
         DecididoEm = em;
+        Datas = (datas ?? Enumerable.Empty<DateOnly>()).Distinct().Order().ToList();
     }
 
     /// <summary>A página não é documento de colaborador (capa, folha em branco).</summary>
@@ -75,6 +94,7 @@ public sealed class PaginaAnexa : EntidadeBase
     {
         ColaboradorId = null;
         TipoAnexo = null;
+        Datas = new();
         Status = StatusVinculo.Descartado;
         DecididoPorId = usuarioId;
         DecididoEm = em;
@@ -89,7 +109,7 @@ public sealed class PaginaAnexa : EntidadeBase
         }
         else if (decisao.ColaboradorId is { } colaboradorId)
         {
-            Confirmar(colaboradorId, decisao.TipoAnexo, decisao.DecididoPorId, decisao.DecididoEm);
+            Confirmar(colaboradorId, decisao.TipoAnexo, decisao.DecididoPorId, decisao.DecididoEm, decisao.Datas);
         }
     }
 }
@@ -129,6 +149,9 @@ public sealed class DecisaoPaginaAnexa : EntidadeBase
     public Guid DecididoPorId { get; private set; }
     public DateTimeOffset DecididoEm { get; private set; }
 
+    /// <summary>v0.8: os dias que o item comprova (o mesmo valor em cada página do item). Vazio = automático.</summary>
+    public List<DateOnly> Datas { get; private set; } = new();
+
     /// <summary>Copia a decisão atual do item (confirmado ou descartado).</summary>
     public void Registrar(PaginaAnexa item)
     {
@@ -140,6 +163,7 @@ public sealed class DecisaoPaginaAnexa : EntidadeBase
         Descartada = item.Status == StatusVinculo.Descartado;
         ColaboradorId = item.ColaboradorId;
         TipoAnexo = item.TipoAnexo;
+        Datas = item.Datas.ToList();
         DecididoPorId = item.DecididoPorId.Value;
         DecididoEm = item.DecididoEm.Value;
     }

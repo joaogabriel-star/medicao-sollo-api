@@ -41,7 +41,11 @@ internal static class DadosProcessamento
             };
             return ajustar is null ? movido : ajustar(movido);
         }).ToList();
-        var paginas = original.PaginasNaoCartao.Select(p => p with { Cpfs = p.Cpfs.Select(Trocar).ToList() }).ToList();
+        var paginas = original.PaginasNaoCartao.Select(p => p with
+        {
+            Cpfs = p.Cpfs.Select(Trocar).ToList(),
+            DatasCompletas = p.DatasCompletasNaPagina.Select(d => d.AddMonths(meses)).ToList(), // 3c-B: datasLidas no mês do teste
+        }).ToList();
 
         return original with { Cartoes = cartoes, PaginasNaoCartao = paginas };
     }
@@ -64,4 +68,11 @@ internal sealed class LeitorFixo(ResultadoLeituraPonto ponto, ResultadoLeituraPl
 
     public Task<ResultadoLeituraPlanilha> LerPlanilhaAsync(ArquivoImportado planilha1, MesCompetencia mes, CancellationToken ct) =>
         Task.FromResult(planilha);
+
+    /// <summary>As datas das páginas fictícias pedidas, como o PdfPig leria.</summary>
+    public Task<IReadOnlySet<DiaMes>> LerDatasPaginasAsync(ArquivoImportado pdf, IReadOnlyCollection<int> paginas, CancellationToken ct) =>
+        Task.FromResult<IReadOnlySet<DiaMes>>(ponto.PaginasNaoCartao
+            .Where(p => paginas.Contains(p.Pagina))
+            .SelectMany(p => p.DatasNaPagina)
+            .ToHashSet());
 }

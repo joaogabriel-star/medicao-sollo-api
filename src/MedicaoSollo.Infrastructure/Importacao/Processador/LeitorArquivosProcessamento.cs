@@ -17,6 +17,12 @@ public interface ILeitorArquivosProcessamento
 
     /// <exception cref="FileNotFoundException">O arquivo não está no armazenamento.</exception>
     Task<ResultadoLeituraPlanilha> LerPlanilhaAsync(ArquivoImportado planilha, MesCompetencia mes, CancellationToken ct);
+
+    /// <summary>
+    /// Datas escritas em algumas páginas do PDF (v0.8, PUT da página anexa), só em memória. Lê só essas páginas.
+    /// </summary>
+    /// <exception cref="FileNotFoundException">O arquivo não está no armazenamento.</exception>
+    Task<IReadOnlySet<DiaMes>> LerDatasPaginasAsync(ArquivoImportado pdf, IReadOnlyCollection<int> paginas, CancellationToken ct);
 }
 
 /// <summary>
@@ -29,7 +35,15 @@ public sealed class LeitorArquivosArmazenados(IArmazenamentoArquivos armazenamen
 {
     private const int TamanhoBuffer = 81920;
 
-    public async Task<ResultadoLeituraPonto> LerPontoAsync(ArquivoImportado pdf, CancellationToken ct)
+    public Task<ResultadoLeituraPonto> LerPontoAsync(ArquivoImportado pdf, CancellationToken ct) =>
+        ComPdfAsync(pdf, fluxo => InterpretadorPonto.Interpretar(ExtratorPdfPonto.Extrair(fluxo)), ct);
+
+    public Task<IReadOnlySet<DiaMes>> LerDatasPaginasAsync(
+        ArquivoImportado pdf, IReadOnlyCollection<int> paginas, CancellationToken ct) =>
+        ComPdfAsync(pdf, fluxo => InterpretadorPonto.DatasDasPaginas(ExtratorPdfPonto.Extrair(fluxo, paginas)), ct);
+
+    /// <summary>Entrega ao PdfPig um fluxo posicionável sem copiar o PDF para a memória.</summary>
+    private async Task<T> ComPdfAsync<T>(ArquivoImportado pdf, Func<Stream, T> ler, CancellationToken ct)
     {
         var origem = await armazenamento.AbrirLeituraAsync(pdf.CaminhoStorage, ct)
             ?? throw new FileNotFoundException("Arquivo não encontrado no armazenamento.");
@@ -37,7 +51,7 @@ public sealed class LeitorArquivosArmazenados(IArmazenamentoArquivos armazenamen
         {
             if (origem.CanSeek)
             {
-                return InterpretadorPonto.Interpretar(ExtratorPdfPonto.Extrair(origem));
+                return ler(origem);
             }
 
             await using var temporario = new FileStream(
@@ -45,7 +59,7 @@ public sealed class LeitorArquivosArmazenados(IArmazenamentoArquivos armazenamen
                 FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, TamanhoBuffer, FileOptions.DeleteOnClose);
             await origem.CopyToAsync(temporario, ct);
             temporario.Position = 0;
-            return InterpretadorPonto.Interpretar(ExtratorPdfPonto.Extrair(temporario));
+            return ler(temporario);
         }
     }
 

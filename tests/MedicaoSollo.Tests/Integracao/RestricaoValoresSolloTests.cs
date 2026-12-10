@@ -194,6 +194,41 @@ public sealed class RestricaoValoresSolloTests(ApiFixture fixture)
         linha.ValorPosto.ShouldBe(1000m);
     }
 
+    /// <summary>v0.8: <c>AusenciaDiaDto.valorGlosa</c> segue o <c>valoresRestritos</c>; o resultado e a explicação não.</summary>
+    [TheorySkipSemBanco]
+    [InlineData("sollo@teste.local", "2030-01", true, true)]
+    [InlineData("fiscal@teste.local", "2030-02", true, false)]
+    [InlineData("sollo@teste.local", "2030-03", false, false)]
+    public async Task Ausencias_sem_valor_da_glosa_so_para_a_sollo_restrita(string email, string mes, bool ligarParametro, bool restrito)
+    {
+        await using var restricao = ligarParametro ? await LigarRestricaoAsync() : new RestricaoTemporaria(() => Task.CompletedTask);
+        var competenciaId = await CriarCompetenciaComImrAsync(mes);
+        var (ano, numeroMes) = (int.Parse(mes[..4]), int.Parse(mes[5..]));
+        var colaboradorId = await fixture.NoBancoAsync(async db =>
+        {
+            var linha = await db.LinhasMedicao.SingleAsync(l => l.CompetenciaId == competenciaId);
+            db.AusenciasDia.Add(new AusenciaDia
+            {
+                CompetenciaId = competenciaId, ColaboradorId = linha.ColaboradorId, Data = new DateOnly(ano, numeroMes, 6),
+                Origem = OrigemAusenciaDia.Ocorrencia, Motivo = TipoOcorrencia.FaltaInjustificada, Tratamento = Tratamento.SemCobertura,
+            });
+            await db.SaveChangesAsync();
+            return linha.ColaboradorId;
+        });
+        using var cliente = await fixture.CriarClienteAutenticadoAsync(email);
+        var esperado = restrito ? (decimal?)null : Math.Round(1000m / DateTime.DaysInMonth(ano, numeroMes), 2, MidpointRounding.AwayFromZero);
+
+        var dia = (await cliente.GetFromJsonAsync<List<AusenciaDiaDto>>($"/api/v1/competencias/{competenciaId}/ausencias", ApiFixture.Json))!
+            .ShouldHaveSingleItem();
+        dia.Resultado.ShouldBe(ResultadoAusencia.Glosa);
+        dia.Explicacao.ShouldBe("Ausência sem cobertura (R01): glosa do dia.");
+        dia.ValorGlosa.ShouldBe(esperado, $"{email}, parâmetro {ligarParametro}");
+
+        var t06 = (await cliente.GetFromJsonAsync<ColaboradorCompetenciaDto>(
+            $"/api/v1/competencias/{competenciaId}/colaboradores/{colaboradorId}", ApiFixture.Json))!;
+        t06.Ausencias.ShouldHaveSingleItem().ValorGlosa.ShouldBe(esperado);
+    }
+
     [FactSkipSemBanco]
     public async Task Com_o_padrao_desligado_a_sollo_ve_e_ordena_a_medicao_por_glosa()
     {

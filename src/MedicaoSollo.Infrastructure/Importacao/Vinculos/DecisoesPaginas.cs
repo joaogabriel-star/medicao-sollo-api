@@ -54,12 +54,13 @@ public static class DecisoesPaginas
         return resultado;
     }
 
-    /// <summary>Mesma decisão = mesmo conteúdo (descartada, colaborador e tipo), não o mesmo registro.</summary>
+    /// <summary>Mesma decisão = mesmo conteúdo (descartada, colaborador, tipo e, v0.8, datas), não o mesmo registro.</summary>
     private static bool MesmaDecisao(DecisaoPaginaAnexa? a, DecisaoPaginaAnexa? b) =>
         (a, b) switch
         {
             (null, null) => true,
-            ({ } x, { } y) => x.Descartada == y.Descartada && x.ColaboradorId == y.ColaboradorId && x.TipoAnexo == y.TipoAnexo,
+            ({ } x, { } y) => x.Descartada == y.Descartada && x.ColaboradorId == y.ColaboradorId && x.TipoAnexo == y.TipoAnexo
+                              && x.Datas.SequenceEqual(y.Datas),
             _ => false,
         };
 

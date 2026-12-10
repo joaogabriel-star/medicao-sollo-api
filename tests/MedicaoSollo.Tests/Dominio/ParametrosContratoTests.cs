@@ -33,6 +33,52 @@ public sealed class ParametrosContratoTests
         p.FeriasIsentasGeramGlosa.ShouldBeFalse();        // Q28
         p.FeriadosExtras.ShouldBeEmpty();
         p.ToleranciaValoresReais.ShouldBe(0.05m);
+        p.LimiteJornadaContinuaMinutos.ShouldBe(360);     // v0.8, R12
+        p.ToleranciaJornadaContinuaMinutos.ShouldBe(10);  // Q34: gravados sem o campo ficam com 10
+    }
+
+    [Theory]
+    [InlineData(360, -1)]
+    [InlineData(1440, 1)]
+    [InlineData(1400, 41)]
+    public void Tolerancia_de_jornada_negativa_ou_passando_de_1440_com_o_limite_e_recusada(int limite, int tolerancia)
+    {
+        var p = Padrao();
+        p.LimiteJornadaContinuaMinutos = limite;
+        p.ToleranciaJornadaContinuaMinutos = tolerancia;
+
+        p.Validar().Select(e => e.Campo).ShouldContain("toleranciaJornadaContinuaMinutos");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10)]
+    [InlineData(60)]
+    public void Tolerancia_de_jornada_valida(int tolerancia)
+    {
+        var p = Padrao();
+        p.ToleranciaJornadaContinuaMinutos = tolerancia;
+
+        p.Validar().Select(e => e.Campo).ShouldNotContain("toleranciaJornadaContinuaMinutos");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-30)]
+    [InlineData(1441)]
+    public void Limite_de_jornada_continua_fora_de_1_a_1440_e_recusado(int minutos)
+    {
+        var p = Padrao();
+        p.LimiteJornadaContinuaMinutos = minutos;
+
+        p.Validar().Select(e => e.Campo).ShouldContain("limiteJornadaContinuaMinutos");
+    }
+
+    [Fact]
+    public void Seed_traz_o_limite_de_6_horas()
+    {
+        Padrao().LimiteJornadaContinuaMinutos.ShouldBe(360);
+        Padrao().ToleranciaJornadaContinuaMinutos.ShouldBe(10);
     }
 
     [Fact]

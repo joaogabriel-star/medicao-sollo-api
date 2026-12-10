@@ -13,7 +13,9 @@ public static class RegraR01
 {
     public const string Titulo = "Ausência de cobertura";
 
-    public static IEnumerable<PendenciaGerada> Gerar(LinhaConferida linha, int diasNoMes, IReadOnlySet<DateOnly>? dispensas)
+    /// <param name="cartoes">Evidência: a página do cartão com o dia (v0.8). Nulo nos testes que não olham evidências.</param>
+    public static IEnumerable<PendenciaGerada> Gerar(
+        LinhaConferida linha, int diasNoMes, IReadOnlySet<DateOnly>? dispensas, IndiceCartoes? cartoes = null)
     {
         if (linha.Conta is null)
         {
@@ -28,7 +30,8 @@ public static class RegraR01
                 $"Ausência de dia inteiro em {TextoPendencia.Data(data)} sem cobertura registrada no ponto e sem dispensa " +
                 "ou compensação comprovada.",
                 LinhaPlanilha: linha.Linha.LinhaPlanilha,
-                GlosaSugerida: glosaDia);
+                GlosaSugerida: glosaDia,
+                Paginas: (cartoes ?? IndiceCartoes.Vazio).Evidencias(linha.Linha.ColaboradorId, [data]));
         }
     }
 }

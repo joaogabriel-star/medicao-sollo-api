@@ -45,9 +45,10 @@ public static class BancoDeTestes
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException)
         {
+            // Sem a exceção interna: a do Npgsql repete o texto inteiro da connection string, com a senha (10/12).
             throw new InvalidOperationException(
                 $"{VariavelAmbiente} não é uma connection string válida do Npgsql. Use o formato " +
-                "\"Host=...;Port=5432;Database=postgres;Username=...;Password=...;SSL Mode=Require\" (não a URL postgresql://).", ex);
+                "\"Host=...;Port=5432;Database=postgres;Username=...;Password=...;SSL Mode=Require\" (não a URL postgresql://).");
         }
 
         var configuracao = new ConfigurationBuilder()

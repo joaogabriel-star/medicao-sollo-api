@@ -1,10 +1,13 @@
 using System.Globalization;
 using System.Text.Json;
 using MedicaoSollo.Api.Dtos;
+using MedicaoSollo.Domain.Comum;
+using MedicaoSollo.Domain.Competencias;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Importacao;
 using MedicaoSollo.Domain.Medicao;
 using MedicaoSollo.Infrastructure.Persistencia;
+using SituacaoDocumentos = MedicaoSollo.Infrastructure.Conferencia.SituacaoDocumentos;
 using Microsoft.EntityFrameworkCore;
 
 namespace MedicaoSollo.Api.Comum;
@@ -22,9 +25,10 @@ public static class ConsultasColaboradorCompetencia
     /// Cartão sem linha (R14) volta com <c>linha: null</c>.
     /// </returns>
     public static async Task<ColaboradorCompetenciaDto?> MontarAsync(
-        this MedicaoSolloDbContext db, Guid competenciaId, Guid colaboradorId, bool valoresVisiveis, bool podeVerPaginas,
+        this MedicaoSolloDbContext db, Competencia competencia, Guid colaboradorId, bool valoresVisiveis, bool podeVerPaginas,
         CancellationToken ct)
     {
+        var competenciaId = competencia.Id;
         var linha = (await db.LinhasAsync(competenciaId, valoresVisiveis, colaboradorId, ct)).SingleOrDefault();
 
         var cartao = await db.CartoesPonto.AsNoTracking()
@@ -89,7 +93,20 @@ public static class ConsultasColaboradorCompetencia
         string Usuario(Guid id) => usuarios.GetValueOrDefault(id, "(usuário removido)");
         PessoaDto? Pessoa(Guid? id) => pessoas.Ref(id) is { } r ? new PessoaDto(r.Id, r.Nome) : null;
 
+        // 08/12 (incluído em 09/12): sempre presente. Cargo = o da linha; sem linha, o cargo atual do cadastro.
+        var cadastro = await db.Colaboradores.AsNoTracking()
+            .Where(c => c.Id == colaboradorId)
+            .Select(c => new { c.Id, c.Nome, c.Cpf, c.CargoAtualId })
+            .SingleAsync(ct);
+        var cargo = linha?.Dto.Cargo
+                    ?? (cadastro.CargoAtualId is { } cargoAtual
+                        ? await db.Cargos.AsNoTracking().Where(c => c.Id == cargoAtual)
+                            .Select(c => new CargoResumoDto(c.Id, c.Nome)).SingleOrDefaultAsync(ct)
+                        : null);
+        var ausencias = ConsultasAusencias.Ordenar(await db.AusenciasAsync(competencia, valoresVisiveis, colaboradorId, ct));
+
         return new ColaboradorCompetenciaDto(
+            new ColaboradorCompetenciaRefDto(cadastro.Id, cadastro.Nome, Cpf.Mascarar(cadastro.Cpf), cargo),
             linha?.Dto,
             cartao is null ? null : ParaCartaoDto(cartao),
             cartao is null ? new List<DiaPontoDto>() : cartao.Dias.OrderBy(d => d.Data).Select(ParaDiaDto).ToList(),
@@ -103,13 +120,14 @@ public static class ConsultasColaboradorCompetencia
             coberturas.Where(c => c.TitularId == colaboradorId).Select(ParaCoberturaDto).ToList(),
             coberturas.Where(c => c.SubstitutoId == colaboradorId).Select(ParaCoberturaDto).ToList(),
             anexos.Select(a => a.ParaDto(Usuario(a.EnviadoPorId), pessoas.Ref(a.ColaboradorId))).ToList(),
-            paginas.Select(p => p.ParaDto(pessoas)).ToList(),
+            paginas.Select(p => p.ParaDto(pessoas, SituacaoDocumentos.DatasComprovadas(ocorrencias, paginas))).ToList(),
             await db.ParaDtoAsync(pendencias, valoresVisiveis, ct),
             ajustes
                 .Select(a => new AjusteManualDto(
                     a.Id, a.LinhaMedicaoId, JsonNamingPolicy.CamelCase.ConvertName(a.Campo.ToString()), a.ValorCalculado,
                     a.ValorAjustado, a.Justificativa, Usuario(a.AutorId), a.Em, a.Revertido))
-                .ToList());
+                .ToList(),
+            ausencias);
 
         CoberturaDto ParaCoberturaDto(Cobertura c) => new(
             c.Id, c.Data,

@@ -109,3 +109,27 @@ Uma página HTML única que roda no navegador, **sem servidor**. A fiscalizaçã
 - Para cada item: texto explicando a conta, **os documentos para conferir** (abre o PDF na página, com miniaturas), as **3 ações** com motivo e frases prontas, e o campo de correção proposta.
 - No visualizador: "✔ Achei o documento nesta página" e "✖ Não está no pacote".
 - Fechamento: valores antes e depois, correções lançadas (empresa → fiscalização) e o ofício editável.
+
+## 8. Pedidos da autora do Conferidor (08/12) e onde cada um entra
+
+| # | Pedido | Onde já está / onde entra |
+|---|---|---|
+| 1 | Jornada: **mais de 6 h seguidas sem intervalo**, com nome, data e horários; inconsistências de batidas | **R12 ampliada** (hoje só "carga 08:00 com 2 batidas"): qualquer trecho contínuo > 6 h entre batidas. Aviso novo para batidas inconsistentes (número ímpar, saída antes da entrada, sobreposição) |
+| 2 | Dispensas: varrer e-mails e documentos, conferir formalização, cruzar com a planilha | R02 e R03 existem; **ler os e-mails** é novo (hoje "Outros documentos" sem leitura). Etapa 3b |
+| 3 | Ausências sem cobertura preenchida; cruzar ponto, atestados e planilha; dias contados certo | R01, R05, R09 (já existem) |
+| 4 | Glosa: ausência sem cobertura tem de gerar glosa; cobertura zerada e ausência registrada | C01, C02, R09 e R19 (já existem). Falta **mostrar por dia** se gera glosa (seção 9, item 4) |
+| 5 | Escolaridade do substituto e **documento que a comprove** | R07 existe; o comprovante (cadastro + anexo de escolaridade) é novo |
+| 6 | INSS e FGTS | D28, etapa 3b (R28) |
+| 7 | Análise documental: validade, vencimento, competência, coerência | D28, etapa 3b (R29 e checklist) |
+| 8 | Apontamentos por colaborador, data e tipo, com evidência | Pendência (já existe). Falta a **evidência** apontar a página do PDF |
+| 9 | Registro mensal de ocorrências (responsável, providência, status, histórico, reincidência, relatório) | Pendência + T07 (etapa 4). Novos: **responsável**, **providência**, **reincidência entre meses** e relatório consolidado (etapa 5) |
+| 10 | Relatório final da conferência | Etapa 5 (ofício e relatório) |
+| — | **Diretriz:** diferenciar irregularidade comprovada, indício e caso que depende de esclarecimento; nada é glosado sem a fiscalização | Já é o princípio do `docs/01` 6.1 (o sistema sugere, a fiscalização decide). Novo: classificar cada pendência por **natureza** |
+
+## 9. Ideias do piloto de novembro (08/12)
+
+1. **Visualizador do PDF maior:** ao clicar em "Ver no PDF", abrir numa janela grande (quase a tela toda), com página anterior e próxima e as ações (confirmar, trocar, descartar) dentro dela. Hoje ele aparece ao lado e some ao rolar a lista.
+2. **Atestados com contexto:** em cada colaborador, a descrição do problema e o **mês em quadradinhos coloridos** (dias com atestado no ponto, já comprovados, sem documento), e o **cartão de ponto ao lado do atestado**.
+3. **Colaborador sem cartão de ponto** (por exemplo, demitido no início do mês): poder **cadastrar a partir da linha da planilha**, para todos os nomes existirem no sistema e a linha entrar no cálculo.
+4. **Coberturas e glosa por dia:** para cada ausência, mostrar quem cobriu, se a cobertura está comprovada no ponto de quem cobriu, se houve dispensa, e o **resultado: gera glosa ou não** (e quanto).
+5. **Visual da tela de envio** no estilo da referência: passos no topo, dicas ao lado de cada área, tabela "Arquivos enviados" com status. Os passos continuam os do nosso fluxo.

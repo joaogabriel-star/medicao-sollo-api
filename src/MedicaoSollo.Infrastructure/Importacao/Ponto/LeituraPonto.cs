@@ -68,12 +68,16 @@ public sealed record DiaLido(
 /// <summary>
 /// Página que não é cartão (atestados e outros documentos). <see cref="TextoLimpo"/> serve só para sugerir o dono
 /// (seção 3.5-A) e <see cref="Datas"/> só para desempatar o vínculo com a ausência (etapa 3a, passo 2), em memória:
-/// nunca vão para banco, log ou mensagem.
+/// nunca vão para banco, log ou mensagem. <see cref="DatasCompletas"/> (3c-B): as datas dd/mm/aaaa do texto; as do mês
+/// da competência viram <c>PaginaAnexa.DatasLidas</c> (só datas, sem texto).
 /// </summary>
 public sealed record PaginaNaoCartao(
-    int Pagina, bool TemTexto, IReadOnlyList<string> Cpfs, string TextoLimpo, IReadOnlyList<DiaMes>? Datas = null)
+    int Pagina, bool TemTexto, IReadOnlyList<string> Cpfs, string TextoLimpo, IReadOnlyList<DiaMes>? Datas = null,
+    IReadOnlyList<DateOnly>? DatasCompletas = null)
 {
     public IReadOnlyList<DiaMes> DatasNaPagina => Datas ?? [];
+
+    public IReadOnlyList<DateOnly> DatasCompletasNaPagina => DatasCompletas ?? [];
 }
 
 /// <summary>Data "dd/mm" escrita numa página anexa (sem ano: o atestado pode trazer só dia e mês).</summary>

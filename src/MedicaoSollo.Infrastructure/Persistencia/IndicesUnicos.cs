@@ -12,6 +12,9 @@ public static class IndicesUnicos
     /// <summary>Um colaborador só fica Confirmado em uma linha da mesma planilha.</summary>
     public const string ColaboradorConfirmadoNaPlanilha = "ix_lancamento_planilha_colaborador_confirmado";
 
+    /// <summary>O CPF é único por contrato (D10).</summary>
+    public const string CpfNoContrato = "ix_colaborador_contrato_id_cpf";
+
     /// <summary>O <see cref="DbUpdateException"/> veio da violação do índice único <paramref name="indice"/>.</summary>
     public static bool Violou(DbUpdateException erro, string indice) =>
         erro.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg &&

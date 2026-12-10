@@ -66,6 +66,8 @@ public static class ConsultasPendencias
                     p.IndicadorImr,
                     valoresVisiveis ? p.GlosaSugerida : null,
                     p.Advertencia,
+                    p.Natureza,
+                    p.Evidencias.Select(e => new EvidenciaPendenciaDto(e.ArquivoId, e.Pagina, e.Descricao)).ToList(),
                     p.CienteFiscalPorId is { } por && p.CienteFiscalEm is { } em ? new CienteFiscalDto(Nome(por), em) : null,
                     p.Interacoes
                         .OrderBy(i => i.Em)

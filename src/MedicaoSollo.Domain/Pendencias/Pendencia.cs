@@ -30,6 +30,12 @@ public sealed class Pendencia : EntidadeBase
     /// <summary>Dados estruturados da regra (proposta de correção, valores da R19). Fora do DTO; jsonb.</summary>
     public DadosPendencia Dados { get; set; } = new();
 
+    /// <summary>v0.8 (D32): natureza padrão da regra (seção 3.8); na manual, a escolhida por quem criou.</summary>
+    public NaturezaPendencia Natureza { get; set; } = NaturezaPendencia.Esclarecimento;
+
+    /// <summary>v0.8: páginas que mostram o problema (jsonb). Vazia nas regras da planilha (R09, R19, R14 sem cartão, R15).</summary>
+    public List<EvidenciaPendencia> Evidencias { get; set; } = new();
+
     public int? PontosImr { get; set; }
     public IndicadorImr? IndicadorImr { get; set; }
     public decimal? GlosaSugerida { get; set; }

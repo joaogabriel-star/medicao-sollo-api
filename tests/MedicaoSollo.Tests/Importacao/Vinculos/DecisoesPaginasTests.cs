@@ -13,12 +13,13 @@ public sealed class DecisoesPaginasTests
     private static readonly Guid Fiscal = Guid.NewGuid();
     private static readonly string Sha = new('a', 64);
 
-    private static DecisaoPaginaAnexa Decisao(int pagina, Guid? colaborador, TipoAnexo? tipo = TipoAnexo.AtestadoMedico)
+    private static DecisaoPaginaAnexa Decisao(
+        int pagina, Guid? colaborador, TipoAnexo? tipo = TipoAnexo.AtestadoMedico, DateOnly[]? datas = null)
     {
         var item = new PaginaAnexa(Guid.NewGuid(), Guid.NewGuid(), pagina, pagina);
         if (colaborador is { } id)
         {
-            item.Confirmar(id, tipo, Fiscal, DateTimeOffset.UtcNow);
+            item.Confirmar(id, tipo, Fiscal, DateTimeOffset.UtcNow, datas);
         }
         else
         {
@@ -93,5 +94,46 @@ public sealed class DecisoesPaginasTests
         };
 
         Faixas(DecisoesPaginas.Aplicar(itens, decisoes)).ShouldBe("300-300 301-301");
+    }
+
+    // ---------- v0.8: datas escolhidas na T03 ----------
+
+    [Fact]
+    public void Datas_escolhidas_sobrevivem_ao_reprocessamento()
+    {
+        var dias = new[] { new DateOnly(2026, 11, 5), new DateOnly(2026, 11, 4) };
+        var itens = new[] { new ItemPaginaAnexa(300, 300, Alfa, OrigemSugestao.Nome) };
+        var decisoes = new Dictionary<int, DecisaoPaginaAnexa> { [300] = Decisao(300, Alfa, datas: dias) };
+
+        var pagina = DecisoesPaginas.Aplicar(itens, decisoes).Single().Criar(Guid.NewGuid(), Guid.NewGuid());
+
+        decisoes[300].Datas.ToArray().ShouldBe(new[] { new DateOnly(2026, 11, 4), new DateOnly(2026, 11, 5) }); // em ordem
+        pagina.Status.ShouldBe(StatusVinculo.Confirmado);
+        pagina.Datas.ToArray().ShouldBe(new[] { new DateOnly(2026, 11, 4), new DateOnly(2026, 11, 5) });
+    }
+
+    [Fact]
+    public void Mesmo_colaborador_com_datas_diferentes_tambem_parte()
+    {
+        var itens = new[] { new ItemPaginaAnexa(300, 302, Alfa, OrigemSugestao.Nome) };
+        var decisoes = new Dictionary<int, DecisaoPaginaAnexa>
+        {
+            [300] = Decisao(300, Alfa, datas: [new DateOnly(2026, 11, 4)]),
+            [301] = Decisao(301, Alfa, datas: [new DateOnly(2026, 11, 4)]),
+            [302] = Decisao(302, Alfa, datas: [new DateOnly(2026, 11, 18)]),
+        };
+
+        Faixas(DecisoesPaginas.Aplicar(itens, decisoes)).ShouldBe("300-301 302-302");
+    }
+
+    [Fact]
+    public void Descartar_limpa_as_datas()
+    {
+        var pagina = new PaginaAnexa(Guid.NewGuid(), Guid.NewGuid(), 300, 300);
+        pagina.Confirmar(Alfa, null, Fiscal, DateTimeOffset.UtcNow, [new DateOnly(2026, 11, 4)]);
+
+        pagina.Descartar(Fiscal, DateTimeOffset.UtcNow);
+
+        pagina.Datas.ShouldBeEmpty();
     }
 }

@@ -66,6 +66,19 @@ internal sealed class CoberturaConfiguracao : IEntityTypeConfiguration<Cobertura
     }
 }
 
+internal sealed class AusenciaDiaConfiguracao : IEntityTypeConfiguration<AusenciaDia>
+{
+    public void Configure(EntityTypeBuilder<AusenciaDia> b)
+    {
+        b.HasKey(x => x.Id);
+        b.HasOne<Competencia>().WithMany().HasForeignKey(x => x.CompetenciaId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Colaborador>().WithMany().HasForeignKey(x => x.ColaboradorId).OnDelete(DeleteBehavior.Restrict);
+        b.Ignore(x => x.ExigeCobertura);
+        b.Property(x => x.Fracao).HasPrecision(18, 6);
+        b.HasIndex(x => new { x.CompetenciaId, x.ColaboradorId, x.Data }).IsUnique();
+    }
+}
+
 internal sealed class AjusteManualConfiguracao : IEntityTypeConfiguration<AjusteManual>
 {
     public void Configure(EntityTypeBuilder<AjusteManual> b)

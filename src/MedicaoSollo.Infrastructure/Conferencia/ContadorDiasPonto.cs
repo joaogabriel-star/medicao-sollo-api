@@ -26,6 +26,9 @@ public sealed record ContaPonto(
 
     /// <summary>As datas dos <see cref="VaDias"/> (Q29: o VA usa o valor/dia vigente em cada dia).</summary>
     public IReadOnlyList<DateOnly> DiasComVa { get; init; } = [];
+
+    /// <summary>O vínculo usado na conta (dias da ausência, v0.8). Nulo só em contas montadas à mão nos testes.</summary>
+    public VinculoMes? Vinculo { get; init; }
 }
 
 public static class ContadorDiasPonto
@@ -99,6 +102,7 @@ public static class ContadorDiasPonto
             semCobertura, cobertas, foraDoVinculo, isentas)
         {
             DiasComVa = comVa,
+            Vinculo = vinculo,
         };
     }
 }

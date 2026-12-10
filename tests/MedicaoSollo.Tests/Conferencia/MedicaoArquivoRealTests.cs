@@ -126,7 +126,25 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
             .ToList();
         ConciliadorCoberturas.AplicarNasOcorrencias(ocorrencias, conciliacao);
         var lidas = ponto.PaginasNaoCartao.ToDictionary(p => p.Pagina);
-        VinculadorAnexos.Ligar(ocorrencias, paginasAnexas.Select(p => AnexoCandidato.De(p, lidas)).OfType<AnexoCandidato>().ToList());
+        DatasLidasPaginas.Preencher(paginasAnexas, lidas, mes.Ano, mes.Mes);
+        var candidatos = paginasAnexas.Select(p => AnexoCandidato.De(p, lidas)).OfType<AnexoCandidato>().ToList();
+
+        // 3c-B: a ligação de antes (sem as datas lidas) × a de agora, nas mesmas ocorrências. Em memória nada foi
+        // confirmado, então o Ligar só mexe no PaginaAnexaId: dá para zerar e ligar de novo.
+        VinculadorAnexos.Ligar(ocorrencias, candidatos.Select(c => c with { DatasLidas = null }).ToList());
+        var antes = ocorrencias.ToDictionary(o => o, o => o.PaginaAnexaId);
+        ocorrencias.ForEach(o => o.PaginaAnexaId = null);
+        VinculadorAnexos.Ligar(ocorrencias, candidatos);
+        var comDataNoMes = ponto.PaginasNaoCartao.Count(p => DatasLidasPaginas.DoMes(p.DatasCompletasNaPagina, mes.Ano, mes.Mes).Count > 0);
+        var diasMudaram = ocorrencias.Count(o => o.PaginaAnexaId != antes[o]);
+        var paginasMudaram = candidatos.Count(c =>
+            !ocorrencias.Where(o => o.PaginaAnexaId == c.Id).Select(o => o.DataInicio).ToHashSet()
+                .SetEquals(ocorrencias.Where(o => antes[o] == c.Id).Select(o => o.DataInicio)));
+        saida.WriteLine($"Datas lidas (3c-B): {ponto.PaginasNaoCartao.Count(p => p.TemTexto)} de {ponto.PaginasNaoCartao.Count} páginas com texto; " +
+                        $"{comDataNoMes} com data dd/mm/aaaa do mês; {ponto.PaginasNaoCartao.Count(p => p.DatasCompletasNaPagina.Count > 0)} com alguma data completa; " +
+                        $"itens com datasLidas: {paginasAnexas.Count(p => p.DatasLidas.Count > 0)} de {paginasAnexas.Count}");
+        saida.WriteLine($"  Ligação pelas datas lidas: {paginasMudaram} páginas mudaram de dia ({diasMudaram} dias de ocorrência com outra página); " +
+                        $"páginas ligadas antes {antes.Values.OfType<Guid>().Distinct().Count()}, agora {ocorrencias.Select(o => o.PaginaAnexaId).OfType<Guid>().Distinct().Count()}");
         var anexos = paginasAnexas.ToDictionary(p => p.Id, p => new AnexoResumo(p.PaginaInicial, p.Status == StatusVinculo.Confirmado, p.ColaboradorId, p.TipoAnexo));
         cronometro.Stop();
 
@@ -228,7 +246,9 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
                 cargos,
                 conciliacao.Coberturas,
                 colaboradores.ToDictionary(c => c.Id, c => c.Qualificacoes.Escolaridade),
-                colaboradores.Where(c => c.CargoAtualId is not null).ToDictionary(c => c.Id, c => c.CargoAtualId!.Value)));
+                colaboradores.Where(c => c.CargoAtualId is not null).ToDictionary(c => c.Id, c => c.CargoAtualId!.Value),
+                LimiteJornadaContinuaMinutos: parametros.LimiteJornadaContinuaMinutos,
+                ToleranciaJornadaContinuaMinutos: parametros.ToleranciaJornadaContinuaMinutos));
             saida.WriteLine($"R12: {geradas.Count(g => g.Regra == RegraId.R12)} dias, {geradas.Count(g => g.Advertencia)} com advertência; " +
                             $"R07 (escolaridade presumida pelo cargo do substituto): {geradas.Count(g => g.Regra == RegraId.R07)} substitutos");
             // Diagnóstico da R11 (só faixas, nenhum valor individual): o saldo do 1º cartão de quem tem R11.
@@ -255,6 +275,81 @@ public sealed class MedicaoArquivoRealTests(ITestOutputHelper saida)
             saida.WriteLine($"IMR: {string.Join("; ", itensImr.Select(i => $"{i.Indicador} {i.Ocorrencias} × {i.PontosPorOcorrencia} = {i.Subtotal}"))}; " +
                             $"total {imr.PontosTotal} pts, faixa {imr.Faixa}, desconto {imr.DescontoPercentual}%; " +
                             $"possíveis (Q30, fora da faixa) {imr.PontosPossiveis} pts");
+
+            // Etapa 3c, passo 6 (v0.8): R12 ampliada e R30, natureza e ausências por dia. Só contagens e frases fixas.
+            saida.WriteLine($"R12 (v0.8, trecho contínuo > {parametros.LimiteJornadaContinuaMinutos} min + tolerância " +
+                            $"{parametros.ToleranciaJornadaContinuaMinutos} min, Q34): " +
+                            $"{geradas.Count(g => g.Regra == RegraId.R12)} dias; R30 (aviso, registro inconsistente): " +
+                            $"{geradas.Count(g => g.Regra == RegraId.R30)} dias");
+            // Q34 (coordenação, 09/12): a divisão dos dias da R12, para decidir tolerância × intervalo pré-assinalado.
+            // O dia de cada R12 é o mesmo que a regra leu: por colaborador, o 1º cartão (pela página) que traz a data com batidas.
+            var diaDoCartao = ponto.Cartoes
+                .Where(c => donoPorPagina.ContainsKey(c.Pagina))
+                .OrderBy(c => c.Pagina)
+                .SelectMany(c => c.Dias.Where(d => d.Batidas.Count > 0).Select(d => (Colaborador: donoPorPagina[c.Pagina].Id, Dia: d)))
+                .DistinctBy(x => (x.Colaborador, x.Dia.Data))
+                .ToDictionary(x => (x.Colaborador, x.Dia.Data), x => x.Dia);
+            var limite = parametros.LimiteJornadaContinuaMinutos;
+            var r12Dias = geradas.Where(g => g.Regra == RegraId.R12)
+                .Select(g => diaDoCartao[(g.ColaboradorId!.Value, g.Datas[0])])
+                .Select(d => (
+                    Tipo: d.Batidas.Count switch { 2 => "2 batidas", >= 4 => "4 ou mais batidas", var n => $"{n} batidas" },
+                    Excesso: AnaliseBatidas.TrechosAcimaDoLimite(d.Batidas, limite).Max(t => t.Minutos) - limite))
+                .ToList();
+            static string Faixa(int excesso) => excesso switch
+            {
+                <= 15 => "a) até 15 min",
+                <= 30 => "b) de 16 a 30 min",
+                <= 60 => "c) de 31 a 60 min",
+                _ => "d) mais de 60 min",
+            };
+            saida.WriteLine($"R12 por tipo (Q34): {Contagem(r12Dias.Select(x => x.Tipo))}");
+            saida.WriteLine($"R12 por excesso sobre {AnaliseBatidas.Duracao(limite)} (Q34): {Contagem(r12Dias.Select(x => Faixa(x.Excesso)))}");
+            foreach (var tipo in r12Dias.GroupBy(x => x.Tipo).OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                saida.WriteLine($"  {tipo.Key}: {Contagem(tipo.Select(x => Faixa(x.Excesso)))}");
+            }
+
+            // Q33: R02 só em dia que conta como ausência.
+            var r02 = geradas.Where(g => g.Regra == RegraId.R02).ToList();
+            var abonosDeHoras = ocorrencias.Count(o => o.DocumentoExigido == TipoAnexo.EmailDispensa && !o.ContaComoAusencia
+                                                       && medidos.Contains(o.ColaboradorId));
+            saida.WriteLine($"R02 (Q33): {r02.Count} períodos, {r02.Sum(g => g.Datas.Count)} dias; abonos em dia com batidas " +
+                            $"(fora da R02): {abonosDeHoras} dias");
+
+            saida.WriteLine($"Pendências (P) por natureza:{Contagem(geradas.Where(g => g.Severidade == Severidade.Pendencia).Select(g => g.Natureza.ToString()))}");
+            saida.WriteLine($"Avisos (A) por natureza: {Contagem(geradas.Where(g => g.Severidade == Severidade.Aviso).Select(g => g.Natureza.ToString()))}");
+
+            var comConta = linhas.Where(l => l.Conta is not null).ToList();
+            var diasAusencia = comConta
+                .SelectMany(l => MontadorAusencias.Montar(competenciaId, l.Linha.ColaboradorId, l.Conta!,
+                    cartaoDe[l.Linha.ColaboradorId].Dias, ocorrencias, conciliacao.Coberturas))
+                .ToList();
+            var ausentes = diasAusencia.Count(d => d.Isencao != IsencaoAusencia.MeioPeriodo && d.Tratamento != Tratamento.Compensacao);
+            ausentes.ShouldBe(comConta.Sum(l => l.Conta!.Faltas + l.Conta.AusenciasIsentas.Count), "dias ausentes = L + isentos");
+
+            var dispensaGeraGlosa = !(MesCompetencia.TryParse(parametros.VigenciaGlosaDispensa, out var vigencia) && mes < vigencia);
+            var avaliadas = ResultadoAusencias.AvaliarDias(
+                diasAusencia,
+                conciliacao.Coberturas.ToDictionary(c => c.Id),
+                ocorrencias,
+                SituacaoDocumentos.Calcular(ocorrencias, paginasAnexas),
+                geradas.Where(g => g.ColaboradorId is not null)
+                    .Select(g => new PendenciaDoDia(Guid.NewGuid(), g.ColaboradorId!.Value, g.Regra, StatusPendencia.Aberta, g.Datas)),
+                dispensaGeraGlosa);
+            saida.WriteLine($"Ausências por dia: {avaliadas.Count} dias de {avaliadas.Select(a => a.Dia.ColaboradorId).Distinct().Count()} titulares " +
+                            $"(ausentes {ausentes}; meio período {diasAusencia.Count(d => d.Isencao == IsencaoAusencia.MeioPeriodo)}; " +
+                            $"compensação {diasAusencia.Count(d => d.Tratamento == Tratamento.Compensacao)})");
+            saida.WriteLine($"Ausências por resultado: {Contagem(avaliadas.Select(a => a.Avaliacao.Resultado.ToString()))}");
+            saida.WriteLine($"Ausências por origem: {Contagem(avaliadas.Select(a => a.Dia.Origem.ToString()))}; " +
+                            $"isentas: {Contagem(avaliadas.Where(a => a.Dia.Isencao is not null).Select(a => a.Dia.Isencao!.Value.ToString()))}");
+            saida.WriteLine("Ausências por explicação:");
+            foreach (var grupo in avaliadas.GroupBy(a => (a.Avaliacao.Resultado, a.Avaliacao.Explicacao))
+                         .OrderBy(g => g.Key.Resultado).ThenByDescending(g => g.Count()))
+            {
+                saida.WriteLine($"  {grupo.Key.Resultado} {grupo.Count()}: {grupo.Key.Explicacao}");
+            }
+
             return linhas.Count;
 
             static string Rotulo(PendenciaGerada g) => g.Variante is null ? g.Regra.ToString() : $"{g.Regra}:{g.Variante}";

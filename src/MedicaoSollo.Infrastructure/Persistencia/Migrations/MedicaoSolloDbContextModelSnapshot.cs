@@ -624,6 +624,13 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("contrato_id");
 
+                    b.Property<string>("Datas")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("datas")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<DateTimeOffset>("DecididoEm")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("decidido_em");
@@ -929,6 +936,20 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("competencia_id");
 
+                    b.Property<string>("Datas")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("datas")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
+                    b.Property<string>("DatasLidas")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("datas_lidas")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<DateTimeOffset?>("DecididoEm")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("decidido_em");
@@ -1122,6 +1143,72 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasDatabaseName("ix_ajuste_manual_reverte_ajuste_id");
 
                     b.ToTable("ajuste_manual");
+                });
+
+            modelBuilder.Entity("MedicaoSollo.Domain.Medicao.AusenciaDia", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("CoberturaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cobertura_id");
+
+                    b.Property<Guid>("ColaboradorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("colaborador_id");
+
+                    b.Property<Guid>("CompetenciaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("competencia_id");
+
+                    b.Property<DateOnly>("Data")
+                        .HasColumnType("date")
+                        .HasColumnName("data");
+
+                    b.Property<decimal>("Fracao")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("fracao");
+
+                    b.Property<string>("Isencao")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("isencao");
+
+                    b.Property<string>("Motivo")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("motivo");
+
+                    b.Property<Guid?>("OcorrenciaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ocorrencia_id");
+
+                    b.Property<string>("Origem")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("origem");
+
+                    b.Property<string>("Tratamento")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("tratamento");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ausencia_dia");
+
+                    b.HasIndex("ColaboradorId")
+                        .HasDatabaseName("ix_ausencia_dia_colaborador_id");
+
+                    b.HasIndex("CompetenciaId", "ColaboradorId", "Data")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ausencia_dia_competencia_id_colaborador_id_data");
+
+                    b.ToTable("ausencia_dia");
                 });
 
             modelBuilder.Entity("MedicaoSollo.Domain.Medicao.Cobertura", b =>
@@ -1582,6 +1669,13 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("date[]")
                         .HasColumnName("datas");
 
+                    b.Property<string>("Evidencias")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("evidencias")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<decimal?>("GlosaSugerida")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -1595,6 +1689,12 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.Property<int?>("LinhaPlanilha")
                         .HasColumnType("integer")
                         .HasColumnName("linha_planilha");
+
+                    b.Property<string>("Natureza")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("natureza");
 
                     b.Property<int?>("PontosImr")
                         .HasColumnType("integer")
@@ -2080,6 +2180,23 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasForeignKey("ReverteAjusteId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_ajuste_manual_ajuste_manual_reverte_ajuste_id");
+                });
+
+            modelBuilder.Entity("MedicaoSollo.Domain.Medicao.AusenciaDia", b =>
+                {
+                    b.HasOne("MedicaoSollo.Domain.Cadastros.Colaborador", null)
+                        .WithMany()
+                        .HasForeignKey("ColaboradorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ausencia_dia_colaborador_colaborador_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Competencias.Competencia", null)
+                        .WithMany()
+                        .HasForeignKey("CompetenciaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ausencia_dia_competencia_competencia_id");
                 });
 
             modelBuilder.Entity("MedicaoSollo.Domain.Medicao.Cobertura", b =>

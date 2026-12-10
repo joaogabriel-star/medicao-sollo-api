@@ -76,6 +76,16 @@ Free/Trial e 5 GB no Hobby (as versões antigas do ponto ficam guardadas).
      `Seed/RedefinicaoSenha.cs`). Confere o marcador, acha só usuário ativo, senha sem eco duas vezes (mínimo 12, diferente
      da atual) e grava `LogAcesso` (Ip `comando-local`, operador do SO em `Detalhes`). Tokens já emitidos continuam válidos
      até expirar: para derrubá-los, troque `Jwt__Chave` na Railway (todos precisam entrar de novo).
+  6. Cópia de segurança sem pg_dump (10/12: a máquina do responsável não roda os executáveis do PostgreSQL nem Docker):
+     `-- exportar-dados <pasta>` e `-- importar-dados <pasta-da-copia>` (perfil Producao, mesmo cofre; `Producao/ComandoCopiaDados.cs`
+     + `Infrastructure/Copia/CopiaDados.cs`). Exporta um CSV por tabela (COPY do Postgres, numa transação REPEATABLE READ
+     só de leitura) e o `resumo.json` (marcador, última migration, linhas e SHA-256 de cada arquivo) numa subpasta nova
+     `producao-<data-hora>Z`, fora do Git e do OneDrive. A importação só grava num banco NOVO (sem marcador, sem migration
+     mais nova que a da cópia), pede `IMPORTAR`, migra até a versão da cópia, confere os SHA-256, carrega na ordem das chaves
+     estrangeiras e confere as contagens, tudo numa transação. Tela só com nomes de tabelas e contagens.
+     Testes: `CopiaDadosTests` (puros) e `CopiaDadosApiTests` (ida e volta num schema novo; o `public` não é tocado).
+  7. **A Railway NÃO aplica migrations**: quem migra é o `-- seed` de produção, da máquina do responsável. Antes de publicar
+     código com migration nova: cópia (`exportar-dados`), `-- seed` de produção, e só então o push para o `main`.
 - Segurança para a internet (`Api/Seguranca/`): `ForwardedHeaders` em Producao (X-Forwarded-For e Proto, `ForwardLimit` 1,
   listas de proxies limpas; nos testes, `ForwardedHeaders:Habilitar`); `GET /health` anônimo (banco + escrita na pasta;
   só "Healthy"/"Unhealthy"); limite de login por IP (política `login-por-ip`) e por e-mail (`LimitadorLoginPorEmail`),
@@ -155,13 +165,22 @@ tests/MedicaoSollo.Tests/
 - Q31 (novembro): entram a planilha (A–AD) e um PDF ÚNICO com o ponto do efetivo, o das coberturas e os atestados e
   declarações; VA-VT e demais documentos ficam para a 3b. Para juntar: `dotnet run --project src/MedicaoSollo.Api --
   juntar-pdf <saida.pdf> <entradas...>` (`Api/ComandosLocais/ComandoJuntarPdf.cs` + `Importacao/JuntadorPdf.cs`, PdfMerger
-  do PdfPig). Roda antes de montar a API (sem banco); mantém a ordem dada; só conta páginas; tela só com posições e
+  do PdfPig). Use caminhos ABSOLUTOS (ex.: `"$PWD\dados-locais\..."`): o `dotnet run` de um projeto Web roda na pasta
+  do projeto, e um caminho relativo cairia em `src/MedicaoSollo.Api/` (a trava recusa). Roda antes de montar a API (sem banco); mantém a ordem dada; só conta páginas; tela só com posições e
   contagens; saída `.pdf`, fora do OneDrive e, dentro de repositório Git, só em `dados-locais/`.
 - `COMPARECIMENTO DP` → `TipoOcorrencia.ComparecimentoDp` (meio período, sem documento exigido).
 - `PONTO_CPF_SEM_POSTO` só para o cartão cujo colaborador não está confirmado nem sugerido em nenhuma linha da planilha.
 - `PONTO_PERIODO_DIVERGENTE` é **um único erro por arquivo** (contagem + até 3 páginas de exemplo), com `Local = "Ponto"`.
 - `confirmar-lote` (`SelecaoLote`): confirma a linha `Sugerido` só com **um único candidato** de similaridade ≥ mínimo, sem outra linha
   sugerida disputando o colaborador e sem ele já confirmado noutra linha; mínimo de 0,70 a 1,00 (senão 400). Um LogAcesso por linha.
+- `cadastrar-colaborador` (v0.8, linha sem cartão): body `{ cpf }`; nome, matrícula, cargo, admissão e demissão vêm da linha.
+  Ordem: 404 → 400 (`Cpf.Validar`: tamanho, todos iguais, dígito) → 409 `codigo: "STATUS_INVALIDO"` → 422 (linha já
+  confirmada, cargo não reconhecido) → 409 `codigo: "CPF_EXISTENTE"` + `colaborador: ColaboradorRefDto` (helper
+  `Conflito(detalhe, codigo, extras)` da base; corrida pelo índice `IndicesUnicos.CpfNoContrato`). 201 com o vínculo `Confirmado`.
+  CPF gravado como `000.000.000-00` (formato do cartão); nunca volta na resposta nem vai para o log. A linha só entra no
+  cálculo no próximo processamento: lá, os candidatos do vínculo são os donos dos cartões **e** quem foi confirmado à mão
+  numa linha desta competência (`ColaboradoresConhecidosAsync`), senão a linha voltaria a `SemSugestao`.
+  Testes: CPF de `CpfFicticio.Gerar("9 dígitos")` (calcula os verificadores; nunca CPF de documentação), meses 2071.
 - `enviar`: 422 sem processamento, com o último processamento em erro de layout, ou com arquivos vigentes diferentes dos do último
   processamento. Vínculos sem confirmação **não** bloqueiam. `iniciar-conferencia`: só O F G.
 - Violação de índice único vira 422/409 via `IndicesUnicos.Violou(...)`, nunca 500.
@@ -207,6 +226,70 @@ tests/MedicaoSollo.Tests/
   proposta do Conferidor (tira a cobertura não comprovada, depois sobe a falta); faturado abaixo do ponto = aviso, sem proposta.
   A linha é atualizada no lugar por (competência, colaborador), o id fica estável.
 
+## Atestados com contexto (etapa 3c, passo 4)
+
+- `GET /documentos-por-colaborador` (`Api/Comum/ConsultasDocumentos.cs`) é **calculado na leitura** por
+  `Infrastructure/Conferencia/SituacaoDocumentos.cs` (puro): parte do vínculo do último processamento
+  (`Ocorrencia.PaginaAnexaId`) e aplica o estado ATUAL das páginas. Comprovado = página confirmada do colaborador com
+  `datas` que incluem o dia, ou a página ligada ainda dele e confirmada, ou (compensação) qualquer acordo confirmado dele,
+  ou anexo avulso (`TipoArquivo.Anexo`) com a data e tipo compatível (`AnexoAvulso.Comprova`: vazio ou igual ao exigido);
+  Sugerido = a página ligada só sugerida; senão SemDocumento.
+  Dia entra se `SituacaoDocumentos.ExigeDocumento` (abono só sem cobertura ou com dispensa). Resumo sem nome.
+- Anexo avulso na R08 (coordenação 09/12): o processamento passa os avulsos em `EntradaRegras.Avulsos`; o dia comprovado
+  assim sai das datas da R08 (sem dia restante, sem R08). Não vale para a R02 (abono depende da dispensa) nem para a R04.
+- PUT sem `datas` (coordenação 09/12): `SituacaoDocumentos.LigarAoConfirmar` liga a página aos dias do dono sem documento
+  válido, com o `VinculadorAnexos.Ligar(..., aplicarDispensa: false)` (a dispensa muda a glosa: só no processamento).
+  As datas escritas nas páginas do item vêm de `ILeitorArquivosProcessamento.LerDatasPaginasAsync` (lê só essas páginas,
+  em memória); PDF ausente ou ilegível = sem datas. Página já ligada a um dia do dono não é reaproveitada.
+  `LogAcesso.Detalhes` leva `diasLigados`. `descartar` com `datas` = 400 (confirmado pela coordenação).
+- `PaginaAnexa.Datas` e `DecisaoPaginaAnexa.Datas` (jsonb, vazio = automático): o PUT com `datas` grava as duas;
+  `DecisoesPaginas` parte o item quando as datas divergem; `VinculadorAnexos` liga exatamente esses dias (qualquer tipo)
+  e tira a página do automático. PUT: `datas` com `descartar` → 400; data sem ocorrência do colaborador que exija
+  documento → 422 (só as datas no texto). `PaginaAnexaDto.datas` = `SituacaoDocumentos.DatasComprovadas`.
+- Testes: meses 2072, CPFs `CpfFicticio.Gerar("720nn000x")`.
+
+## Ausências e coberturas por dia (etapa 3c, passo 5)
+
+- `GET /competencias/{id}/ausencias` (auditado; `?resultado`, `?q`, `?cargoId`, `?data`; lista simples) e
+  `ColaboradorCompetenciaDto.ausencias`, mesma montagem em `Api/Comum/ConsultasAusencias.cs`. Ordem: Pendente, Glosa,
+  SemGlosa; depois data, nome.
+- Fatos gravados no processamento: tabela `ausencia_dia` (`AusenciaDia`), recriada a cada processamento por
+  `MontadorAusencias` (puro): dias ÚTEIS no vínculo da conta do ponto (`ContaPonto.Vinculo`), ausentes (origem
+  Ocorrencia, NaoReconhecido, SemMarcacao ou SemRegistro; isenção FeriasR17 ou DispensaAntesVigencia pela conta),
+  compensação sem batida e meio período com batida (fração 0,5, isenção MeioPeriodo).
+- Resultado na LEITURA (`ResultadoAusencias.AvaliarDias` → `Avaliar`, puros; a API e a contagem com arquivo real usam
+  o mesmo `AvaliarDias`), com o estado atual de documentos (`SituacaoDocumentos`) e pendências (Aberta, Respondida ou Mantida). Conciliada com R05, R06 ou R21 ativa → Pendente (coordenação 09/12).
+  Explicação pronta, sem nome. `motivo`: o TipoOcorrencia, `"NaoReconhecido"` ou `"SemRegistro"` (sem marcação também).
+- `valorGlosa` = E ÷ dias do mês × fração (2 casas), null em SemGlosa, sem linha ou com `valoresRestritos`. É só o valor
+  do dia: a soma não fecha com a glosa da linha quando há M, N, VT, K < d ou a planilha prevalece (contrato, 09/12).
+- `ColaboradorCompetenciaDto.colaborador` `{ id, nome, cpfMascarado, cargo }`, sempre presente (cargo da linha; sem
+  linha, o `CargoAtualId`).
+- Testes: `AusenciasDiaTests` (puros, uma linha da tabela por teste, soma limpa e com M/N/VT), `AusenciasApiTests`
+  (meses 2073, CPFs `CpfFicticio.Gerar("730nn000x")`), restrição em `RestricaoValoresSolloTests` (2030).
+
+## Bloco 3c-B (09/12)
+
+- `AusenciaDiaDto.cobertura.cartao` (`ConsultasAusencias.CartaoDoDia`): página do cartão de QUEM COBRIU que tem o dia;
+  sem nenhum com o dia, o primeiro dele (mesma regra do `IndiceCartoes.Pagina`); null sem substituto ou sem cartão.
+- `PaginaAnexa.DatasLidas` (jsonb `datas_lidas`, migration `AdicionaDatasLidasPaginaAnexa`) = `PaginaAnexaDto.datasLidas`:
+  datas dd/mm/aaaa (também `.` e `-`, ano com 4 dígitos, só datas que existem) do texto das páginas do item
+  (`InterpretadorPonto.DatasCompletasNoTexto`), filtradas para o mês da competência (`DatasLidasPaginas`). Gravadas no
+  processamento (o item é recriado); só datas, nunca texto. Página imagem = vazio.
+- `VinculadorAnexos`, passo 3, em três rodadas: (a) página com data lida do período; (b) data "dd/mm" solta (critério do
+  Conferidor); (c) qualquer página livre. Data lida sem ocorrência e página sem texto seguem a regra antiga. O PUT sem
+  `datas` (`LigarAoConfirmar`) usa as mesmas datas lidas.
+  Limitação aceita (coordenação 09/12): só funciona com PDF de texto; o dia errado se corrige à mão na Conferência do dia.
+  Novembro real: 7 de 181 páginas com data completa do mês, 0 sugestões mudaram de dia (a regra "dd/mm" já as acertava).
+- Observação para o ofício (`PUT .../planilha/vinculos/{vinculoId}/observacao`, `Domain/Pendencias/ObservacaoOficio.cs`):
+  pendência `Manual`, `Esclarecimento`, seção 2, "Linha {n} da planilha", presa ao NÚMERO da linha (`Pendencia.LinhaPlanilha`;
+  o vínculo muda de id a cada processamento), sem chave (o reprocessamento não a toca). `colaboradorId` só se a linha está
+  `Confirmado`. Ordem: 404 → 400 (vazio ou > 2.000 depois do trim) → 409 (status da competência) → 409 (pendência fora de
+  `Aberta`: não edita nem remove). `null` apaga a pendência. Log com linha, ação e tamanho, nunca o texto.
+  "Nomes pendentes" (`linhasPlanilhaPendentes`) = Sugerido + SemSugestao SEM observação: no processamento e recalculado no
+  último processamento (se teve sucesso) a cada PUT.
+- Testes: `ObservacaoOficioApiTests` (meses 2074, CPFs 974.*), `ObservacaoOficioTests`, `VinculadorAnexosTests` (3c-B),
+  `TabelaCodigosPontoTests` (datas completas), `AusenciasApiTests` (cartão de quem cobriu).
+
 ## Pendências (etapa 3a, passo 5)
 
 - Código em `Infrastructure/Conferencia/Regras/`: uma classe pequena por regra (ou grupo), que devolve `PendenciaGerada`;
@@ -222,11 +305,19 @@ tests/MedicaoSollo.Tests/
 - Documentos (`RegrasDocumento`), por período contínuo (folga ≤ 3 dias, `VinculadorAnexos.Periodos`), só para quem tem
   linha na medição: **só página CONFIRMADA comprova**; com página só sugerida, a pendência sai e o texto diz
   "Há sugestão de página (pág. N) aguardando confirmação na T03." R02 = abono (exige e-mail de dispensa) sem cobertura e
-  sem dispensa; R08 = demais documentos exigidos (coberta ou não); R15 = demissão da planilha no mês sem página confirmada
+  sem dispensa, só em dia que conta como ausência (Q33, provisório: abono de horas com batidas fica fora; o mesmo filtro
+  vale para `SituacaoDocumentos.ExigeDocumento`); R08 = demais documentos exigidos (coberta ou não); R15 = demissão da planilha no mês sem página confirmada
   como TRCT. R04 (08/12) = **uma por colaborador** com a lista de datas (chave sem datas): basta UMA página confirmada como
   `AcordoCompensacao` do colaborador na competência (`AnexoResumo` leva dono e tipo).
-- Cartão (`RegrasCartao`, só quem tem linha): R11 = saldo do mês do rodapé ≠ 0 (Q11, D12); R12 = carga de 8 h com só
-  2 marcações, uma por dia, `Advertencia` a partir da 3ª no mês (Q15); R13 = cartão sem assinatura.
+- Cartão (`RegrasCartao`, só quem tem linha): R11 = saldo do mês do rodapé ≠ 0 (Q11, D12); R13 = cartão sem assinatura.
+  R12 (v0.8, `AnaliseBatidas`) = par entrada → saída ACIMA de `limiteJornadaContinuaMinutos` (360) + `toleranciaJornadaContinuaMinutos`
+  (Q34, provisório, 10; gravados sem o campo leem 10; no código puro o padrão é 0 e o processamento passa o do contrato), em qualquer jornada,
+  uma por dia, com a data e as batidas no texto, `Advertencia` a partir da 3ª no mês (Q15). Exatamente 6 h não é R12, nem
+  com carga de 8 h (falta de horas é R11). R30 (aviso) = número ímpar, fora de ordem ou repetida no mesmo minuto; dia com
+  batida fora de ordem não entra na R12; a repetida conta uma vez; ímpar deixa a última sem par.
+- R14 "sem-cartao" (v0.8, 08/12): não sai para quem foi demitido no 1º dia útil da competência ou antes
+  (`RegraR14.SemDiaUtilTrabalhado`, com `CalendarioCompetencia.PrimeiroDiaUtil`, feriados incluídos; a demissão vem da linha).
+  Quem saiu no 2º dia útil ou depois continua com a R14.
 - R16 (A): diz QUAIS campos divergem (nome, admissão, cargo, matrícula), nunca os valores. R07 (seção 1, por substituto):
   escolaridade inferior à do cargo da linha do titular, só em cobertura efetiva (Q9). Escolaridade do substituto (08/12) = a
   MAIOR entre o cadastro e a exigida pelo cargo dele (linha na medição; senão `CargoAtualId`): sem cadastro, presume-se a
@@ -235,6 +326,12 @@ tests/MedicaoSollo.Tests/
   batida (Q24, Q27.2) já viram dia de ausência no `AvaliadorDias` e caem na R01; o atestado sai na R08.
 - Seção do ofício pelo mapa da seção 3.8 (08/12): R14 na seção 2; avisos R16, R19 e R20 também 2 (só entram no ofício
   promovidos a pendência manual). O ofício leva só severidade Pendência.
+- Natureza (v0.8, D32): `CatalogoRegras.NaturezaPadrao` segue a tabela da seção 3.8; a regra só a define caso a caso
+  (`NaturezaDefinida`) na R07: `Comprovada` só com escolaridade CADASTRADA acima de Médio; presumida ou Médio = `Indicio`.
+- Evidências (v0.8): as regras devolvem `PaginaEvidencia` (página + descrição sem nome, "Cartão de ponto, dia 14/11"),
+  com a página do cartão pelo `IndiceCartoes` (o cartão que tem o dia); o reconciliador grava `EvidenciaPendencia` com
+  o id do PDF do processamento (único, Q31). Regras da planilha (R09, R19, R14 sem-cartao, R15) vêm com a lista vazia.
+  Natureza e evidências são conteúdo da regra: o reprocessamento as atualiza.
 
 ## IMR (etapa 3a, passo 6)
 
@@ -282,6 +379,9 @@ tests/MedicaoSollo.Tests/
   (o login bem-sucedido é gravado pelo próprio `AuthController`).
 - **Controle de concorrência** (token de concorrência, p. ex. `xmin` do Postgres) em `Competencia` e `Pendencia`,
   para duas pessoas não decidirem sobre o mesmo item ao mesmo tempo.
+- **Escolaridade "não informada" × "Médio"** (etapa 3c, coordenação 08/12): `QualificacoesColaborador.Escolaridade`
+  tem padrão Médio, então o cadastro não distingue as duas. Enquanto isso, a R07 com Médio no cadastro fica `Indicio`.
+  Quando o cadastro ganhar o "não informado", rever `RegraR07.Natureza` e `EscolaridadeDe`.
 
 ## Roadmap (docs/02 seção 8)
 

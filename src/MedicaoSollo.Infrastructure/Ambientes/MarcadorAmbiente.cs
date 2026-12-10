@@ -11,6 +11,9 @@ public sealed class MarcadorAmbiente
 {
     public const string ChaveUnica = "ambiente";
 
+    /// <summary>Nome da tabela no banco (snake_case da convenção). Usado pela cópia de dados, que lê o catálogo.</summary>
+    public const string Tabela = "marcador_ambiente";
+
     private MarcadorAmbiente()
     {
         // Usado pelo EF Core.

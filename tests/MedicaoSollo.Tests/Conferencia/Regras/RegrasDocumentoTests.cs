@@ -1,5 +1,6 @@
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Medicao;
+using MedicaoSollo.Infrastructure.Conferencia;
 using MedicaoSollo.Infrastructure.Conferencia.Regras;
 
 namespace MedicaoSollo.Tests.Conferencia.Regras;
@@ -64,6 +65,51 @@ public sealed class RegrasDocumentoTests
 
         r08.Texto.ShouldBe("Ocorrência em 03/11/2026 sem o documento exigido anexado (atestado médico). " +
                            "Há sugestão de página (pág. 301) aguardando confirmação na T03.");
+    }
+
+    // "Outros documentos" (coordenação, 09/12): anexo avulso com colaborador, data e tipo compatível comprova o dia na R08.
+    private static List<PendenciaGerada> ComAvulsos(Ocorrencia[] ocorrencias, params AnexoAvulso[] avulsos) =>
+        RegrasDocumento.Gerar(ocorrencias, Anexos, new HashSet<Guid> { Ana }, avulsos: avulsos).ToList();
+
+    [Fact]
+    public void Anexo_avulso_no_dia_comprova_e_nao_gera_R08()
+    {
+        ComAvulsos([Atestado(3)], new AnexoAvulso(Guid.NewGuid(), Ana, Dia(3), TipoAnexo.AtestadoMedico)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Anexo_avulso_sem_tipo_tambem_comprova()
+    {
+        ComAvulsos([Atestado(3)], new AnexoAvulso(Guid.NewGuid(), Ana, Dia(3))).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Anexo_avulso_de_um_dia_tira_so_esse_dia_do_periodo()
+    {
+        var r08 = ComAvulsos([Atestado(3), Atestado(4), Atestado(5)], new AnexoAvulso(Guid.NewGuid(), Ana, Dia(4)))
+            .ShouldHaveSingleItem();
+
+        r08.Datas.ToArray().ShouldBe(new[] { Dia(3), Dia(5) });
+    }
+
+    [Fact]
+    public void Anexo_avulso_que_nao_serve_nao_comprova()
+    {
+        // Tipo diferente, outro dia ou outro colaborador: a R08 continua.
+        ComAvulsos([Atestado(3)],
+                new AnexoAvulso(Guid.NewGuid(), Ana, Dia(3), TipoAnexo.DeclaracaoComparecimento),
+                new AnexoAvulso(Guid.NewGuid(), Ana, Dia(4), TipoAnexo.AtestadoMedico),
+                new AnexoAvulso(Guid.NewGuid(), Bruno, Dia(3), TipoAnexo.AtestadoMedico))
+            .ShouldHaveSingleItem().Regra.ShouldBe(RegraId.R08);
+    }
+
+    [Fact]
+    public void Anexo_avulso_nao_resolve_a_R02_do_abono()
+    {
+        // Abono depende do e-mail confirmado virar dispensa (Q5): o avulso não muda a R02.
+        ComAvulsos([Nova(3, TipoOcorrencia.Abono, TipoAnexo.EmailDispensa)],
+                new AnexoAvulso(Guid.NewGuid(), Ana, Dia(3), TipoAnexo.EmailDispensa))
+            .ShouldHaveSingleItem().Regra.ShouldBe(RegraId.R02);
     }
 
     [Fact]
@@ -155,6 +201,30 @@ public sealed class RegrasDocumentoTests
     public void Abono_com_dispensa_ou_cobertura_nao_e_R02(Tratamento tratamento)
     {
         Gerar(Nova(11, TipoOcorrencia.Abono, TipoAnexo.EmailDispensa, tratamento: tratamento)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Q33_abono_de_horas_num_dia_com_batidas_nao_e_R02()
+    {
+        // Dia 11 com batidas (não conta como ausência): sem R02. Dia 12, ausência: R02 só com o dia 12.
+        var deHoras = Nova(11, TipoOcorrencia.Abono, TipoAnexo.EmailDispensa);
+        deHoras.ContaComoAusencia = false;
+
+        var r02 = Gerar(deHoras, Nova(12, TipoOcorrencia.Abono, TipoAnexo.EmailDispensa)).ShouldHaveSingleItem();
+
+        r02.Regra.ShouldBe(RegraId.R02);
+        r02.Datas.ToArray().ShouldBe(new[] { Dia(12) });
+        Gerar(deHoras).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Q33_atestado_num_dia_com_batidas_continua_exigindo_documento()
+    {
+        // A Q33 vale só para o abono: o atestado de comparecimento (meio período com batida) segue na R08.
+        var comparecimento = Nova(11, TipoOcorrencia.AtestadoComparecimento, TipoAnexo.AtestadoComparecimento);
+        comparecimento.ContaComoAusencia = false;
+
+        Gerar(comparecimento).ShouldHaveSingleItem().Regra.ShouldBe(RegraId.R08);
     }
 
     [Fact]
