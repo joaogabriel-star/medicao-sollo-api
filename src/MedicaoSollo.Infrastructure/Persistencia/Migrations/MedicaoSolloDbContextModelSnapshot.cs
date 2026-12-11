@@ -1813,6 +1813,10 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("criado_em");
 
+                    b.Property<bool>("DeveTrocarSenha")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deve_trocar_senha");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(200)

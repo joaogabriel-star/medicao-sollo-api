@@ -317,6 +317,19 @@ tests/MedicaoSollo.Tests/
   nome não muda; nunca cria nem desliga. `atualizados` = colaboradores com algum campo alterado; `ausentesDaPlanilha` =
   ativos hoje sem linha. 400 (arquivo) → 413 → 422 (layout ou usuário com mais de um contrato). Um LogAcesso por
   colaborador alterado (linha e nomes dos campos). Testes: `ImportacaoCadastroTests`, `ImportacaoColaboradoresApiTests` (CPFs 81401000k).
+- Usuários (`UsuariosController`, só `PapelAdmin`): `GET /usuarios` (papéis Admin, Fiscalizacao e Preposta dos contratos
+  do admin; Leitura e Sollo ficam fora, inclusive no PUT = 404), `POST /usuarios` (400 → 409 `EMAIL_EXISTENTE`; recebe
+  os contratos do admin; perfil por `Papeis.PerfilPadrao`: Admin → Gestor, Fiscalizacao → Fiscal), `PUT /usuarios/{id}`
+  (só o que vier muda; mesmo papel não troca o perfil, um Operador continua Operador; 409 `ULTIMO_ADMIN` ao desativar
+  ou rebaixar o último admin ativo, `RegraUltimoAdmin`) e `POST /usuarios/{id}/redefinir-senha`. DTO em C#
+  `UsuarioAdminDto`; POST e redefinir devolvem `{ usuario, senhaTemporaria }` com `Cache-Control: no-store`.
+  Senha temporária (`Comum/Senhas.cs`): 14 caracteres sem 0/O/1/l/I, só o hash no banco, nunca no log; liga
+  `Usuario.DeveTrocarSenha` (coluna `deve_trocar_senha`, migration `AdicionaDeveTrocarSenhaUsuario`).
+  `POST /auth/trocar-senha` (todos os papéis): conta no limite por e-mail do login (429), 400 com a senha atual errada,
+  nova com 10 a 128 (sem contar espaços nas pontas) e diferente da atual; 204 e desliga o `deveTrocarSenha`.
+  O comando `redefinir-senha` e o seed não ligam o flag. Usuário desativado: o token já emitido vale até expirar.
+  Testes: `SenhasTests`, `UsuariosApiTests` (e-mails `@usuarios-m1.invalid`, fora do `@teste.local` que o `SeedTests` conta;
+  nunca trocar a senha dos usuários do seed).
 
 ## Pendências (etapa 3a, passo 5)
 
