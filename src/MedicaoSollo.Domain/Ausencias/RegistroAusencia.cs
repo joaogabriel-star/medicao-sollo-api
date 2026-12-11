@@ -130,7 +130,14 @@ public sealed record DadosRegistroAusencia(
 /// <summary>Regras puras do registro de ausência (docs/04 seção 4).</summary>
 public static class RegrasRegistroAusencia
 {
-    public const int TamanhoObservacao = 2000;
+    /// <summary>Limite da observação (docs/04 seção 4, 11/12).</summary>
+    public const int TamanhoObservacao = 1000;
+
+    /// <summary>
+    /// Tamanho da coluna no banco (migration AdicionaRegistroAusencia). Fica maior que <see cref="TamanhoObservacao"/>
+    /// de propósito: baixar o limite da validação não pede migration.
+    /// </summary>
+    public const int TamanhoColunaObservacao = 2000;
 
     /// <summary>
     /// Os 400 do contrato, na ordem: datas invertidas, fração inválida, meio período com mais de um dia, cobertura sem

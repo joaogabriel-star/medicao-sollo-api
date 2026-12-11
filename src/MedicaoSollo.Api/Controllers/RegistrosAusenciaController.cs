@@ -46,8 +46,11 @@ public sealed class RegistroAusenciaForm
     /// <summary>Documentos (PDF, JPG ou PNG, até 10 MB cada). No PUT, são acrescentados aos que ficam.</summary>
     public List<IFormFile>? Arquivos { get; set; }
 
-    /// <summary>E-mail de dispensa (só sem cobertura). No PUT, substitui o anterior.</summary>
-    public IFormFile? Dispensa { get; set; }
+    /// <summary>
+    /// <c>arquivoDispensa</c>: o e-mail da chefia (só sem cobertura), um único arquivo. No PUT, substitui o anterior.
+    /// Outro nome de campo de arquivo dá 400 (<see cref="RegistrosAusenciaController.CamposDeArquivo"/>).
+    /// </summary>
+    public IFormFile? ArquivoDispensa { get; set; }
 
     /// <summary>Só no PUT: arquivos já enviados que saem do registro, documentos ou o e-mail de dispensa (item 12, 11/12).</summary>
     public List<Guid>? RemoverArquivoIds { get; set; }
@@ -138,7 +141,7 @@ public sealed class RegistrosAusenciaController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<RegistroAusenciaDto>> Criar([FromForm] RegistroAusenciaForm form, CancellationToken ct)
     {
-        var erros = new List<(string, string)>();
+        var erros = ConferirCamposDeArquivo();
         if (form.ColaboradorId is null)
         {
             erros.Add(("colaboradorId", "Informe o colaborador."));
@@ -161,7 +164,7 @@ public sealed class RegistrosAusenciaController(
             return ErroDeValidacao(erros);
         }
 
-        var (analisados, erroArquivos) = await AnalisarArquivosAsync(documentos, form.Dispensa, dados, ct);
+        var (analisados, erroArquivos) = await AnalisarArquivosAsync(documentos, form.ArquivoDispensa, dados, ct);
         if (erroArquivos is not null)
         {
             return erroArquivos;
@@ -198,7 +201,7 @@ public sealed class RegistrosAusenciaController(
 
     /// <summary>
     /// Substitui os dados (o colaborador não muda) e mexe nos arquivos: <c>arquivos</c> acrescenta,
-    /// <c>removerArquivoIds</c> tira (documentos e o e-mail de dispensa), <c>dispensa</c> substitui; com cobertura, a
+    /// <c>removerArquivoIds</c> tira (documentos e o e-mail de dispensa), <c>arquivoDispensa</c> substitui; com cobertura, a
     /// dispensa sai. Ordem: 404 → 409 <c>STATUS_INVALIDO</c> (só Registrado ou Devolvido) → 400 → 413 → 422 → 409 <c>SOBREPOSICAO</c>.
     /// </summary>
     [HttpPut("api/v1/registros-ausencia/{registroId:guid}")]
@@ -224,7 +227,7 @@ public sealed class RegistrosAusenciaController(
             return Conflito($"O registro está {registro.Status} e não pode ser editado.", CodigoStatusInvalido);
         }
 
-        var erros = new List<(string, string)>();
+        var erros = ConferirCamposDeArquivo();
         if (form.ColaboradorId is { } outro && outro != registro.ColaboradorId)
         {
             erros.Add(("colaboradorId", "O colaborador não muda. Exclua este registro e registre de novo."));
@@ -252,7 +255,7 @@ public sealed class RegistrosAusenciaController(
             return ErroDeValidacao(erros);
         }
 
-        var (analisados, erroArquivos) = await AnalisarArquivosAsync(novos, form.Dispensa, dados, ct);
+        var (analisados, erroArquivos) = await AnalisarArquivosAsync(novos, form.ArquivoDispensa, dados, ct);
         if (erroArquivos is not null)
         {
             return erroArquivos;
@@ -275,7 +278,7 @@ public sealed class RegistrosAusenciaController(
         registro.Atualizar(dados, UsuarioId, agora);
 
         var dispensaAtual = existentes.Where(a => a.TipoAnexo == TipoAnexo.EmailDispensa).ToList();
-        var tirarDispensa = dados.HouveCobertura || form.Dispensa is not null;
+        var tirarDispensa = dados.HouveCobertura || form.ArquivoDispensa is not null;
         var excluidos = existentes.Where(a => remover.Contains(a.Id))
             .Concat(tirarDispensa ? dispensaAtual : [])
             .Distinct()
@@ -345,6 +348,39 @@ public sealed class RegistrosAusenciaController(
 
     // ------------------------------------------------------------------ leitura do formulário
 
+    /// <summary>Os únicos campos de arquivo aceitos (docs/04 seção 4, 11/12).</summary>
+    public static readonly string[] CamposDeArquivo = ["arquivos", "arquivoDispensa"];
+
+    /// <summary>
+    /// 400 para campo de arquivo com outro nome (o binder o ignoraria e o arquivo se perderia sem aviso) e para mais de
+    /// um <c>arquivoDispensa</c> (o binder ficaria só com o primeiro).
+    /// </summary>
+    private List<(string, string)> ConferirCamposDeArquivo()
+    {
+        var erros = new List<(string, string)>();
+        var arquivos = Request.HasFormContentType ? Request.Form.Files : null;
+        if (arquivos is null)
+        {
+            return erros;
+        }
+
+        foreach (var nome in arquivos.Select(a => a.Name).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!CamposDeArquivo.Contains(nome, StringComparer.OrdinalIgnoreCase))
+            {
+                var campo = nome.Length <= 100 ? nome : nome[..100];
+                erros.Add((campo, $"Campo de arquivo desconhecido. Use {string.Join(" ou ", CamposDeArquivo)}."));
+            }
+        }
+
+        if (arquivos.Count(a => string.Equals(a.Name, "arquivoDispensa", StringComparison.OrdinalIgnoreCase)) > 1)
+        {
+            erros.Add(("arquivoDispensa", "Envie um único e-mail da chefia."));
+        }
+
+        return erros;
+    }
+
     /// <summary>Lê e valida os campos (os 400 do contrato). null quando algum campo não pôde ser lido.</summary>
     private static DadosRegistroAusencia? LerDados(RegistroAusenciaForm form, Guid colaboradorId, List<(string, string)> erros)
     {
@@ -386,9 +422,9 @@ public sealed class RegistrosAusenciaController(
         var dados = new DadosRegistroAusencia(inicio.Value, fim.Value, fracao.Value, tipo.Value,
             form.HouveCobertura.Value, form.SubstitutoId, form.Observacao);
         erros.AddRange(RegrasRegistroAusencia.Validar(dados, colaboradorId));
-        if (dados.HouveCobertura && form.Dispensa is not null)
+        if (dados.HouveCobertura && form.ArquivoDispensa is not null)
         {
-            erros.Add(("dispensa", "O e-mail de dispensa só vale quando não houve cobertura."));
+            erros.Add(("arquivoDispensa", "O e-mail da chefia só vale quando não houve cobertura."));
         }
 
         return erros.Count > 0 ? null : dados;
@@ -476,7 +512,7 @@ public sealed class RegistrosAusenciaController(
         var todos = documentos.Select((a, i) => (Arquivo: a, Campo: $"arquivos[{i}]", Dispensa: false)).ToList();
         if (dispensa is not null && !dados.HouveCobertura)
         {
-            todos.Add((dispensa, "dispensa", true));
+            todos.Add((dispensa, "arquivoDispensa", true));
         }
 
         var aceitas = RegrasUpload.Extensoes(TipoArquivo.Anexo);
@@ -586,7 +622,7 @@ public sealed class RegistrosAusenciaController(
         return registros.Select(r =>
         {
             var colaborador = pessoas[r.ColaboradorId];
-            var cargo = colaborador.CargoAtualId is { } cargoId && cargos.TryGetValue(cargoId, out var c) ? new CargoResumoDto(c.Id, c.Nome) : null;
+            var cargo = colaborador.CargoAtualId is { } cargoId && cargos.TryGetValue(cargoId, out var c) ? c.Nome : null;
             var doRegistro = arquivos[r.Id].ToList();
             var dispensa = doRegistro.FirstOrDefault(a => a.TipoAnexo == TipoAnexo.EmailDispensa);
             var cobertura = r.HouveCobertura && r.SubstitutoId is { } substitutoId && pessoas.TryGetValue(substitutoId, out var substituto)

@@ -341,9 +341,12 @@ tests/MedicaoSollo.Tests/
   `AdicionaRegistroAusencia`; `RegistrosAusenciaController`): `GET /registros-ausencia` (A F P; `?mes` pela data de início,
   `?colaboradorId`, `?tipo`, `?status`; lista simples), `POST` (A P, multipart: `colaboradorId`, `dataInicio`/`dataFim`
   AAAA-MM-DD, `fracao` "1"/"0.5" lido à mão (o binder usa a cultura do servidor), `tipoDocumento`, `houveCobertura`,
-  `substitutoId`, `observacao`, `arquivos` (até 5) e `dispensa`; PDF/JPG/PNG até 10 MB, assinatura conferida), `PUT /{id}`
-  (mesmos campos + `removerArquivoIds`, que tira documentos E o e-mail de dispensa (item 12, 11/12); `arquivos` acrescenta,
-  `dispensa` substitui, cobertura tira a dispensa; o colaborador não muda) e `DELETE /{id}` (lógica, com os arquivos).
+  `substitutoId`, `observacao` (até 1.000; a coluna tem 2.000, `TamanhoColunaObservacao`, para baixar o limite sem
+  migration), `arquivos` (até 5) e `arquivoDispensa`; PDF/JPG/PNG até 10 MB, assinatura conferida; outro campo de arquivo,
+  ou mais de um `arquivoDispensa`, dá 400 em vez de ser ignorado), `PUT /{id}` (mesmos campos + `removerArquivoIds`,
+  que tira documentos E o e-mail de dispensa (item 12, 11/12); `arquivos` acrescenta, `arquivoDispensa` substitui,
+  cobertura tira a dispensa; o colaborador não muda) e `DELETE /{id}` (lógica, com os arquivos).
+  `colaborador.cargo` no DTO é só o nome (string).
   Ordem: 404 → 409 `STATUS_INVALIDO` (PUT só Registrado/Devolvido, DELETE só Registrado) → 400
   (`RegrasRegistroAusencia.Validar`) → 413 → 422 (colaborador ou substituto inexistente, de outro contrato ou desligado
   antes do fim do período) → 409 `SOBREPOSICAO` (+ `registroId`) só se a soma das frações de algum dia passar de 1

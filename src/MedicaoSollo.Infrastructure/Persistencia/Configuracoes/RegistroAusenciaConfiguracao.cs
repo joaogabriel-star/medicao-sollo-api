@@ -21,7 +21,7 @@ internal sealed class RegistroAusenciaConfiguracao : IEntityTypeConfiguration<Re
         b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.ExcluidoPorId).OnDelete(DeleteBehavior.Restrict);
 
         b.Property(x => x.Fracao).HasPrecision(18, 6);
-        b.Property(x => x.Observacao).HasMaxLength(RegrasRegistroAusencia.TamanhoObservacao);
+        b.Property(x => x.Observacao).HasMaxLength(RegrasRegistroAusencia.TamanhoColunaObservacao);
 
         // Lista por mês (data de início) e conferência de sobreposição por colaborador.
         b.HasIndex(x => new { x.ContratoId, x.DataInicio });

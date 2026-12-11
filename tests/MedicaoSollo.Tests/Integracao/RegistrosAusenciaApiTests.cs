@@ -90,7 +90,7 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
             Campos(colaboradorId, "2075-01-10", "2075-01-12", observacao: "texto ficticio"),
             new Arquivo("arquivos", "atestado-ficticio-1.pdf", Pdf()),
             new Arquivo("arquivos", "atestado-ficticio-2.png", Png()),
-            new Arquivo("dispensa", "email-ficticio.pdf", Pdf())));
+            new Arquivo("arquivoDispensa", "email-ficticio.pdf", Pdf())));
 
         resposta.StatusCode.ShouldBe(HttpStatusCode.Created);
         var json = await resposta.Content.ReadAsStringAsync();
@@ -100,7 +100,9 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
         var dto = (await LerAsync(resposta));
         dto.Colaborador.Id.ShouldBe(colaboradorId);
         dto.Colaborador.Matricula.ShouldBe("RA-011");
-        dto.Colaborador.Cargo.ShouldNotBeNull();
+        dto.Colaborador.Cargo.ShouldNotBeNullOrWhiteSpace();
+        json.ShouldContain("\"cargo\":\""); // docs/04: só o nome, string (não o objeto { id, nome })
+        json.ShouldNotContain("\"cargo\":{");
         dto.DataInicio.ShouldBe(new DateOnly(2075, 1, 10));
         dto.DataFim.ShouldBe(new DateOnly(2075, 1, 12));
         dto.TipoDocumento.ShouldBe(TipoDocumentoAusencia.AtestadoMedico);
@@ -185,7 +187,7 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
         (await Post(Campos(colaborador, "2075-04-10", houve: null))).ShouldBe(HttpStatusCode.BadRequest);
         (await Post(Campos(colaborador, "2075-04-10"), new Arquivo("arquivos", "x.txt", Pdf()))).ShouldBe(HttpStatusCode.BadRequest);
         (await Post(Campos(colaborador, "2075-04-10"), new Arquivo("arquivos", "x.pdf", Png()))).ShouldBe(HttpStatusCode.BadRequest);
-        (await Post(Campos(colaborador, "2075-04-10", houve: true, substitutoId: outro), new Arquivo("dispensa", "e.pdf", Pdf())))
+        (await Post(Campos(colaborador, "2075-04-10", houve: true, substitutoId: outro), new Arquivo("arquivoDispensa", "e.pdf", Pdf())))
             .ShouldBe(HttpStatusCode.BadRequest); // dispensa só sem cobertura
         (await Post(Campos(colaborador, "2075-04-10"), Enumerable.Range(0, 6).Select(i => new Arquivo("arquivos", $"a{i}.pdf", Pdf())).ToArray()))
             .ShouldBe(HttpStatusCode.BadRequest); // mais de 5 documentos
@@ -229,7 +231,7 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
             Campos(colaborador, "2075-06-10"),
             new Arquivo("arquivos", "doc-a.pdf", Pdf()),
             new Arquivo("arquivos", "doc-b.pdf", Pdf()),
-            new Arquivo("dispensa", "email.pdf", Pdf()))));
+            new Arquivo("arquivoDispensa", "email.pdf", Pdf()))));
         var rota = $"{Rota}/{criado.Id}";
         var docA = criado.Arquivos.Single(a => a.Nome == "doc-a.pdf").Id;
         var dispensa = criado.Cobertura.Dispensa!.ArquivoId;
@@ -305,6 +307,50 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
 
         // O dia excluído fica livre para outro registro.
         (await preposta.PostAsync(Rota, Form(Campos(colaborador, "2075-07-10")))).StatusCode.ShouldBe(HttpStatusCode.Created);
+    }
+
+    [FactSkipSemBanco]
+    public async Task Campo_de_arquivo_desconhecido_da_400_e_nada_e_gravado()
+    {
+        using var preposta = await fixture.CriarClienteAutenticadoAsync("preposta@teste.local");
+        var colaborador = await ColaboradorAsync(preposta, 7, 1);
+
+        // O nome antigo "dispensa" e qualquer outro nome são recusados (o arquivo não pode sumir sem aviso).
+        foreach (var campo in new[] { "dispensa", "anexo" })
+        {
+            var resposta = await preposta.PostAsync(Rota, Form(Campos(colaborador, "2075-10-01"),
+                new Arquivo("arquivos", "doc.pdf", Pdf()), new Arquivo(campo, "outro.pdf", Pdf())));
+            resposta.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await resposta.Content.ReadAsStringAsync()).ShouldContain(campo);
+        }
+
+        // Dois e-mails da chefia: 400 (o binder ficaria só com o primeiro).
+        (await preposta.PostAsync(Rota, Form(Campos(colaborador, "2075-10-01"),
+                new Arquivo("arquivoDispensa", "a.pdf", Pdf()), new Arquivo("arquivoDispensa", "b.pdf", Pdf()))))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        (await preposta.GetFromJsonAsync<List<RegistroAusenciaDto>>($"{Rota}?colaboradorId={colaborador}", ApiFixture.Json))!
+            .ShouldBeEmpty();
+
+        // No PUT também.
+        var criado = await LerAsync(await preposta.PostAsync(Rota, Form(Campos(colaborador, "2075-10-02"))));
+        (await preposta.PutAsync($"{Rota}/{criado.Id}", Form(Campos(colaborador, "2075-10-02"), new Arquivo("dispensa", "e.pdf", Pdf()))))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await preposta.PutAsync($"{Rota}/{criado.Id}", Form(Campos(colaborador, "2075-10-02"), new Arquivo("arquivoDispensa", "e.pdf", Pdf()))))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [FactSkipSemBanco]
+    public async Task Observacao_ate_mil_caracteres()
+    {
+        using var preposta = await fixture.CriarClienteAutenticadoAsync("preposta@teste.local");
+        var colaborador = await ColaboradorAsync(preposta, 8, 1);
+
+        (await preposta.PostAsync(Rota, Form(Campos(colaborador, "2075-11-03", observacao: new string('x', 1001)))))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var criado = await preposta.PostAsync(Rota, Form(Campos(colaborador, "2075-11-03", observacao: new string('x', 1000))));
+        criado.StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await LerAsync(criado)).Observacao!.Length.ShouldBe(1000);
     }
 
     [FactSkipSemBanco]

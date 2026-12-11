@@ -56,6 +56,8 @@ public class RegistroAusenciaTests
     [Fact]
     public void Observacao_tem_limite()
     {
+        RegrasRegistroAusencia.TamanhoObservacao.ShouldBe(1000); // docs/04 seção 4
+        RegrasRegistroAusencia.TamanhoColunaObservacao.ShouldBeGreaterThanOrEqualTo(RegrasRegistroAusencia.TamanhoObservacao);
         Campos(Dados(observacao: new string('x', RegrasRegistroAusencia.TamanhoObservacao))).ShouldBeEmpty();
         Campos(Dados(observacao: new string('x', RegrasRegistroAusencia.TamanhoObservacao + 1))).ShouldBe(["observacao"]);
     }

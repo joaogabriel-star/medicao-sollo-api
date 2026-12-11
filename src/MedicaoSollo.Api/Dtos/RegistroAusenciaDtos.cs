@@ -26,7 +26,8 @@ public sealed record RegistroAusenciaDto(
 
 /// <param name="Matricula">A atual; null se não houver.</param>
 /// <param name="Cargo">O cargo atual do cadastro; null se não houver.</param>
-public sealed record ColaboradorRegistroDto(Guid Id, string Nome, string? Matricula, CargoResumoDto? Cargo);
+/// <param name="Cargo">Só o nome do cargo atual (docs/04 seção 4: <c>string | null</c>).</param>
+public sealed record ColaboradorRegistroDto(Guid Id, string Nome, string? Matricula, string? Cargo);
 
 public sealed record ArquivoRegistroDto(Guid Id, string Nome, long Tamanho);
 
