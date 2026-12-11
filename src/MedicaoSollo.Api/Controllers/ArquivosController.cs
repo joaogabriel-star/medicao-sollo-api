@@ -137,19 +137,56 @@ public sealed class ArquivosController(
     /// a URL devolvida funciona sem cabeçalho Authorization, como a URL assinada de um bucket.
     /// Para abrir uma página do PDF, o front acrescenta "#page=N".
     /// </summary>
+    /// <remarks>
+    /// D35 (M1): arquivos de registro de ausência só para Admin, Fiscalização e Preposta; a preposta só baixa esses
+    /// (os da competência continuam fechados para ela, 403). Leitura e Sollo não veem registros de ausência (403).
+    /// </remarks>
     [HttpGet("api/v1/arquivos/{arquivoId:guid}/download")]
+    [AcessoPreposta]
     [Auditar("Arquivo", RegistrarLeitura = true, ParametroId = "arquivoId")]
     public async Task<ActionResult<UrlDownloadDto>> Download(Guid arquivoId, CancellationToken ct)
     {
+        var papel = Papeis.De(PerfilUsuario);
+        var arquivo = await db.ArquivosImportados.AsNoTracking()
+            .Where(a => a.Id == arquivoId && !a.Excluido)
+            .Select(a => new { a.RegistroAusenciaId })
+            .SingleOrDefaultAsync(ct);
+        if (arquivo?.RegistroAusenciaId is { } idRegistro)
+        {
+            var registro = await db.RegistrosAusencia.AsNoTracking()
+                .SingleOrDefaultAsync(r => r.Id == idRegistro && !r.Excluido, ct);
+            if (registro is null || !PodeAcessarContrato(registro.ContratoId))
+            {
+                return NaoEncontrado("Arquivo");
+            }
+
+            if (papel is not (Papel.Admin or Papel.Fiscalizacao or Papel.Preposta))
+            {
+                return Proibido("Registros de ausência são vistos só por admin, fiscalização e preposta.");
+            }
+
+            return UrlTemporaria(arquivoId);
+        }
+
         if (await CarregarAcessivelAsync(arquivoId, ct) is not { } acessivel)
         {
             return NaoEncontrado("Arquivo");
         }
 
+        if (papel == Papel.Preposta)
+        {
+            return Proibido("A preposta baixa só os arquivos dos registros de ausência.");
+        }
+
+        return UrlTemporaria(acessivel.Arquivo.Id);
+    }
+
+    private ActionResult<UrlDownloadDto> UrlTemporaria(Guid arquivoId)
+    {
         // Segundos inteiros: o token guarda a expiração em segundos Unix.
         var expiraEm = DateTimeOffset.FromUnixTimeSeconds(
             tempo.GetUtcNow().AddMinutes(opcoes.Value.ValidadeUrlMinutos).ToUnixTimeSeconds());
-        var token = assinador.Gerar(acessivel.Arquivo.Id, UsuarioId, expiraEm);
+        var token = assinador.Gerar(arquivoId, UsuarioId, expiraEm);
         var url = $"{Request.Scheme}://{Request.Host}{Request.PathBase}/api/v1/arquivos/conteudo?t={Uri.EscapeDataString(token)}";
 
         HttpContext.Items[FiltroAuditoria.ChaveFinalidade] = "Download";

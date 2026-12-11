@@ -1,3 +1,4 @@
+using MedicaoSollo.Domain.Ausencias;
 using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Competencias;
 using MedicaoSollo.Domain.Contratos;
@@ -17,6 +18,7 @@ internal sealed class ArquivoImportadoConfiguracao : IEntityTypeConfiguration<Ar
         b.HasOne<Colaborador>().WithMany().HasForeignKey(x => x.ColaboradorId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.EnviadoPorId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.ExcluidoPorId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<RegistroAusencia>().WithMany().HasForeignKey(x => x.RegistroAusenciaId).OnDelete(DeleteBehavior.Restrict);
 
         b.Property(x => x.NomeOriginal).HasMaxLength(255).IsRequired();
         b.Property(x => x.CaminhoStorage).HasMaxLength(500).IsRequired();

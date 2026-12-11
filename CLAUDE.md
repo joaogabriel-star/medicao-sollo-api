@@ -330,6 +330,23 @@ tests/MedicaoSollo.Tests/
   O comando `redefinir-senha` e o seed não ligam o flag. Usuário desativado: o token já emitido vale até expirar.
   Testes: `SenhasTests`, `UsuariosApiTests` (e-mails `@usuarios-m1.invalid`, fora do `@teste.local` que o `SeedTests` conta;
   nunca trocar a senha dos usuários do seed).
+- Registro de ausência (`Domain/Ausencias/RegistroAusencia.cs`, entidade própria, tabela `registro_ausencia`, migration
+  `AdicionaRegistroAusencia`; `RegistrosAusenciaController`): `GET /registros-ausencia` (A F P; `?mes` pela data de início,
+  `?colaboradorId`, `?tipo`, `?status`; lista simples), `POST` (A P, multipart: `colaboradorId`, `dataInicio`/`dataFim`
+  AAAA-MM-DD, `fracao` "1"/"0.5" lido à mão (o binder usa a cultura do servidor), `tipoDocumento`, `houveCobertura`,
+  `substitutoId`, `observacao`, `arquivos` (até 5) e `dispensa`; PDF/JPG/PNG até 10 MB, assinatura conferida), `PUT /{id}`
+  (mesmos campos + `removerArquivoIds` e `removerDispensa`; `arquivos` acrescenta, `dispensa` substitui, cobertura tira a
+  dispensa; o colaborador não muda) e `DELETE /{id}` (lógica, com os arquivos). Ordem: 404 → 409 `STATUS_INVALIDO`
+  (PUT só Registrado/Devolvido, DELETE só Registrado) → 400 (`RegrasRegistroAusencia.Validar`) → 413 → 422 (colaborador ou
+  substituto inexistente, de outro contrato ou desligado antes do fim do período) → 409 `SOBREPOSICAO` (+ `registroId`;
+  `SELECT ... FOR UPDATE` no colaborador contra clique duplo). `acoesPermitidas` = `RegrasRegistroAusencia.AcoesPermitidas`
+  (A P; F só lê). Na M1 o status fica Registrado (confirmar e devolver chegam depois).
+  Arquivos = `ArquivoImportado` sem competência, com `RegistroAusenciaId` (FK do lado do arquivo, sem ciclo para a
+  `CopiaDados`), caminho `{contratoId}/registros-ausencia/{registroId}/{arquivoId}.{ext}`; a dispensa é o de
+  `TipoAnexo.EmailDispensa` (nenhum tipo de documento usa esse). `cobertura` com `ConversorCoberturaRegistro`
+  (`{houve:true,substituto}` ou `{houve:false,dispensa}`). Download: arquivo de registro só para A F P (L e S = 403);
+  a preposta baixa só esses (arquivo de competência = 403; inexistente = 404 para todos). Log só com contagens.
+  Testes: `RegistroAusenciaTests`, `RegistrosAusenciaApiTests` (datas em 2075, competência 2075-09, CPFs 815nn000k).
 
 ## Pendências (etapa 3a, passo 5)
 

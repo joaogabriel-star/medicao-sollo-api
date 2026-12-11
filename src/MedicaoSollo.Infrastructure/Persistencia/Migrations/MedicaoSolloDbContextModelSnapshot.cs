@@ -100,6 +100,110 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.ToTable("log_acesso");
                 });
 
+            modelBuilder.Entity("MedicaoSollo.Domain.Ausencias.RegistroAusencia", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("AtualizadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("atualizado_em");
+
+                    b.Property<Guid?>("AtualizadoPorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("atualizado_por_id");
+
+                    b.Property<Guid>("ColaboradorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("colaborador_id");
+
+                    b.Property<Guid>("ContratoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contrato_id");
+
+                    b.Property<DateOnly>("DataFim")
+                        .HasColumnType("date")
+                        .HasColumnName("data_fim");
+
+                    b.Property<DateOnly>("DataInicio")
+                        .HasColumnType("date")
+                        .HasColumnName("data_inicio");
+
+                    b.Property<bool>("Excluido")
+                        .HasColumnType("boolean")
+                        .HasColumnName("excluido");
+
+                    b.Property<DateTimeOffset?>("ExcluidoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("excluido_em");
+
+                    b.Property<Guid?>("ExcluidoPorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("excluido_por_id");
+
+                    b.Property<decimal>("Fracao")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("fracao");
+
+                    b.Property<bool>("HouveCobertura")
+                        .HasColumnType("boolean")
+                        .HasColumnName("houve_cobertura");
+
+                    b.Property<string>("Observacao")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("observacao");
+
+                    b.Property<DateTimeOffset>("RegistradoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("registrado_em");
+
+                    b.Property<Guid>("RegistradoPorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("registrado_por_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("SubstitutoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("substituto_id");
+
+                    b.Property<string>("TipoDocumento")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("tipo_documento");
+
+                    b.HasKey("Id")
+                        .HasName("pk_registro_ausencia");
+
+                    b.HasIndex("AtualizadoPorId")
+                        .HasDatabaseName("ix_registro_ausencia_atualizado_por_id");
+
+                    b.HasIndex("ExcluidoPorId")
+                        .HasDatabaseName("ix_registro_ausencia_excluido_por_id");
+
+                    b.HasIndex("RegistradoPorId")
+                        .HasDatabaseName("ix_registro_ausencia_registrado_por_id");
+
+                    b.HasIndex("SubstitutoId")
+                        .HasDatabaseName("ix_registro_ausencia_substituto_id");
+
+                    b.HasIndex("ColaboradorId", "DataInicio")
+                        .HasDatabaseName("ix_registro_ausencia_colaborador_id_data_inicio");
+
+                    b.HasIndex("ContratoId", "DataInicio")
+                        .HasDatabaseName("ix_registro_ausencia_contrato_id_data_inicio");
+
+                    b.ToTable("registro_ausencia");
+                });
+
             modelBuilder.Entity("MedicaoSollo.Domain.Cadastros.Cargo", b =>
                 {
                     b.Property<Guid>("Id")
@@ -461,6 +565,10 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("nome_original");
 
+                    b.Property<Guid?>("RegistroAusenciaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("registro_ausencia_id");
+
                     b.Property<string>("Sha256")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -502,6 +610,9 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
 
                     b.HasIndex("ExcluidoPorId")
                         .HasDatabaseName("ix_arquivo_importado_excluido_por_id");
+
+                    b.HasIndex("RegistroAusenciaId")
+                        .HasDatabaseName("ix_arquivo_importado_registro_ausencia_id");
 
                     b.HasIndex("CompetenciaId", "Tipo", "Sha256")
                         .HasDatabaseName("ix_arquivo_importado_competencia_id_tipo_sha256");
@@ -1908,6 +2019,48 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasConstraintName("fk_log_acesso_usuario_usuario_id");
                 });
 
+            modelBuilder.Entity("MedicaoSollo.Domain.Ausencias.RegistroAusencia", b =>
+                {
+                    b.HasOne("MedicaoSollo.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("AtualizadoPorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_registro_ausencia_usuario_atualizado_por_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Cadastros.Colaborador", null)
+                        .WithMany()
+                        .HasForeignKey("ColaboradorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_registro_ausencia_colaborador_colaborador_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Contratos.Contrato", null)
+                        .WithMany()
+                        .HasForeignKey("ContratoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_registro_ausencia_contrato_contrato_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("ExcluidoPorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_registro_ausencia_usuario_excluido_por_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("RegistradoPorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_registro_ausencia_usuario_registrado_por_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Cadastros.Colaborador", null)
+                        .WithMany()
+                        .HasForeignKey("SubstitutoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_registro_ausencia_colaborador_substituto_id");
+                });
+
             modelBuilder.Entity("MedicaoSollo.Domain.Cadastros.Cargo", b =>
                 {
                     b.HasOne("MedicaoSollo.Domain.Contratos.Contrato", null)
@@ -1997,6 +2150,12 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasForeignKey("ExcluidoPorId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_arquivo_importado_usuario_excluido_por_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Ausencias.RegistroAusencia", null)
+                        .WithMany()
+                        .HasForeignKey("RegistroAusenciaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_arquivo_importado_registro_ausencia_registro_ausencia_id");
                 });
 
             modelBuilder.Entity("MedicaoSollo.Domain.Importacao.CartaoPonto", b =>

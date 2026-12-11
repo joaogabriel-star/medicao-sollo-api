@@ -1,0 +1,219 @@
+using MedicaoSollo.Domain.Comum;
+using MedicaoSollo.Domain.Enums;
+
+namespace MedicaoSollo.Domain.Ausencias;
+
+/// <summary>docs/04 (M1): tipo do documento que justifica a ausência.</summary>
+public enum TipoDocumentoAusencia
+{
+    AtestadoMedico,
+    Comparecimento,
+    Acompanhamento,
+    Declaracao,
+    Outro,
+}
+
+/// <summary>docs/04 (M1). Na M1 todo registro nasce e fica <see cref="Registrado"/>; confirmar e devolver chegam depois.</summary>
+public enum StatusRegistroAusencia
+{
+    Registrado,
+    Confirmado,
+    Devolvido,
+}
+
+/// <summary>Códigos do <c>acoesPermitidas</c> do <c>RegistroAusenciaDto</c>.</summary>
+public enum AcaoRegistroAusencia
+{
+    Editar,
+    Excluir,
+}
+
+/// <summary>
+/// D35 (docs/04 seção 4, M1): ausência registrada pela preposta (RH) ou pelo admin, com os documentos. É uma entidade
+/// própria, separada da <c>Ocorrencia</c> do ponto (decisão da coordenação, item 1 do plano). Os arquivos são
+/// <c>ArquivoImportado</c> com <c>RegistroAusenciaId</c> (sem competência); o e-mail de dispensa é o arquivo do registro
+/// com <c>TipoAnexo.EmailDispensa</c>. Exclusão lógica: o registro some das listas, mas fica para a auditoria.
+/// </summary>
+public sealed class RegistroAusencia : EntidadeBase
+{
+    private RegistroAusencia()
+    {
+        // Usado pelo EF Core.
+    }
+
+    public RegistroAusencia(Guid contratoId, Guid colaboradorId, DadosRegistroAusencia dados, Guid registradoPorId, DateTimeOffset registradoEm)
+    {
+        ContratoId = contratoId;
+        ColaboradorId = colaboradorId;
+        Aplicar(dados);
+        Status = StatusRegistroAusencia.Registrado;
+        RegistradoPorId = registradoPorId;
+        RegistradoEm = registradoEm;
+    }
+
+    public Guid ContratoId { get; private set; }
+    public Guid ColaboradorId { get; private set; }
+    public DateOnly DataInicio { get; private set; }
+    public DateOnly DataFim { get; private set; }
+
+    /// <summary>1 (dia inteiro) ou 0,5 (meio período, só com um dia).</summary>
+    public decimal Fracao { get; private set; }
+
+    public TipoDocumentoAusencia TipoDocumento { get; private set; }
+    public bool HouveCobertura { get; private set; }
+    public Guid? SubstitutoId { get; private set; }
+    public string? Observacao { get; private set; }
+    public StatusRegistroAusencia Status { get; private set; }
+
+    public Guid RegistradoPorId { get; private set; }
+    public DateTimeOffset RegistradoEm { get; private set; }
+    public Guid? AtualizadoPorId { get; private set; }
+    public DateTimeOffset? AtualizadoEm { get; private set; }
+
+    public bool Excluido { get; private set; }
+    public DateTimeOffset? ExcluidoEm { get; private set; }
+    public Guid? ExcluidoPorId { get; private set; }
+
+    /// <summary>PUT: só com status Registrado ou Devolvido (quem chama confere e responde 409).</summary>
+    public void Atualizar(DadosRegistroAusencia dados, Guid usuarioId, DateTimeOffset em)
+    {
+        if (!RegrasRegistroAusencia.PodeEditar(Status))
+        {
+            throw new ExcecaoDominio($"Registro em {Status} não pode ser editado.");
+        }
+
+        Aplicar(dados);
+        AtualizadoPorId = usuarioId;
+        AtualizadoEm = em;
+    }
+
+    /// <summary>DELETE: só com status Registrado (quem chama confere e responde 409).</summary>
+    public void Excluir(Guid usuarioId, DateTimeOffset em)
+    {
+        if (!RegrasRegistroAusencia.PodeExcluir(Status))
+        {
+            throw new ExcecaoDominio($"Registro em {Status} não pode ser excluído.");
+        }
+
+        Excluido = true;
+        ExcluidoPorId = usuarioId;
+        ExcluidoEm = em;
+    }
+
+    private void Aplicar(DadosRegistroAusencia dados)
+    {
+        if (RegrasRegistroAusencia.Validar(dados, ColaboradorId).Count > 0)
+        {
+            throw new ExcecaoDominio("Dados do registro de ausência inválidos.");
+        }
+
+        DataInicio = dados.DataInicio;
+        DataFim = dados.DataFim;
+        Fracao = dados.Fracao;
+        TipoDocumento = dados.TipoDocumento;
+        HouveCobertura = dados.HouveCobertura;
+        SubstitutoId = dados.HouveCobertura ? dados.SubstitutoId : null;
+        Observacao = string.IsNullOrWhiteSpace(dados.Observacao) ? null : dados.Observacao.Trim();
+    }
+}
+
+/// <summary>O que o POST e o PUT informam (o colaborador não muda no PUT).</summary>
+public sealed record DadosRegistroAusencia(
+    DateOnly DataInicio,
+    DateOnly DataFim,
+    decimal Fracao,
+    TipoDocumentoAusencia TipoDocumento,
+    bool HouveCobertura,
+    Guid? SubstitutoId,
+    string? Observacao);
+
+/// <summary>Regras puras do registro de ausência (docs/04 seção 4).</summary>
+public static class RegrasRegistroAusencia
+{
+    public const int TamanhoObservacao = 2000;
+
+    /// <summary>
+    /// Os 400 do contrato, na ordem: datas invertidas, fração inválida, meio período com mais de um dia, cobertura sem
+    /// substituto, substituto = titular; e observação longa demais. Mensagens sem nome nem CPF.
+    /// </summary>
+    public static List<(string Campo, string Mensagem)> Validar(DadosRegistroAusencia dados, Guid colaboradorId)
+    {
+        var erros = new List<(string, string)>();
+        if (dados.DataFim < dados.DataInicio)
+        {
+            erros.Add(("dataFim", "A data final não pode ser anterior à inicial."));
+        }
+
+        if (dados.Fracao is not (1m or 0.5m))
+        {
+            erros.Add(("fracao", "Use 1 (dia inteiro) ou 0.5 (meio período)."));
+        }
+        else if (dados.Fracao == 0.5m && dados.DataFim != dados.DataInicio)
+        {
+            erros.Add(("fracao", "Meio período vale para um dia só: a data final precisa ser igual à inicial."));
+        }
+
+        if (dados.HouveCobertura && dados.SubstitutoId is null)
+        {
+            erros.Add(("substitutoId", "Informe quem cobriu."));
+        }
+        else if (dados.HouveCobertura && dados.SubstitutoId == colaboradorId)
+        {
+            erros.Add(("substitutoId", "O substituto não pode ser o próprio colaborador ausente."));
+        }
+
+        if (dados.Observacao is { } observacao && observacao.Trim().Length > TamanhoObservacao)
+        {
+            erros.Add(("observacao", $"Use até {TamanhoObservacao} caracteres na observação."));
+        }
+
+        return erros;
+    }
+
+    /// <summary>Os períodos têm pelo menos um dia em comum (os dois extremos contam).</summary>
+    public static bool Sobrepoe(DateOnly inicioA, DateOnly fimA, DateOnly inicioB, DateOnly fimB) =>
+        inicioA <= fimB && inicioB <= fimA;
+
+    public static bool PodeEditar(StatusRegistroAusencia status) =>
+        status is StatusRegistroAusencia.Registrado or StatusRegistroAusencia.Devolvido;
+
+    public static bool PodeExcluir(StatusRegistroAusencia status) => status == StatusRegistroAusencia.Registrado;
+
+    /// <summary>
+    /// <c>acoesPermitidas</c>: só quem registra (Admin e Preposta) edita e exclui; a Fiscalização só lê.
+    /// <paramref name="podeRegistrar"/> vem do papel (o domínio não conhece o papel do usuário logado).
+    /// </summary>
+    public static IReadOnlyList<AcaoRegistroAusencia> AcoesPermitidas(StatusRegistroAusencia status, bool podeRegistrar)
+    {
+        if (!podeRegistrar)
+        {
+            return [];
+        }
+
+        var acoes = new List<AcaoRegistroAusencia>();
+        if (PodeEditar(status))
+        {
+            acoes.Add(AcaoRegistroAusencia.Editar);
+        }
+
+        if (PodeExcluir(status))
+        {
+            acoes.Add(AcaoRegistroAusencia.Excluir);
+        }
+
+        return acoes;
+    }
+
+    /// <summary>
+    /// Tipo de anexo gravado nos documentos do registro (o <c>ArquivoImportado</c> já usa <c>TipoAnexo</c>). O e-mail de
+    /// dispensa é sempre <c>EmailDispensa</c>, que nenhum tipo de documento usa: é assim que os dois se distinguem.
+    /// </summary>
+    public static TipoAnexo TipoAnexoDoDocumento(TipoDocumentoAusencia tipo) => tipo switch
+    {
+        TipoDocumentoAusencia.AtestadoMedico => TipoAnexo.AtestadoMedico,
+        TipoDocumentoAusencia.Comparecimento => TipoAnexo.AtestadoComparecimento,
+        TipoDocumentoAusencia.Acompanhamento => TipoAnexo.AtestadoAcompanhamento,
+        TipoDocumentoAusencia.Declaracao => TipoAnexo.DeclaracaoComparecimento,
+        _ => TipoAnexo.Outro,
+    };
+}

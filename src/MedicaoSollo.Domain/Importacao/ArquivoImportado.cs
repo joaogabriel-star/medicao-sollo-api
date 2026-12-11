@@ -35,6 +35,12 @@ public sealed class ArquivoImportado : EntidadeBase
     public Guid? ColaboradorId { get; set; }
     public DateOnly? Data { get; set; }
 
+    /// <summary>
+    /// D35 (M1): documento ou e-mail de dispensa de um registro de ausência. Esses arquivos não têm competência
+    /// (<see cref="CompetenciaId"/> nulo); são os únicos que a preposta pode baixar.
+    /// </summary>
+    public Guid? RegistroAusenciaId { get; set; }
+
     public Guid EnviadoPorId { get; set; }
     public DateTimeOffset EnviadoEm { get; set; }
 
