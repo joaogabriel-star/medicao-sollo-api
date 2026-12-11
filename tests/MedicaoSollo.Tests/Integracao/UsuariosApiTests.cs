@@ -48,19 +48,31 @@ public sealed class UsuariosApiTests(ApiFixture fixture)
 
         resposta.StatusCode.ShouldBe(HttpStatusCode.Created);
         resposta.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        // Item 8 (coordenação 11/12): senhaTemporaria no mesmo nível dos campos do usuário.
+        var json = await resposta.Content.ReadAsStringAsync();
+        json.ShouldNotContain("\"usuario\"");
+        json.ShouldContain("\"senhaTemporaria\":");
         var criado = (await resposta.Content.ReadFromJsonAsync<UsuarioComSenhaTemporariaDto>(ApiFixture.Json))!;
-        criado.Usuario.Email.ShouldBe(Email(1));
-        criado.Usuario.Papel.ShouldBe(Papel.Preposta);
-        criado.Usuario.Ativo.ShouldBeTrue();
-        criado.Usuario.DeveTrocarSenha.ShouldBeTrue();
+        criado.Email.ShouldBe(Email(1));
+        criado.Papel.ShouldBe(Papel.Preposta);
+        criado.Ativo.ShouldBeTrue();
+        criado.DeveTrocarSenha.ShouldBeTrue();
         var temporaria = criado.SenhaTemporaria;
         temporaria.Length.ShouldBe(14);
 
-        // Entra com a temporária, no contrato do admin.
+        // Entra com a temporária, no contrato do admin; login e /auth/me avisam que precisa trocar.
+        var login = (await (await LoginAsync(Email(1), temporaria)).Content.ReadFromJsonAsync<LoginResponse>(ApiFixture.Json))!;
+        login.Usuario.DeveTrocarSenha.ShouldBeTrue();
         using var novo = await ClienteAsync(Email(1), temporaria);
         var me = (await novo.GetFromJsonAsync<UsuarioDto>("/api/v1/auth/me", ApiFixture.Json))!;
         me.Papel.ShouldBe(Papel.Preposta);
+        me.DeveTrocarSenha.ShouldBeTrue();
         me.ContratoIds.ShouldContain(await fixture.ContratoSeedIdAsync());
+
+        // Antes da troca, as outras rotas dão 403 TROCA_SENHA_OBRIGATORIA.
+        var barrada = await novo.GetAsync("/api/v1/colaboradores");
+        barrada.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await barrada.Content.ReadAsStringAsync()).ShouldContain("\"codigo\":\"TROCA_SENHA_OBRIGATORIA\"");
 
         // Troca: senha atual errada, nova curta ou igual → 400.
         (await novo.PostAsJsonAsync("/api/v1/auth/trocar-senha", new { senhaAtual = "errada-0000", novaSenha = "nova-senha-M1-01" }))
@@ -76,7 +88,11 @@ public sealed class UsuariosApiTests(ApiFixture fixture)
         (await LoginAsync(Email(1), temporaria)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         (await LoginAsync(Email(1), "nova-senha-M1-01")).StatusCode.ShouldBe(HttpStatusCode.OK);
         var lista = (await gestor.GetFromJsonAsync<List<UsuarioAdminDto>>(Rota, ApiFixture.Json))!;
-        lista.Single(u => u.Id == criado.Usuario.Id).DeveTrocarSenha.ShouldBeFalse();
+        lista.Single(u => u.Id == criado.Id).DeveTrocarSenha.ShouldBeFalse();
+
+        // Com o mesmo token, a trava sai na hora (o flag é lido do banco, não do token).
+        (await novo.GetFromJsonAsync<UsuarioDto>("/api/v1/auth/me", ApiFixture.Json))!.DeveTrocarSenha.ShouldBeFalse();
+        (await novo.GetAsync("/api/v1/colaboradores")).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // Nenhuma senha no log.
         var detalhes = await fixture.NoBancoAsync(db => db.LogsAcesso.AsNoTracking()
@@ -112,7 +128,7 @@ public sealed class UsuariosApiTests(ApiFixture fixture)
     {
         using var gestor = await fixture.CriarClienteAutenticadoAsync("gestor@teste.local");
         var criado = await CriarAsync(gestor, 4, "Fiscalizacao");
-        var rota = $"{Rota}/{criado.Usuario.Id}";
+        var rota = $"{Rota}/{criado.Id}";
 
         var dto = (await (await gestor.PutAsJsonAsync(rota, new { nome = "Pessoa M1 Usuario 4 Corrigida", papel = "Preposta" }))
             .Content.ReadFromJsonAsync<UsuarioAdminDto>(ApiFixture.Json))!;
@@ -128,7 +144,7 @@ public sealed class UsuariosApiTests(ApiFixture fixture)
 
         // O log leva os nomes dos campos, não o nome da pessoa.
         var logs = await fixture.NoBancoAsync(db => db.LogsAcesso.AsNoTracking()
-            .Where(l => l.EntidadeId == criado.Usuario.Id.ToString() && l.Acao.StartsWith("PUT"))
+            .Where(l => l.EntidadeId == criado.Id.ToString() && l.Acao.StartsWith("PUT"))
             .Select(l => l.Detalhes) // o ?? fica fora do SQL: COALESCE(jsonb, '') não é JSON válido
             .ToListAsync());
         logs.Count.ShouldBe(3);
@@ -167,12 +183,20 @@ public sealed class UsuariosApiTests(ApiFixture fixture)
                 .StatusCode.ShouldBe(HttpStatusCode.NoContent);
         }
 
-        var resposta = await gestor.PostAsync($"{Rota}/{criado.Usuario.Id}/redefinir-senha", null);
+        using var logado = await ClienteAsync(Email(5), "escolhida-M1-05");
+        (await logado.GetAsync("/api/v1/colaboradores")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var resposta = await gestor.PostAsync($"{Rota}/{criado.Id}/redefinir-senha", null);
 
         resposta.StatusCode.ShouldBe(HttpStatusCode.OK);
         resposta.Headers.CacheControl!.NoStore.ShouldBeTrue();
         var redefinido = (await resposta.Content.ReadFromJsonAsync<UsuarioComSenhaTemporariaDto>(ApiFixture.Json))!;
-        redefinido.Usuario.DeveTrocarSenha.ShouldBeTrue();
+        redefinido.Id.ShouldBe(criado.Id);
+        redefinido.DeveTrocarSenha.ShouldBeTrue();
+
+        // Quem já estava logado fica travado na hora, mas ainda vê o /auth/me.
+        (await logado.GetAsync("/api/v1/colaboradores")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await logado.GetAsync("/api/v1/auth/me")).StatusCode.ShouldBe(HttpStatusCode.OK);
         redefinido.SenhaTemporaria.ShouldNotBe(criado.SenhaTemporaria);
         (await LoginAsync(Email(5), "escolhida-M1-05")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         (await LoginAsync(Email(5), redefinido.SenhaTemporaria)).StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -187,7 +211,7 @@ public sealed class UsuariosApiTests(ApiFixture fixture)
 
         // Outro admin pode ser desativado enquanto o gestor do seed continua.
         var outro = await CriarAsync(gestor, 6, "Admin");
-        (await gestor.PutAsJsonAsync($"{Rota}/{outro.Usuario.Id}", new { ativo = false })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await gestor.PutAsJsonAsync($"{Rota}/{outro.Id}", new { ativo = false })).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // Deixa o gestor do seed como o único admin ativo (outros testes desta classe podem ter criado admins).
         var admins = (await gestor.GetFromJsonAsync<List<UsuarioAdminDto>>(Rota, ApiFixture.Json))!

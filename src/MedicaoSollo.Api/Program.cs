@@ -151,6 +151,7 @@ app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseTravaTrocaSenha(); // D35: com deveTrocarSenha, só /auth/me e /auth/trocar-senha (403 TROCA_SENHA_OBRIGATORIA)
 app.MapHealthChecks(ChecagemSaude.Rota).AllowAnonymous();
 app.MapControllers();
 

@@ -325,12 +325,16 @@ tests/MedicaoSollo.Tests/
   os contratos do admin; perfil por `Papeis.PerfilPadrao`: Admin → Gestor, Fiscalizacao → Fiscal), `PUT /usuarios/{id}`
   (só o que vier muda; mesmo papel não troca o perfil, um Operador continua Operador; 409 `ULTIMO_ADMIN` ao desativar
   ou rebaixar o último admin ativo, `RegraUltimoAdmin`) e `POST /usuarios/{id}/redefinir-senha`. DTO em C#
-  `UsuarioAdminDto`; POST e redefinir devolvem `{ usuario, senhaTemporaria }` com `Cache-Control: no-store`.
+  `UsuarioAdminDto`; POST e redefinir devolvem os campos do usuário com `senhaTemporaria` no mesmo nível (item 8, 11/12),
+  com `Cache-Control: no-store`.
   Senha temporária (`Comum/Senhas.cs`): 14 caracteres sem 0/O/1/l/I, só o hash no banco, nunca no log; liga
   `Usuario.DeveTrocarSenha` (coluna `deve_trocar_senha`, migration `AdicionaDeveTrocarSenhaUsuario`).
   `POST /auth/trocar-senha` (todos os papéis): conta no limite por e-mail do login (429), 400 com a senha atual errada,
   nova com 10 a 128 (sem contar espaços nas pontas) e diferente da atual; 204 e desliga o `deveTrocarSenha`.
   O comando `redefinir-senha` e o seed não ligam o flag. Usuário desativado: o token já emitido vale até expirar.
+  `UsuarioDto.deveTrocarSenha` no login e no `/auth/me`. Com ele ligado, `TravaTrocaSenha` (middleware depois da
+  autorização, lê o flag do BANCO a cada requisição autenticada) responde 403 `codigo: "TROCA_SENHA_OBRIGATORIA"` em toda
+  rota, menos as com `[LiberadaNaTrocaDeSenha]` (`/auth/me`, `/auth/trocar-senha`) e as anônimas. Logout é só do front.
   Testes: `SenhasTests`, `UsuariosApiTests` (e-mails `@usuarios-m1.invalid`, fora do `@teste.local` que o `SeedTests` conta;
   nunca trocar a senha dos usuários do seed).
 - Registro de ausência (`Domain/Ausencias/RegistroAusencia.cs`, entidade própria, tabela `registro_ausencia`, migration
@@ -338,11 +342,13 @@ tests/MedicaoSollo.Tests/
   `?colaboradorId`, `?tipo`, `?status`; lista simples), `POST` (A P, multipart: `colaboradorId`, `dataInicio`/`dataFim`
   AAAA-MM-DD, `fracao` "1"/"0.5" lido à mão (o binder usa a cultura do servidor), `tipoDocumento`, `houveCobertura`,
   `substitutoId`, `observacao`, `arquivos` (até 5) e `dispensa`; PDF/JPG/PNG até 10 MB, assinatura conferida), `PUT /{id}`
-  (mesmos campos + `removerArquivoIds` e `removerDispensa`; `arquivos` acrescenta, `dispensa` substitui, cobertura tira a
-  dispensa; o colaborador não muda) e `DELETE /{id}` (lógica, com os arquivos). Ordem: 404 → 409 `STATUS_INVALIDO`
-  (PUT só Registrado/Devolvido, DELETE só Registrado) → 400 (`RegrasRegistroAusencia.Validar`) → 413 → 422 (colaborador ou
-  substituto inexistente, de outro contrato ou desligado antes do fim do período) → 409 `SOBREPOSICAO` (+ `registroId`;
-  `SELECT ... FOR UPDATE` no colaborador contra clique duplo). `acoesPermitidas` = `RegrasRegistroAusencia.AcoesPermitidas`
+  (mesmos campos + `removerArquivoIds`, que tira documentos E o e-mail de dispensa (item 12, 11/12); `arquivos` acrescenta,
+  `dispensa` substitui, cobertura tira a dispensa; o colaborador não muda) e `DELETE /{id}` (lógica, com os arquivos).
+  Ordem: 404 → 409 `STATUS_INVALIDO` (PUT só Registrado/Devolvido, DELETE só Registrado) → 400
+  (`RegrasRegistroAusencia.Validar`) → 413 → 422 (colaborador ou substituto inexistente, de outro contrato ou desligado
+  antes do fim do período) → 409 `SOBREPOSICAO` (+ `registroId`) só se a soma das frações de algum dia passar de 1
+  (`RegrasRegistroAusencia.Excede`, item 15: dois meios períodos no mesmo dia passam; `SELECT ... FOR UPDATE` no
+  colaborador contra clique duplo). `acoesPermitidas` = `RegrasRegistroAusencia.AcoesPermitidas`
   (A P; F só lê). Na M1 o status fica Registrado (confirmar e devolver chegam depois).
   Arquivos = `ArquivoImportado` sem competência, com `RegistroAusenciaId` (FK do lado do arquivo, sem ciclo para a
   `CopiaDados`), caminho `{contratoId}/registros-ausencia/{registroId}/{arquivoId}.{ext}`; a dispensa é o de

@@ -97,7 +97,7 @@ public sealed class UsuariosController(
         AuditarEntidadeCriada(usuario.Id);
         AuditarDetalhes(new { papel = corpo.Papel });
         SemCache();
-        return StatusCode(StatusCodes.Status201Created, new UsuarioComSenhaTemporariaDto(ParaDto(usuario), senha));
+        return StatusCode(StatusCodes.Status201Created, UsuarioComSenhaTemporariaDto.De(ParaDto(usuario), senha));
     }
 
     /// <summary>
@@ -189,7 +189,7 @@ public sealed class UsuariosController(
         await db.SaveChangesAsync(ct);
 
         SemCache();
-        return Ok(new UsuarioComSenhaTemporariaDto(ParaDto(usuario), senha));
+        return Ok(UsuarioComSenhaTemporariaDto.De(ParaDto(usuario), senha));
     }
 
     /// <summary>

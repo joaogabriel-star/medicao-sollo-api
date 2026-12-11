@@ -15,10 +15,16 @@ public sealed record CriarUsuarioRequest(string? Nome, string? Email, Papel? Pap
 public sealed record AtualizarUsuarioRequest(string? Nome, Papel? Papel, bool? Ativo);
 
 /// <summary>
-/// Resposta do POST /usuarios (201) e do POST /usuarios/{id}/redefinir-senha (200). A senha temporária aparece só
-/// aqui, uma vez (resposta com <c>Cache-Control: no-store</c>).
+/// Resposta do POST /usuarios (201) e do POST /usuarios/{id}/redefinir-senha (200): os campos do usuário e a
+/// <c>senhaTemporaria</c> no mesmo nível (coordenação 11/12, item 8). A senha aparece só aqui, uma vez (resposta com
+/// <c>Cache-Control: no-store</c>).
 /// </summary>
-public sealed record UsuarioComSenhaTemporariaDto(UsuarioAdminDto Usuario, string SenhaTemporaria);
+public sealed record UsuarioComSenhaTemporariaDto(
+    Guid Id, string Nome, string Email, Papel Papel, bool Ativo, bool DeveTrocarSenha, string SenhaTemporaria)
+{
+    public static UsuarioComSenhaTemporariaDto De(UsuarioAdminDto u, string senhaTemporaria) =>
+        new(u.Id, u.Nome, u.Email, u.Papel, u.Ativo, u.DeveTrocarSenha, senhaTemporaria);
+}
 
 /// <summary>POST /auth/trocar-senha.</summary>
 public sealed record TrocarSenhaRequest(string? SenhaAtual, string? NovaSenha);

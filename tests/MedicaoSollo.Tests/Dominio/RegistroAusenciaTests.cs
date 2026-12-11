@@ -72,6 +72,34 @@ public class RegistroAusenciaTests
         RegrasRegistroAusencia.Sobrepoe(D(ia), D(fa), D(ib), D(fb)).ShouldBe(sobrepoe);
     }
 
+    private static RegrasRegistroAusencia.PeriodoRegistrado Periodo(int inicio, int fim, decimal fracao) =>
+        new(Guid.NewGuid(), new DateOnly(2075, 1, inicio), new DateOnly(2075, 1, fim), fracao);
+
+    [Fact]
+    public void Dois_meios_periodos_no_mesmo_dia_somam_um_e_passam()
+    {
+        RegrasRegistroAusencia.Excede(new(2075, 1, 10), new(2075, 1, 10), 0.5m, [Periodo(10, 10, 0.5m)]).ShouldBeNull();
+    }
+
+    [Fact]
+    public void Terceiro_meio_periodo_ou_dia_inteiro_passa_de_um()
+    {
+        var primeiro = Periodo(10, 10, 0.5m);
+        var segundo = Periodo(10, 10, 0.5m);
+        RegrasRegistroAusencia.Excede(new(2075, 1, 10), new(2075, 1, 10), 0.5m, [segundo, primeiro]).ShouldNotBeNull();
+        RegrasRegistroAusencia.Excede(new(2075, 1, 10), new(2075, 1, 10), 1m, [primeiro])!.Id.ShouldBe(primeiro.Id);
+        RegrasRegistroAusencia.Excede(new(2075, 1, 10), new(2075, 1, 10), 0.5m, [Periodo(8, 12, 1m)]).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void Dias_inteiros_que_se_encostam_conflitam_e_os_separados_nao()
+    {
+        var existente = Periodo(10, 12, 1m);
+        RegrasRegistroAusencia.Excede(new(2075, 1, 12), new(2075, 1, 14), 1m, [existente])!.Id.ShouldBe(existente.Id);
+        RegrasRegistroAusencia.Excede(new(2075, 1, 13), new(2075, 1, 14), 1m, [existente]).ShouldBeNull();
+        RegrasRegistroAusencia.Excede(new(2075, 1, 13), new(2075, 1, 14), 1m, []).ShouldBeNull();
+    }
+
     [Theory]
     [InlineData(StatusRegistroAusencia.Registrado, true, new[] { AcaoRegistroAusencia.Editar, AcaoRegistroAusencia.Excluir })]
     [InlineData(StatusRegistroAusencia.Devolvido, true, new[] { AcaoRegistroAusencia.Editar })]

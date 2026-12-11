@@ -12,7 +12,7 @@ namespace MedicaoSollo.Api.Dtos;
 public static class Mapeamentos
 {
     public static UsuarioDto ParaDto(this Usuario u) =>
-        new(u.Id, u.Nome, u.Email, u.Perfil, Papeis.De(u.Perfil), u.Contratos.Select(c => c.ContratoId).ToList());
+        new(u.Id, u.Nome, u.Email, u.Perfil, Papeis.De(u.Perfil), u.Contratos.Select(c => c.ContratoId).ToList(), u.DeveTrocarSenha);
 
     /// <summary>
     /// ArquivoDto (docs/02 seção 3.5). <paramref name="enviadoPor"/> é o nome de quem enviou;

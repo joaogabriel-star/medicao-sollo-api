@@ -202,6 +202,13 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
         (await Post(Campos(colaborador, "2075-04-13", "2075-04-14"))).ShouldBe(HttpStatusCode.Created);
         (await Post(Campos(outro, "2075-04-12"))).ShouldBe(HttpStatusCode.Created); // outro colaborador, mesmo dia
 
+        // Item 15 (11/12): dois meios períodos no mesmo dia somam 1 e passam; o terceiro, ou um dia inteiro, não.
+        (await Post(Campos(colaborador, "2075-04-20", fracao: "0.5"))).ShouldBe(HttpStatusCode.Created);
+        (await Post(Campos(colaborador, "2075-04-20", fracao: "0.5"))).ShouldBe(HttpStatusCode.Created);
+        (await Post(Campos(colaborador, "2075-04-20", fracao: "0.5"))).ShouldBe(HttpStatusCode.Conflict);
+        (await Post(Campos(colaborador, "2075-04-21", fracao: "0.5"))).ShouldBe(HttpStatusCode.Created);
+        (await Post(Campos(colaborador, "2075-04-21"))).ShouldBe(HttpStatusCode.Conflict);
+
         // 422: desligado antes do fim do período.
         (await preposta.PutAsJsonAsync($"/api/v1/colaboradores/{outro}", new
         {
@@ -225,13 +232,14 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
             new Arquivo("dispensa", "email.pdf", Pdf()))));
         var rota = $"{Rota}/{criado.Id}";
         var docA = criado.Arquivos.Single(a => a.Nome == "doc-a.pdf").Id;
+        var dispensa = criado.Cobertura.Dispensa!.ArquivoId;
 
-        // Muda as datas e o tipo, tira um documento, acrescenta outro e tira a dispensa.
+        // Muda as datas e o tipo, tira um documento, acrescenta outro e tira a dispensa (item 12: pelo removerArquivoIds).
         var resposta = await preposta.PutAsync(rota, Form(
             new
             {
                 dataInicio = "2075-06-11", dataFim = "2075-06-12", fracao = "1", tipoDocumento = "Declaracao",
-                houveCobertura = false, removerArquivoIds = new[] { docA }, removerDispensa = true,
+                houveCobertura = false, removerArquivoIds = new[] { docA, dispensa },
             },
             new Arquivo("arquivos", "doc-c.png", Png())));
 
@@ -242,6 +250,7 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
         dto.Arquivos.Select(a => a.Nome).ShouldBe(["doc-b.pdf", "doc-c.png"], ignoreOrder: true);
         dto.Cobertura.Dispensa.ShouldBeNull();
         (await preposta.GetAsync($"/api/v1/arquivos/{docA}/download")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await preposta.GetAsync($"/api/v1/arquivos/{dispensa}/download")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         // Passa a ter cobertura.
         var comCobertura = await LerAsync(await preposta.PutAsync(rota, Form(new

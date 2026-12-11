@@ -49,11 +49,8 @@ public sealed class RegistroAusenciaForm
     /// <summary>E-mail de dispensa (só sem cobertura). No PUT, substitui o anterior.</summary>
     public IFormFile? Dispensa { get; set; }
 
-    /// <summary>Só no PUT: documentos já enviados que saem do registro.</summary>
+    /// <summary>Só no PUT: arquivos já enviados que saem do registro, documentos ou o e-mail de dispensa (item 12, 11/12).</summary>
     public List<Guid>? RemoverArquivoIds { get; set; }
-
-    /// <summary>Só no PUT: tira o e-mail de dispensa sem mandar outro.</summary>
-    public bool? RemoverDispensa { get; set; }
 }
 
 /// <summary>
@@ -148,7 +145,7 @@ public sealed class RegistrosAusenciaController(
         }
 
         var dados = LerDados(form, form.ColaboradorId ?? Guid.Empty, erros);
-        if (form.RemoverArquivoIds is { Count: > 0 } || form.RemoverDispensa is not null)
+        if (form.RemoverArquivoIds is { Count: > 0 })
         {
             erros.Add(("removerArquivoIds", "Só vale na edição (PUT)."));
         }
@@ -201,8 +198,8 @@ public sealed class RegistrosAusenciaController(
 
     /// <summary>
     /// Substitui os dados (o colaborador não muda) e mexe nos arquivos: <c>arquivos</c> acrescenta,
-    /// <c>removerArquivoIds</c> tira, <c>dispensa</c> substitui, <c>removerDispensa</c> tira; com cobertura, a dispensa
-    /// sai. Ordem: 404 → 409 <c>STATUS_INVALIDO</c> (só Registrado ou Devolvido) → 400 → 413 → 422 → 409 <c>SOBREPOSICAO</c>.
+    /// <c>removerArquivoIds</c> tira (documentos e o e-mail de dispensa), <c>dispensa</c> substitui; com cobertura, a
+    /// dispensa sai. Ordem: 404 → 409 <c>STATUS_INVALIDO</c> (só Registrado ou Devolvido) → 400 → 413 → 422 → 409 <c>SOBREPOSICAO</c>.
     /// </summary>
     [HttpPut("api/v1/registros-ausencia/{registroId:guid}")]
     [Authorize(Policy = Politicas.PapelAdminOuPreposta)]
@@ -239,9 +236,9 @@ public sealed class RegistrosAusenciaController(
             .ToListAsync(ct);
         var documentosExistentes = existentes.Where(a => a.TipoAnexo != TipoAnexo.EmailDispensa).ToList();
         var remover = form.RemoverArquivoIds ?? [];
-        if (remover.Any(id => documentosExistentes.All(a => a.Id != id)))
+        if (remover.Any(id => existentes.All(a => a.Id != id)))
         {
-            erros.Add(("removerArquivoIds", "Há arquivo que não é documento deste registro."));
+            erros.Add(("removerArquivoIds", "Há arquivo que não é deste registro."));
         }
 
         var novos = form.Arquivos ?? [];
@@ -278,9 +275,10 @@ public sealed class RegistrosAusenciaController(
         registro.Atualizar(dados, UsuarioId, agora);
 
         var dispensaAtual = existentes.Where(a => a.TipoAnexo == TipoAnexo.EmailDispensa).ToList();
-        var tirarDispensa = dados.HouveCobertura || form.RemoverDispensa == true || form.Dispensa is not null;
-        var excluidos = documentosExistentes.Where(a => remover.Contains(a.Id))
+        var tirarDispensa = dados.HouveCobertura || form.Dispensa is not null;
+        var excluidos = existentes.Where(a => remover.Contains(a.Id))
             .Concat(tirarDispensa ? dispensaAtual : [])
+            .Distinct()
             .ToList();
         foreach (var arquivo in excluidos)
         {
@@ -441,17 +439,19 @@ public sealed class RegistrosAusenciaController(
     private Task TravarColaboradorAsync(Guid colaboradorId, CancellationToken ct) =>
         db.Database.ExecuteSqlAsync($"SELECT 1 FROM colaborador WHERE id = {colaboradorId} FOR UPDATE", ct);
 
+    /// <summary>409 <c>SOBREPOSICAO</c> só quando a soma das frações de algum dia passa de 1 (<see cref="RegrasRegistroAusencia.Excede"/>).</summary>
     private async Task<ObjectResult?> SobrepostoAsync(Guid colaboradorId, DadosRegistroAusencia dados, Guid? ignorar, CancellationToken ct)
     {
-        var outro = await db.RegistrosAusencia.AsNoTracking()
+        var existentes = await db.RegistrosAusencia.AsNoTracking()
             .Where(r => r.ColaboradorId == colaboradorId && !r.Excluido && r.Id != ignorar)
             .Where(r => r.DataInicio <= dados.DataFim && dados.DataInicio <= r.DataFim)
-            .OrderBy(r => r.DataInicio)
-            .FirstOrDefaultAsync(ct);
+            .Select(r => new RegrasRegistroAusencia.PeriodoRegistrado(r.Id, r.DataInicio, r.DataFim, r.Fracao))
+            .ToListAsync(ct);
+        var outro = RegrasRegistroAusencia.Excede(dados.DataInicio, dados.DataFim, dados.Fracao, existentes);
         return outro is null
             ? null
             : Conflito(
-                $"Já existe um registro deste colaborador de {outro.DataInicio:dd/MM/yyyy} a {outro.DataFim:dd/MM/yyyy}, que se sobrepõe a este período.",
+                $"Já existe registro deste colaborador de {outro.Inicio:dd/MM/yyyy} a {outro.Fim:dd/MM/yyyy}; com este, o dia passaria de um dia inteiro de ausência.",
                 CodigoSobreposicao,
                 ("registroId", outro.Id));
     }

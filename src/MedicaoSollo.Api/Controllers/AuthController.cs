@@ -81,6 +81,7 @@ public sealed class AuthController(
 
     /// <summary>Usuário do token atual.</summary>
     [HttpGet("me")]
+    [LiberadaNaTrocaDeSenha]
     [ProducesResponseType<UsuarioDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<UsuarioDto>> Me(CancellationToken ct)
@@ -105,6 +106,7 @@ public sealed class AuthController(
     /// esbarra nele). Ordem: 429 → 400 (campos; senha atual errada). Nenhuma senha vai para o log.
     /// </summary>
     [HttpPost("trocar-senha")]
+    [LiberadaNaTrocaDeSenha]
     [Auditar("Usuario")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]

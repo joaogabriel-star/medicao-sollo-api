@@ -174,6 +174,32 @@ public static class RegrasRegistroAusencia
     public static bool Sobrepoe(DateOnly inicioA, DateOnly fimA, DateOnly inicioB, DateOnly fimB) =>
         inicioA <= fimB && inicioB <= fimA;
 
+    /// <summary>Período já registrado do mesmo colaborador, para a conferência de <see cref="Excede"/>.</summary>
+    public sealed record PeriodoRegistrado(Guid Id, DateOnly Inicio, DateOnly Fim, decimal Fracao);
+
+    /// <summary>
+    /// Coordenação 11/12 (item 15): o registro novo só conflita se, em algum dia, a soma das frações (ele mais os já
+    /// registrados que cobrem o dia) passar de 1. Dois meios períodos no mesmo dia somam 1 e são permitidos; o terceiro,
+    /// ou um dia inteiro sobre um meio período, passa de 1. Devolve o primeiro registro (por data de início) que cobre o
+    /// primeiro dia que passou, ou null.
+    /// </summary>
+    public static PeriodoRegistrado? Excede(DateOnly inicio, DateOnly fim, decimal fracao, IEnumerable<PeriodoRegistrado> existentes)
+    {
+        var candidatos = existentes.Where(e => Sobrepoe(inicio, fim, e.Inicio, e.Fim))
+            .OrderBy(e => e.Inicio).ThenBy(e => e.Id)
+            .ToList();
+        for (var dia = inicio; dia <= fim && candidatos.Count > 0; dia = dia.AddDays(1))
+        {
+            var doDia = candidatos.Where(e => e.Inicio <= dia && dia <= e.Fim).ToList();
+            if (doDia.Count > 0 && fracao + doDia.Sum(e => e.Fracao) > 1m)
+            {
+                return doDia[0];
+            }
+        }
+
+        return null;
+    }
+
     public static bool PodeEditar(StatusRegistroAusencia status) =>
         status is StatusRegistroAusencia.Registrado or StatusRegistroAusencia.Devolvido;
 
