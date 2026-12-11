@@ -86,6 +86,9 @@ Free/Trial e 5 GB no Hobby (as versões antigas do ponto ficam guardadas).
      Testes: `CopiaDadosTests` (puros) e `CopiaDadosApiTests` (ida e volta num schema novo; o `public` não é tocado).
   7. **A Railway NÃO aplica migrations**: quem migra é o `-- seed` de produção, da máquina do responsável. Antes de publicar
      código com migration nova: cópia (`exportar-dados`), `-- seed` de produção, e só então o push para o `main`.
+     `TravaMigrations` (incidente de 11/12: o merge da M1 subiu antes do seed e o login deu 500): em Producao, a API servindo
+     se recusa a subir com migration do código ainda não aplicada no banco. Banco à frente do código sobe (Redeploy da
+     versão anterior). Os comandos locais não passam por ela (a cópia roda justamente com migration pendente).
 - Segurança para a internet (`Api/Seguranca/`): `ForwardedHeaders` em Producao (X-Forwarded-For e Proto, `ForwardLimit` 1,
   listas de proxies limpas; nos testes, `ForwardedHeaders:Habilitar`); CORS = `Cors__Origins` + o preview de branch do
   front (D33, `Ambientes/OrigemPreviewVercel`: `https://medicao-sollo-web-git-<branch>-joaogabriel-stars-projects.vercel.app`,
@@ -433,6 +436,8 @@ tests/MedicaoSollo.Tests/
 
 ## Ficou para depois (decidido na etapa 1)
 
+- **Pendência de segurança (coordenação 11/12, item 11 da M1): usuário desativado continua com o token já emitido até
+  expirar.** Aceito por ora. Hoje, para derrubar na hora, só trocando `Jwt__Chave` (todos entram de novo).
 - **Auditar login falho e acesso negado (403).** Hoje só ações autenticadas e autorizadas geram `LogAcesso`
   (o login bem-sucedido é gravado pelo próprio `AuthController`).
 - **Controle de concorrência** (token de concorrência, p. ex. `xmin` do Postgres) em `Competencia` e `Pendencia`,

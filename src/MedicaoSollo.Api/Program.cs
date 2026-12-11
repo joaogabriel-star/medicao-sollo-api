@@ -129,6 +129,12 @@ if (comandoImportar)
 // ---- Travas ao subir: marcador do banco ("producao" só em Producao, nunca fora dela) e, em Producao, nenhum @teste.local ----
 await TravasMarcador.VerificarAoSubirAsync(app.Services, producao);
 
+// ---- Trava ao subir em Producao: nenhuma migration pendente (a API não migra; quem migra é o seed, depois da cópia) ----
+if (producao)
+{
+    await TravaMigrations.ExigirSemPendentesAsync(app.Services);
+}
+
 // ---- Pipeline HTTP ----
 app.UseForwardedHeaders(); // antes de tudo que lê o IP ou o esquema (no-op fora de Producao, salvo configuração)
 app.UseExceptionHandler();
