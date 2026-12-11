@@ -1,4 +1,5 @@
 using MedicaoSollo.Domain.Auditoria;
+using MedicaoSollo.Domain.Ausencias;
 using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Competencias;
 using MedicaoSollo.Domain.Contratos;
@@ -38,6 +39,7 @@ public sealed class MedicaoSolloDbContext(DbContextOptions<MedicaoSolloDbContext
     public DbSet<UsuarioContrato> UsuariosContratos => Set<UsuarioContrato>();
     public DbSet<LogAcesso> LogsAcesso => Set<LogAcesso>();
     public DbSet<MarcadorAmbiente> MarcadoresAmbiente => Set<MarcadorAmbiente>();
+    public DbSet<RegistroAusencia> RegistrosAusencia => Set<RegistroAusencia>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -303,6 +303,50 @@ tests/MedicaoSollo.Tests/
   com 403 em toda rota antiga, menos as das políticas D35 e as marcadas com `[AcessoPreposta]` (`/auth/*`, `GET /contratos`
   e `GET /contratos/{id}`). Download de arquivo: só no item do registro de ausência, e só arquivos de registro.
 - Usuário de teste: `preposta@teste.local`. Testes: `PapeisTests`, `AuthTests` (papel e trava).
+- Colaboradores ativos (`ColaboradoresAtivosController`; as rotas antigas do docs/02 3.3 continuam): `GET /colaboradores`
+  (A F P, lista simples por nome; `?q=` nome, nomes alternativos, matrícula ou dígitos do CPF a partir de 3; `?ativo=`;
+  busca pura em `Api/Comum/BuscaColaboradores.cs`), `GET /cargos` (A F P, `{ id, nome }[]` por nome sem acento),
+  `POST /colaboradores` (A P; 400 → 422 cargo fora do contrato → 409 `CPF_EXISTENTE`; contrato = o do cargo) e
+  `PUT /colaboradores/{id}` (A P; substitui nome, cargo, admissão e desligamento, `null` reativa; matrícula informada vira
+  a atual, sem apagar o histórico; CPF não muda). DTO em C# `ColaboradorAtivoDto` (no JSON, o `ColaboradorDto` do docs/04).
+  Log com só os nomes dos campos alterados. Testes: `BuscaColaboradoresTests`, `ColaboradoresAtivosApiTests` (CPFs 811nn000k).
+- `POST /colaboradores/importar-planilha` (A P, multipart `arquivo`, .xlsx até 20 MB, lido em memória e descartado; usa o
+  `LeitorPlanilha`): regra pura em `Infrastructure/Importacao/Cadastro/ImportacaoCadastro.cs`. Acha pela matrícula
+  (atual ou antiga), depois pelo nome (`TemNome`); mais de um candidato = ninguém; linha repetida no mesmo colaborador
+  vai para o `semCpf`. Atualiza cargo (`Cargo.Corresponde`), matrícula, admissão e demissão; célula vazia não apaga;
+  nome não muda; nunca cria nem desliga. `atualizados` = colaboradores com algum campo alterado; `ausentesDaPlanilha` =
+  ativos hoje sem linha. 400 (arquivo) → 413 → 422 (layout ou usuário com mais de um contrato). Um LogAcesso por
+  colaborador alterado (linha e nomes dos campos). Testes: `ImportacaoCadastroTests`, `ImportacaoColaboradoresApiTests` (CPFs 81401000k).
+- Usuários (`UsuariosController`, só `PapelAdmin`): `GET /usuarios` (papéis Admin, Fiscalizacao e Preposta dos contratos
+  do admin; Leitura e Sollo ficam fora, inclusive no PUT = 404), `POST /usuarios` (400 → 409 `EMAIL_EXISTENTE`; recebe
+  os contratos do admin; perfil por `Papeis.PerfilPadrao`: Admin → Gestor, Fiscalizacao → Fiscal), `PUT /usuarios/{id}`
+  (só o que vier muda; mesmo papel não troca o perfil, um Operador continua Operador; 409 `ULTIMO_ADMIN` ao desativar
+  ou rebaixar o último admin ativo, `RegraUltimoAdmin`) e `POST /usuarios/{id}/redefinir-senha`. DTO em C#
+  `UsuarioAdminDto`; POST e redefinir devolvem `{ usuario, senhaTemporaria }` com `Cache-Control: no-store`.
+  Senha temporária (`Comum/Senhas.cs`): 14 caracteres sem 0/O/1/l/I, só o hash no banco, nunca no log; liga
+  `Usuario.DeveTrocarSenha` (coluna `deve_trocar_senha`, migration `AdicionaDeveTrocarSenhaUsuario`).
+  `POST /auth/trocar-senha` (todos os papéis): conta no limite por e-mail do login (429), 400 com a senha atual errada,
+  nova com 10 a 128 (sem contar espaços nas pontas) e diferente da atual; 204 e desliga o `deveTrocarSenha`.
+  O comando `redefinir-senha` e o seed não ligam o flag. Usuário desativado: o token já emitido vale até expirar.
+  Testes: `SenhasTests`, `UsuariosApiTests` (e-mails `@usuarios-m1.invalid`, fora do `@teste.local` que o `SeedTests` conta;
+  nunca trocar a senha dos usuários do seed).
+- Registro de ausência (`Domain/Ausencias/RegistroAusencia.cs`, entidade própria, tabela `registro_ausencia`, migration
+  `AdicionaRegistroAusencia`; `RegistrosAusenciaController`): `GET /registros-ausencia` (A F P; `?mes` pela data de início,
+  `?colaboradorId`, `?tipo`, `?status`; lista simples), `POST` (A P, multipart: `colaboradorId`, `dataInicio`/`dataFim`
+  AAAA-MM-DD, `fracao` "1"/"0.5" lido à mão (o binder usa a cultura do servidor), `tipoDocumento`, `houveCobertura`,
+  `substitutoId`, `observacao`, `arquivos` (até 5) e `dispensa`; PDF/JPG/PNG até 10 MB, assinatura conferida), `PUT /{id}`
+  (mesmos campos + `removerArquivoIds` e `removerDispensa`; `arquivos` acrescenta, `dispensa` substitui, cobertura tira a
+  dispensa; o colaborador não muda) e `DELETE /{id}` (lógica, com os arquivos). Ordem: 404 → 409 `STATUS_INVALIDO`
+  (PUT só Registrado/Devolvido, DELETE só Registrado) → 400 (`RegrasRegistroAusencia.Validar`) → 413 → 422 (colaborador ou
+  substituto inexistente, de outro contrato ou desligado antes do fim do período) → 409 `SOBREPOSICAO` (+ `registroId`;
+  `SELECT ... FOR UPDATE` no colaborador contra clique duplo). `acoesPermitidas` = `RegrasRegistroAusencia.AcoesPermitidas`
+  (A P; F só lê). Na M1 o status fica Registrado (confirmar e devolver chegam depois).
+  Arquivos = `ArquivoImportado` sem competência, com `RegistroAusenciaId` (FK do lado do arquivo, sem ciclo para a
+  `CopiaDados`), caminho `{contratoId}/registros-ausencia/{registroId}/{arquivoId}.{ext}`; a dispensa é o de
+  `TipoAnexo.EmailDispensa` (nenhum tipo de documento usa esse). `cobertura` com `ConversorCoberturaRegistro`
+  (`{houve:true,substituto}` ou `{houve:false,dispensa}`). Download: arquivo de registro só para A F P (L e S = 403);
+  a preposta baixa só esses (arquivo de competência = 403; inexistente = 404 para todos). Log só com contagens.
+  Testes: `RegistroAusenciaTests`, `RegistrosAusenciaApiTests` (datas em 2075, competência 2075-09, CPFs 815nn000k).
 
 ## Pendências (etapa 3a, passo 5)
 

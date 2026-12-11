@@ -99,6 +99,60 @@ public sealed class AuthController(
         return Ok(usuario.ParaDto());
     }
 
+    /// <summary>
+    /// D35 (docs/04): o próprio usuário troca a senha (todos os papéis). Mínimo de 10, diferente da atual; desliga o
+    /// <c>deveTrocarSenha</c>. Tentativas contam no limite por e-mail do login (adivinhar a senha atual daqui também
+    /// esbarra nele). Ordem: 429 → 400 (campos; senha atual errada). Nenhuma senha vai para o log.
+    /// </summary>
+    [HttpPost("trocar-senha")]
+    [Auditar("Usuario")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> TrocarSenha(TrocarSenhaRequest corpo, CancellationToken ct)
+    {
+        var id = UsuarioId;
+        var usuario = await db.Usuarios.SingleOrDefaultAsync(u => u.Id == id, ct);
+        if (usuario is null || !usuario.Ativo)
+        {
+            return Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Usuário inválido", detail: "O usuário do token não existe mais ou foi desativado.");
+        }
+
+        if (!limitePorEmail.Permitir(usuario.Email))
+        {
+            return Problem(
+                statusCode: StatusCodes.Status429TooManyRequests,
+                title: "Muitas tentativas",
+                detail: "Muitas tentativas com a senha atual. Tente de novo em alguns minutos.");
+        }
+
+        var erros = new List<(string, string)>();
+        if (string.IsNullOrEmpty(corpo.SenhaAtual))
+        {
+            erros.Add(("senhaAtual", "Informe a senha atual."));
+        }
+
+        if (Senhas.ProblemaNovaSenha(corpo.NovaSenha, corpo.SenhaAtual) is { } problema)
+        {
+            erros.Add(("novaSenha", problema));
+        }
+
+        if (erros.Count > 0)
+        {
+            return ErroDeValidacao(erros);
+        }
+
+        if (hasher.VerifyHashedPassword(usuario, usuario.SenhaHash, corpo.SenhaAtual!) == PasswordVerificationResult.Failed)
+        {
+            return ErroDeValidacao([("senhaAtual", "A senha atual não confere.")]);
+        }
+
+        usuario.TrocarSenha(hasher.HashPassword(usuario, corpo.NovaSenha!));
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
     private bool SenhaConfere(Usuario usuario, string senha)
     {
         var resultado = hasher.VerifyHashedPassword(usuario, usuario.SenhaHash, senha);

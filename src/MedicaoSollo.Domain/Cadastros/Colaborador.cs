@@ -73,6 +73,22 @@ public sealed class Colaborador : EntidadeBase
     }
 
     /// <summary>
+    /// D35 (docs/04, PUT do colaborador): a matrícula informada passa a ser a atual, mesmo que já esteja no histórico.
+    /// O histórico não é apagado (as fontes antigas continuam reconhecendo as matrículas anteriores).
+    /// </summary>
+    public void DefinirMatriculaAtual(string matricula)
+    {
+        var limpa = TextoNormalizado.LimparEspacos(matricula);
+        if (limpa.Length == 0)
+        {
+            return;
+        }
+
+        Matriculas.Remove(limpa);
+        Matriculas.Insert(0, limpa);
+    }
+
+    /// <summary>
     /// Grava um nome alternativo, na forma de comparação de nomes (<see cref="TextoNormalizado.NormalizarNome"/>, sem
     /// pontuação). Ignora vazio, o próprio nome e repetidos.
     /// </summary>

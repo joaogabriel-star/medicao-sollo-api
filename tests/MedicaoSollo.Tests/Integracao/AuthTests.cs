@@ -61,7 +61,9 @@ public sealed class AuthTests(ApiFixture fixture)
         (await preposta.GetAsync($"/api/v1/contratos/{contratoId}/competencias")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await preposta.GetAsync($"/api/v1/competencias/{Guid.NewGuid()}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await preposta.GetAsync($"/api/v1/contratos/{contratoId}/colaboradores")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await preposta.GetAsync($"/api/v1/arquivos/{Guid.NewGuid()}/download")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        // Download (item 5): arquivo inexistente é 404 para todos; o 403 da preposta em arquivo de competência que
+        // existe está em RegistrosAusenciaApiTests.
+        (await preposta.GetAsync($"/api/v1/arquivos/{Guid.NewGuid()}/download")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         // Liberadas de propósito: o próprio usuário e o contrato (sem dado de colaborador).
         (await preposta.GetAsync("/api/v1/auth/me")).StatusCode.ShouldBe(HttpStatusCode.OK);

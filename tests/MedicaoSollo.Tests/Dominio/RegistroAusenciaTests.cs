@@ -1,0 +1,117 @@
+using MedicaoSollo.Domain.Ausencias;
+using MedicaoSollo.Domain.Comum;
+using MedicaoSollo.Domain.Enums;
+
+namespace MedicaoSollo.Tests.Dominio;
+
+/// <summary>D35 (docs/04 seção 4, M1): regras puras do registro de ausência.</summary>
+public class RegistroAusenciaTests
+{
+    private static readonly Guid Titular = Guid.NewGuid();
+    private static readonly DateOnly Dia = new(2075, 1, 10);
+
+    private static DadosRegistroAusencia Dados(
+        DateOnly? inicio = null, DateOnly? fim = null, decimal fracao = 1m, bool houve = false, Guid? substituto = null, string? observacao = null) =>
+        new(inicio ?? Dia, fim ?? inicio ?? Dia, fracao, TipoDocumentoAusencia.AtestadoMedico, houve, substituto, observacao);
+
+    private static List<string> Campos(DadosRegistroAusencia dados) =>
+        RegrasRegistroAusencia.Validar(dados, Titular).Select(e => e.Campo).ToList();
+
+    [Fact]
+    public void Dados_validos_nao_tem_erro()
+    {
+        Campos(Dados(fim: Dia.AddDays(2))).ShouldBeEmpty();
+        Campos(Dados(fracao: 0.5m)).ShouldBeEmpty();
+        Campos(Dados(houve: true, substituto: Guid.NewGuid())).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Datas_invertidas()
+    {
+        Campos(Dados(inicio: Dia, fim: Dia.AddDays(-1))).ShouldBe(["dataFim"]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0.25)]
+    [InlineData(2)]
+    public void Fracao_so_1_ou_meio(double fracao)
+    {
+        Campos(Dados(fracao: (decimal)fracao)).ShouldBe(["fracao"]);
+    }
+
+    [Fact]
+    public void Meio_periodo_com_mais_de_um_dia()
+    {
+        Campos(Dados(fim: Dia.AddDays(1), fracao: 0.5m)).ShouldBe(["fracao"]);
+    }
+
+    [Fact]
+    public void Cobertura_sem_substituto_ou_com_o_proprio_titular()
+    {
+        Campos(Dados(houve: true)).ShouldBe(["substitutoId"]);
+        Campos(Dados(houve: true, substituto: Titular)).ShouldBe(["substitutoId"]);
+    }
+
+    [Fact]
+    public void Observacao_tem_limite()
+    {
+        Campos(Dados(observacao: new string('x', RegrasRegistroAusencia.TamanhoObservacao))).ShouldBeEmpty();
+        Campos(Dados(observacao: new string('x', RegrasRegistroAusencia.TamanhoObservacao + 1))).ShouldBe(["observacao"]);
+    }
+
+    [Theory]
+    [InlineData(10, 12, 12, 13, true)]   // encosta no último dia
+    [InlineData(10, 12, 8, 10, true)]    // encosta no primeiro dia
+    [InlineData(10, 12, 11, 11, true)]   // dentro
+    [InlineData(10, 12, 13, 15, false)]  // logo depois
+    [InlineData(10, 12, 5, 9, false)]    // logo antes
+    public void Sobreposicao_conta_os_extremos(int ia, int fa, int ib, int fb, bool sobrepoe)
+    {
+        DateOnly D(int dia) => new(2075, 1, dia);
+        RegrasRegistroAusencia.Sobrepoe(D(ia), D(fa), D(ib), D(fb)).ShouldBe(sobrepoe);
+    }
+
+    [Theory]
+    [InlineData(StatusRegistroAusencia.Registrado, true, new[] { AcaoRegistroAusencia.Editar, AcaoRegistroAusencia.Excluir })]
+    [InlineData(StatusRegistroAusencia.Devolvido, true, new[] { AcaoRegistroAusencia.Editar })]
+    [InlineData(StatusRegistroAusencia.Confirmado, true, new AcaoRegistroAusencia[0])]
+    [InlineData(StatusRegistroAusencia.Registrado, false, new AcaoRegistroAusencia[0])] // fiscalização só lê
+    public void Acoes_permitidas(StatusRegistroAusencia status, bool podeRegistrar, AcaoRegistroAusencia[] esperadas)
+    {
+        RegrasRegistroAusencia.AcoesPermitidas(status, podeRegistrar).ShouldBe(esperadas);
+    }
+
+    [Fact]
+    public void Nenhum_tipo_de_documento_vira_email_de_dispensa()
+    {
+        Enum.GetValues<TipoDocumentoAusencia>()
+            .Select(RegrasRegistroAusencia.TipoAnexoDoDocumento)
+            .ShouldNotContain(TipoAnexo.EmailDispensa);
+    }
+
+    [Fact]
+    public void Registro_nasce_registrado_e_sem_substituto_quando_nao_houve_cobertura()
+    {
+        var registro = new RegistroAusencia(Guid.NewGuid(), Titular,
+            Dados(houve: false, substituto: Guid.NewGuid(), observacao: "  texto ficticio  "), Guid.NewGuid(), DateTimeOffset.UtcNow);
+
+        registro.Status.ShouldBe(StatusRegistroAusencia.Registrado);
+        registro.SubstitutoId.ShouldBeNull();
+        registro.Observacao.ShouldBe("texto ficticio");
+    }
+
+    [Fact]
+    public void Entidade_recusa_dados_invalidos_e_exclusao_marca_quem_e_quando()
+    {
+        Should.Throw<ExcecaoDominio>(() =>
+            new RegistroAusencia(Guid.NewGuid(), Titular, Dados(fim: Dia.AddDays(-1)), Guid.NewGuid(), DateTimeOffset.UtcNow));
+
+        var registro = new RegistroAusencia(Guid.NewGuid(), Titular, Dados(), Guid.NewGuid(), DateTimeOffset.UtcNow);
+        var quem = Guid.NewGuid();
+        registro.Excluir(quem, DateTimeOffset.UnixEpoch);
+
+        registro.Excluido.ShouldBeTrue();
+        registro.ExcluidoPorId.ShouldBe(quem);
+    }
+}

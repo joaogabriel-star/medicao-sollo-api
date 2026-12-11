@@ -38,6 +38,12 @@ public sealed class Usuario : EntidadeBase
     public bool Ativo { get; private set; } = true;
     public DateTimeOffset CriadoEm { get; private set; }
 
+    /// <summary>
+    /// D35 (docs/04): a senha atual é temporária (criada ou redefinida pelo admin) e precisa ser trocada pelo próprio
+    /// usuário. Some na troca (<c>POST /auth/trocar-senha</c>). Seed e comando local não ligam.
+    /// </summary>
+    public bool DeveTrocarSenha { get; private set; }
+
     /// <summary>Contratos a que o usuário tem acesso (vão no JWT como contratoIds).</summary>
     public IReadOnlyCollection<UsuarioContrato> Contratos => _contratos;
 
@@ -64,6 +70,34 @@ public sealed class Usuario : EntidadeBase
     }
 
     public void Desativar() => Ativo = false;
+
+    public void Ativar() => Ativo = true;
+
+    public void AtualizarNome(string nome)
+    {
+        if (string.IsNullOrWhiteSpace(nome))
+        {
+            throw new ExcecaoDominio("O nome é obrigatório.");
+        }
+
+        Nome = TextoNormalizado.LimparEspacos(nome);
+    }
+
+    public void DefinirPerfil(Perfil perfil) => Perfil = perfil;
+
+    /// <summary>Senha gerada pelo admin: vale para entrar, mas precisa ser trocada.</summary>
+    public void DefinirSenhaTemporaria(string hash)
+    {
+        DefinirSenhaHash(hash);
+        DeveTrocarSenha = true;
+    }
+
+    /// <summary>Senha escolhida pelo próprio usuário.</summary>
+    public void TrocarSenha(string hash)
+    {
+        DefinirSenhaHash(hash);
+        DeveTrocarSenha = false;
+    }
 }
 
 /// <summary>Vínculo usuário × contrato. Chave composta (UsuarioId, ContratoId).</summary>

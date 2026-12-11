@@ -361,12 +361,7 @@ public sealed class VinculosController(MedicaoSolloDbContext db, TimeProvider te
             CodigoCpfExistente,
             ("colaborador", existente.ParaRef()));
 
-    private static string MensagemCpf(ProblemaCpf problema) => problema switch
-    {
-        ProblemaCpf.Tamanho => "Informe o CPF com 11 dígitos.",
-        ProblemaCpf.TodosIguais => "CPF inválido: todos os dígitos são iguais.",
-        _ => "CPF inválido: o dígito verificador não confere.",
-    };
+    private static string MensagemCpf(ProblemaCpf problema) => MensagensCpf.Para(problema);
 
     /// <summary>
     /// Confirma, numa só transação, as linhas <c>Sugerido</c> com um único candidato de similaridade ≥ ao mínimo e sem
