@@ -36,3 +36,57 @@ public sealed record TraducaoPontoEntradaDto(string? Texto, TipoTraducaoPonto? T
 /// quantos dias cada um tem, os mais frequentes primeiro).
 /// </summary>
 public sealed record TraducoesPontoDto(IReadOnlyList<TraducaoPontoDto> Traducoes, IReadOnlyList<TextoQuantidadeDto> NaoReconhecidas);
+
+/// <summary>
+/// Um item de <c>GET /ponto/importacoes?mes=</c> (histórico; sem arquivo). <c>importadoPor</c> = nome do usuário, como
+/// o <c>executadoPor</c> do processamento. As contagens são o retrato da hora da importação.
+/// </summary>
+public sealed record ImportacaoPontoDto(
+    Guid Id,
+    string Mes,
+    DateOnly? DataCorte,
+    string ImportadoPor,
+    DateTimeOffset ImportadoEm,
+    int Colaboradores,
+    int Dias,
+    int NaoVinculados,
+    int Rejeitadas,
+    int NaoReconhecidas);
+
+/// <summary>Uma linha de <c>GET /ponto/resumo?mes=</c>: os contadores do colaborador no mês (<c>Futuro</c> não conta).</summary>
+/// <param name="Matricula">A matrícula atual do cadastro.</param>
+/// <param name="SaldoMinutos">Soma da coluna <c>Saldo</c> (com sinal; célula vazia conta zero).</param>
+public sealed record ResumoPontoColaboradorDto(
+    Guid ColaboradorId,
+    string Nome,
+    string? Matricula,
+    int Trabalhados,
+    int Folgas,
+    int Ocorrencias,
+    int SemBatida,
+    int BatidasIncompletas,
+    int NaoReconhecidas,
+    int SaldoMinutos);
+
+/// <summary>
+/// Um dia de <c>GET /ponto?mes=&amp;colaboradorId=</c>. Batidas como "HH:mm" ou null. <c>normaisMinutos</c>,
+/// <c>saldoMinutos</c> e <c>totalExtraMinutos</c> são números no contrato: célula vazia sai 0. <c>cargaMinutos</c> fica
+/// null quando a <c>Carga</c> é texto (<c>cargaTexto</c>) ou vazia. <c>diaSemana</c> é calculado pela data (DOM a SAB).
+/// Em C# leva "Excel" no nome para não colidir com o <see cref="DiaPontoDto"/> do cartão em PDF (T06); no JSON não muda nada.
+/// </summary>
+public sealed record DiaPontoExcelDto(
+    DateOnly Data,
+    string DiaSemana,
+    string? Jornada,
+    string? Origem,
+    string? Entrada1,
+    string? Saida1,
+    string? Entrada2,
+    string? Saida2,
+    int? CargaMinutos,
+    string? CargaTexto,
+    int NormaisMinutos,
+    int SaldoMinutos,
+    int TotalExtraMinutos,
+    string? Observacao,
+    SituacaoDiaPonto Situacao);

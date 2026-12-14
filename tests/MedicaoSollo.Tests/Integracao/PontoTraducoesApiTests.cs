@@ -47,7 +47,7 @@ public sealed class PontoTraducoesApiTests(ApiFixture fixture)
     private static async Task RestaurarAsync(HttpClient gestor, IReadOnlyList<TraducaoPontoDto> originais)
     {
         var resposta = await gestor.PutAsJsonAsync(RotaTraducoes, originais, ApiFixture.Json);
-        resposta.StatusCode.ShouldBe(HttpStatusCode.OK);
+        resposta.StatusCode.ShouldBe(HttpStatusCode.NoContent);
     }
 
     private static DateOnly D(int dia) => new(2078, 6, dia);
@@ -96,6 +96,10 @@ public sealed class PontoTraducoesApiTests(ApiFixture fixture)
         antes.Traducoes.ShouldContain(new TraducaoPontoDto("Folga Escala", TipoTraducaoPonto.Folga));
         antes.NaoReconhecidas.ShouldBe(dto.OcorrenciasNaoReconhecidas);
 
+        // Sem mês: as não reconhecidas de todos os meses importados (outras classes também importam: só "contém").
+        var semMes = await fiscal.GetFromJsonAsync<TraducoesPontoDto>(RotaTraducoes, ApiFixture.Json);
+        semMes!.NaoReconhecidas.ShouldContain(new TextoQuantidadeDto("Licenca Ficticia M3A", 2));
+
         try
         {
             var resposta = await gestor.PutAsJsonAsync(RotaTraducoes, new object[]
@@ -105,8 +109,8 @@ public sealed class PontoTraducoesApiTests(ApiFixture fixture)
                 new { texto = "Folga Escala", tipo = "Folga" },
             });
 
-            resposta.StatusCode.ShouldBe(HttpStatusCode.OK);
-            (await resposta.Content.ReadFromJsonAsync<List<TraducaoPontoDto>>(ApiFixture.Json))!.ShouldBe(
+            resposta.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+            (await TraducoesAsync(fiscal, "2078-06")).Traducoes.ShouldBe(
             [
                 new TraducaoPontoDto("Folga Escala", TipoTraducaoPonto.Folga),
                 new TraducaoPontoDto("licença fictícia m3a", TipoTraducaoPonto.Atestado),
@@ -124,7 +128,7 @@ public sealed class PontoTraducoesApiTests(ApiFixture fixture)
 
             // Log só com contagens: nenhum texto da tabela.
             var logs = await fixture.NoBancoAsync(db => db.LogsAcesso.AsNoTracking()
-                .Where(l => l.Entidade == "TraducaoOcorrenciaPonto" && l.StatusHttp == 200)
+                .Where(l => l.Entidade == "TraducaoOcorrenciaPonto" && l.StatusHttp == 204)
                 .Select(l => l.Detalhes)
                 .ToListAsync());
             logs.ShouldNotBeEmpty();
@@ -178,8 +182,7 @@ public sealed class PontoTraducoesApiTests(ApiFixture fixture)
 
         (await TraducoesAsync(gestor, "2078-07")).Traducoes.ShouldBe(original);
 
-        // GET: 400 sem mês; A e F leem; P, L e S não.
-        (await gestor.GetAsync(RotaTraducoes)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        // GET: 400 com mês inválido; A e F leem; P, L e S não.
         (await gestor.GetAsync($"{RotaTraducoes}?mes=2078-7")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         foreach (var email in new[] { "fiscal@teste.local", "operador@teste.local" })
         {

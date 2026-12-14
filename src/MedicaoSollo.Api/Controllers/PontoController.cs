@@ -139,9 +139,10 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
     }
 
     /// <summary>
-    /// A tabela de traduções do contrato (ordenada pelo texto normalizado) e os textos da <c>Carga</c> dos dias do mês
-    /// que estão como <c>OcorrenciaNaoReconhecida</c>. Mês sem importação: <c>naoReconhecidas</c> vazia.
-    /// Ordem: 400 (mes) → 422 (mais de um contrato).
+    /// A tabela de traduções do contrato (ordenada pelo texto normalizado) e os textos da <c>Carga</c> dos dias que estão
+    /// como <c>OcorrenciaNaoReconhecida</c>: do mês, ou de todos os meses importados sem <c>mes</c> (docs/04 4-D,
+    /// formato de 14/12). Mês sem importação: <c>naoReconhecidas</c> vazia. Ordem: 400 (mes inválido) → 422 (mais de um
+    /// contrato).
     /// </summary>
     [HttpGet("api/v1/ponto/traducoes")]
     [Authorize(Policy = Politicas.PapelAdminOuFiscalizacao)]
@@ -150,9 +151,17 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<TraducoesPontoDto>> ObterTraducoes([FromQuery] string? mes, CancellationToken ct)
     {
-        if (!MesCompetencia.TryParse(mes, out var m))
+        var inicio = DateOnly.MinValue;
+        var fim = DateOnly.MaxValue;
+        if (mes is not null)
         {
-            return ErroMes();
+            if (!MesCompetencia.TryParse(mes, out var m))
+            {
+                return ErroMes();
+            }
+
+            inicio = m.PrimeiroDia;
+            fim = m.UltimoDia;
         }
 
         if (ExigirContratoUnico(out var contratoId) is { } problema)
@@ -161,8 +170,6 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
         }
 
         var traducoes = await db.TraducoesOcorrenciaPonto.AsNoTracking().Where(t => t.ContratoId == contratoId).ToListAsync(ct);
-        var inicio = m.PrimeiroDia;
-        var fim = m.UltimoDia;
         var textos = await db.DiasPontoExcel.AsNoTracking()
             .Where(d => d.ContratoId == contratoId && d.Data >= inicio && d.Data <= fim
                 && d.Situacao == SituacaoDiaPonto.OcorrenciaNaoReconhecida)
@@ -177,20 +184,20 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
     }
 
     /// <summary>
-    /// Substitui a lista inteira (corpo: lista simples de <c>{ texto, tipo }</c>; lista vazia apaga tudo) e recalcula a
+    /// Substitui a lista inteira (corpo: array puro de <c>{ texto, tipo }</c>; vazio apaga tudo) e recalcula a
     /// <c>situacao</c> dos dias já importados do contrato que têm <c>Carga</c> em texto (os outros não dependem da
-    /// tabela). Devolve a lista gravada. Log só com contagens. Ordem: 400 (item nulo, texto vazio ou longo, tipo
-    /// ausente ou inválido, texto repetido depois de normalizar, mais de <see cref="MaximoTraducoes"/> itens) → 422
+    /// tabela). 204 (docs/04 4-D, formato de 14/12). Log só com contagens. Ordem: 400 (item nulo, texto vazio ou longo,
+    /// tipo ausente ou inválido, texto repetido depois de normalizar, mais de <see cref="MaximoTraducoes"/> itens) → 422
     /// (mais de um contrato) → 409 (outro PUT ao mesmo tempo).
     /// </summary>
     [HttpPut("api/v1/ponto/traducoes")]
     [Authorize(Policy = Politicas.PapelAdmin)]
     [Auditar("TraducaoOcorrenciaPonto")]
-    [ProducesResponseType<IReadOnlyList<TraducaoPontoDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<IReadOnlyList<TraducaoPontoDto>>> SubstituirTraducoes(
+    public async Task<ActionResult> SubstituirTraducoes(
         [FromBody] List<TraducaoPontoEntradaDto?>? corpo, CancellationToken ct)
     {
         var erros = ValidarTraducoes(corpo);
@@ -225,7 +232,146 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
         }
 
         AuditarDetalhes(new { traducoes = novas.Count, diasReclassificados = reclassificados });
-        return Ok(ParaDto(novas));
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Histórico das importações do mês (dos contratos do usuário), da mais recente para a mais antiga: quem, quando e as
+    /// contagens. Sem arquivo e sem dado de colaborador (por isso sem auditoria de leitura). 400 sem <c>mes</c>.
+    /// </summary>
+    [HttpGet("api/v1/ponto/importacoes")]
+    [Authorize(Policy = Politicas.PapelAdminFiscalizacaoOuPreposta)]
+    [ProducesResponseType<IReadOnlyList<ImportacaoPontoDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<IReadOnlyList<ImportacaoPontoDto>>> ListarImportacoes([FromQuery] string? mes, CancellationToken ct)
+    {
+        if (!MesCompetencia.TryParse(mes, out var m))
+        {
+            return ErroMes();
+        }
+
+        var contratoIds = ContratoIdsUsuario.ToList();
+        var primeiroDia = m.PrimeiroDia;
+        var importacoes = await db.ImportacoesPonto.AsNoTracking()
+            .Where(i => contratoIds.Contains(i.ContratoId) && i.Mes == primeiroDia)
+            .Join(db.Usuarios, i => i.ImportadoPorId, u => u.Id, (i, u) => new { Importacao = i, Usuario = u.Nome })
+            .OrderByDescending(x => x.Importacao.ImportadoEm)
+            .ThenByDescending(x => x.Importacao.Id)
+            .ToListAsync(ct);
+
+        return Ok(importacoes.Select(x => new ImportacaoPontoDto(
+            x.Importacao.Id,
+            m.ToString(),
+            x.Importacao.DataCorte,
+            x.Usuario,
+            x.Importacao.ImportadoEm,
+            x.Importacao.Colaboradores,
+            x.Importacao.Dias,
+            x.Importacao.NaoVinculados,
+            x.Importacao.Rejeitadas,
+            x.Importacao.NaoReconhecidas)).ToList());
+    }
+
+    /// <summary>
+    /// Um item por colaborador com dia gravado no mês (dos contratos do usuário), por nome sem acento; mês sem
+    /// importação = lista vazia. Lê dado de colaborador: auditado, só com <c>{ mes, colaboradores, dias }</c>. 400 sem
+    /// <c>mes</c>.
+    /// </summary>
+    [HttpGet("api/v1/ponto/resumo")]
+    [Authorize(Policy = Politicas.PapelAdminFiscalizacaoOuPreposta)]
+    [Auditar("Colaborador", RegistrarLeitura = true)]
+    [ProducesResponseType<IReadOnlyList<ResumoPontoColaboradorDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<IReadOnlyList<ResumoPontoColaboradorDto>>> Resumo([FromQuery] string? mes, CancellationToken ct)
+    {
+        if (!MesCompetencia.TryParse(mes, out var m))
+        {
+            return ErroMes();
+        }
+
+        var contratoIds = ContratoIdsUsuario.ToList();
+        var inicio = m.PrimeiroDia;
+        var fim = m.UltimoDia;
+        var dias = await db.DiasPontoExcel.AsNoTracking()
+            .Where(d => contratoIds.Contains(d.ContratoId) && d.Data >= inicio && d.Data <= fim)
+            .Select(d => new { d.ColaboradorId, d.Situacao, d.SaldoMinutos })
+            .ToListAsync(ct);
+        var ids = dias.Select(d => d.ColaboradorId).Distinct().ToList();
+        var colaboradores = await db.Colaboradores.AsNoTracking().Where(c => ids.Contains(c.Id)).ToListAsync(ct);
+        var porColaborador = dias.ToLookup(d => d.ColaboradorId);
+
+        var itens = colaboradores
+            .Select(c =>
+            {
+                var contagem = ConsultaPontoExcel.Contar(porColaborador[c.Id].Select(d => (d.Situacao, d.SaldoMinutos)));
+                return new ResumoPontoColaboradorDto(
+                    c.Id, c.Nome, c.Matriculas.FirstOrDefault(),
+                    contagem.Trabalhados, contagem.Folgas, contagem.Ocorrencias, contagem.SemBatida,
+                    contagem.BatidasIncompletas, contagem.NaoReconhecidas, contagem.SaldoMinutos);
+            })
+            .OrderBy(i => TextoNormalizado.Normalizar(i.Nome), StringComparer.Ordinal)
+            .ThenBy(i => i.ColaboradorId)
+            .ToList();
+
+        AuditarDetalhes(new { mes = m.ToString(), colaboradores = itens.Count, dias = dias.Count });
+        return Ok(itens);
+    }
+
+    /// <summary>
+    /// Os dias gravados do colaborador no mês, por data. Ordem: 400 (mes, colaboradorId) → 404 (colaborador inexistente ou
+    /// de outro contrato). Colaborador sem dia no mês = lista vazia. Auditado com o id do colaborador e só
+    /// <c>{ mes, colaboradores, dias }</c> (a observação nunca vai para o log).
+    /// </summary>
+    [HttpGet("api/v1/ponto")]
+    [Authorize(Policy = Politicas.PapelAdminFiscalizacaoOuPreposta)]
+    [Auditar("Colaborador", RegistrarLeitura = true)]
+    [ProducesResponseType<IReadOnlyList<DiaPontoExcelDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<DiaPontoExcelDto>>> Dias(
+        [FromQuery] string? mes, [FromQuery] Guid? colaboradorId, CancellationToken ct)
+    {
+        if (!MesCompetencia.TryParse(mes, out var m))
+        {
+            return ErroMes();
+        }
+
+        if (colaboradorId is not { } id || id == Guid.Empty)
+        {
+            return ErroDeValidacao([("colaboradorId", "Informe o colaborador.")]);
+        }
+
+        var contratoIds = ContratoIdsUsuario.ToList();
+        if (!await db.Colaboradores.AnyAsync(c => c.Id == id && contratoIds.Contains(c.ContratoId), ct))
+        {
+            return NaoEncontrado("Colaborador");
+        }
+
+        var inicio = m.PrimeiroDia;
+        var fim = m.UltimoDia;
+        var dias = await db.DiasPontoExcel.AsNoTracking()
+            .Where(d => d.ColaboradorId == id && d.Data >= inicio && d.Data <= fim)
+            .OrderBy(d => d.Data)
+            .ToListAsync(ct);
+
+        AuditarEntidadeCriada(id); // não é criação: só leva o id do colaborador lido para o LogAcesso
+        AuditarDetalhes(new { mes = m.ToString(), colaboradores = 1, dias = dias.Count });
+        return Ok(dias.Select(d => new DiaPontoExcelDto(
+            d.Data,
+            ConsultaPontoExcel.DiaSemana(d.Data),
+            d.Jornada,
+            d.Origem,
+            ConsultaPontoExcel.Hora(d.Entrada1),
+            ConsultaPontoExcel.Hora(d.Saida1),
+            ConsultaPontoExcel.Hora(d.Entrada2),
+            ConsultaPontoExcel.Hora(d.Saida2),
+            d.CargaMinutos,
+            d.CargaTexto,
+            d.NormaisMinutos ?? 0,
+            d.SaldoMinutos ?? 0,
+            d.TotalExtraMinutos ?? 0,
+            d.Observacao,
+            d.Situacao)).ToList());
     }
 
     /// <summary>

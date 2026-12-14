@@ -449,13 +449,21 @@ tests/MedicaoSollo.Tests/
   que gravou o dia `SemBatida`, depois (ou sem `dataCorte`) `Futuro`.
 - Traduções (`TraducaoOcorrenciaPonto`, por contrato, `Chave` = `TextoNormalizado.Normalizar`, índice único
   `IndicesUnicos.TraducaoOcorrenciaPonto`): seed só em contrato sem nenhuma ("Folga Escala" → Folga; também no seed de
-  produção). `GET /ponto/traducoes?mes=` (A F, `PapelAdminOuFiscalizacao`; 400 sem mês) = `{ traducoes,
-  naoReconhecidas }` (dias do mês em `OcorrenciaNaoReconhecida`). `PUT` (só A) recebe e devolve a LISTA SIMPLES (como o
-  front em `medicao-sollo-web/src/api/endpoints/ponto.ts`), substitui tudo e recalcula só os dias com `CargaTexto`;
+  produção). `GET /ponto/traducoes?mes=` (A F, `PapelAdminOuFiscalizacao`; 400 só com mês inválido) = `{ traducoes,
+  naoReconhecidas }` (dias em `OcorrenciaNaoReconhecida` do mês; sem `mes`, de todos os meses). `PUT` (só A) recebe um
+  ARRAY PURO e responde 204 (docs/04, formato de 14/12), substitui tudo e recalcula só os dias com `CargaTexto`;
   400 por item (`[i].texto`/`[i].tipo`; tipo ausente nunca vira Folga; repetido depois de normalizar), log só
   `{ traducoes, diasReclassificados }`. Importação e PUT travam a linha do contrato (`FOR UPDATE`).
   `ImportacaoPonto.NaoReconhecidas` é o retrato da hora da importação. Testes: `ClassificacaoDiaPontoTests`,
   `PontoTraducoesApiTests` (2078-06/07, CPFs `8203n000k`; restaura a tabela no `finally`).
+- Leituras (passo 3, A F P, `mes` obrigatório, contratos do usuário): `GET /ponto/importacoes?mes=` (histórico,
+  `importadoPor` = nome do usuário, mais recente primeiro; sem auditoria: não tem dado de colaborador),
+  `GET /ponto/resumo?mes=` (um por colaborador com dia no mês, por nome sem acento; contadores de
+  `ConsultaPontoExcel.Contar`, `Futuro` sem contador, saldo somado) e `GET /ponto?mes=&colaboradorId=` (400 → 404; dias
+  por data; batidas "HH:mm"; `normais`/`saldo`/`totalExtra` vazios saem 0 porque o contrato não os tem como `| null`;
+  `diaSemana` calculado pela data, DOM a SAB; em C# `DiaPontoExcelDto`, porque `DiaPontoDto` é o do cartão em PDF). Resumo e dias: `[Auditar("Colaborador", RegistrarLeitura = true)]` com
+  só `{ mes, colaboradores, dias }` (dias leva o id do colaborador). Testes: `ConsultaPontoExcelTests`,
+  `PontoConsultasApiTests` (2078-08 e 2078-10, CPFs `8204n000k`).
 
 ## Pendências (etapa 3a, passo 5)
 
