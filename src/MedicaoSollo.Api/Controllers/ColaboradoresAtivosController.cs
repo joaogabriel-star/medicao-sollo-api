@@ -47,21 +47,6 @@ public sealed class ColaboradoresAtivosController(MedicaoSolloDbContext db, Time
         return Ok(filtrados.Select(c => c.ParaAtivoDto(cargos, hoje)).ToList());
     }
 
-    /// <summary>Cargos dos contratos do usuário, para a admissão: <c>{ id, nome }[]</c>, por nome.</summary>
-    [HttpGet("api/v1/cargos")]
-    [Authorize(Policy = Politicas.PapelAdminFiscalizacaoOuPreposta)]
-    public async Task<ActionResult<IReadOnlyList<CargoResumoDto>>> ListarCargos(CancellationToken ct)
-    {
-        var contratos = ContratoIdsUsuario.ToList();
-        var cargos = await db.Cargos.AsNoTracking()
-            .Where(c => contratos.Contains(c.ContratoId))
-            .Select(c => new CargoResumoDto(c.Id, c.Nome))
-            .ToListAsync(ct);
-
-        // Ordem pelo nome sem acento, aqui e não no banco (a ordenação do Postgres depende da collation).
-        return Ok(cargos.OrderBy(c => TextoNormalizado.Normalizar(c.Nome), StringComparer.Ordinal).ThenBy(c => c.Id).ToList());
-    }
-
     /// <summary>
     /// Admissão à mão. Ordem: 400 (nome, CPF, cargo, admissão, tamanhos) → 422 (cargo fora dos contratos do usuário)
     /// → 409 <c>CPF_EXISTENTE</c> (com o <c>colaborador</c> que já tem o CPF, mascarado). O contrato é o do cargo.

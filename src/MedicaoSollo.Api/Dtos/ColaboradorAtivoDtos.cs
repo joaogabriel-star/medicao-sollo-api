@@ -29,6 +29,15 @@ public sealed record ImportacaoColaboradoresDto(
 /// <param name="Cargo">O texto do cargo como veio na planilha.</param>
 public sealed record LinhaSemCpfDto(int Linha, string NomeNaPlanilha, string? Matricula, string? Cargo);
 
+/// <summary>
+/// Item de GET /cargos (docs/04 4-B: o <c>CargoDto</c> da M2). Os valores são a tabela do contrato e só vêm preenchidos
+/// para Admin e Fiscalização; para os outros papéis, sempre null. Null para o Admin = ainda não informado.
+/// </summary>
+public sealed record CargoValoresDto(Guid Id, string Nome, decimal? ValorPosto, decimal? Remuneracao);
+
+/// <summary>PUT /cargos/{id}/valores (só Admin). Anuláveis para o 400 dizer qual falta.</summary>
+public sealed record ValoresCargoRequest(decimal? ValorPosto, decimal? Remuneracao);
+
 /// <summary>POST /colaboradores (admissão à mão). Campos anuláveis para o 400 dizer qual falta.</summary>
 public sealed record AdmitirColaboradorRequest(string? Nome, string? Cpf, string? Matricula, Guid? CargoId, DateOnly? Admissao);
 

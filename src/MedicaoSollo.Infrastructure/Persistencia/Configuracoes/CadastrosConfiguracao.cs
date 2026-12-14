@@ -33,6 +33,9 @@ internal sealed class CargoConfiguracao : IEntityTypeConfiguration<Cargo>
         b.Property(x => x.Aliases).IsRequired();
         b.Property(x => x.Requisitos).ComoJsonb().IsRequired();
 
+        // docs/04 4-B: ValorPostoContrato e RemuneracaoContrato (tabela do contrato, sem vigência), anuláveis:
+        // decimal(18,2) pela convenção global; colunas valor_posto_contrato e remuneracao_contrato.
+
         b.HasMany(x => x.Valores).WithOne().HasForeignKey(v => v.CargoId).OnDelete(DeleteBehavior.Cascade);
         b.Navigation(x => x.Valores).UsePropertyAccessMode(PropertyAccessMode.Field);
     }

@@ -225,10 +225,20 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("nome");
 
+                    b.Property<decimal?>("RemuneracaoContrato")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("remuneracao_contrato");
+
                     b.Property<string>("Requisitos")
                         .IsRequired()
                         .HasColumnType("jsonb")
                         .HasColumnName("requisitos");
+
+                    b.Property<decimal?>("ValorPostoContrato")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("valor_posto_contrato");
 
                     b.HasKey("Id")
                         .HasName("pk_cargo");

@@ -73,4 +73,22 @@ public sealed class CadastrosTests
         Cpf.Mascarar("054.841.861-23").ShouldBe("054.841.861-XX");
         Cpf.Mascarar("054.841.861-XX").ShouldBe("054.841.861-XX");
     }
+
+    [Fact]
+    public void Valores_do_contrato_sem_vigencia_substituem_e_exigem_maior_que_zero()
+    {
+        var cargo = new Cargo(Guid.NewGuid(), "Cargo Ficticio", null, null);
+        cargo.ValorPostoContrato.ShouldBeNull();
+        cargo.RemuneracaoContrato.ShouldBeNull();
+
+        cargo.DefinirValoresContrato(100.50m, 80.25m);
+        cargo.DefinirValoresContrato(200m, 150m);
+        cargo.ValorPostoContrato.ShouldBe(200m);
+        cargo.RemuneracaoContrato.ShouldBe(150m);
+        cargo.Valores.ShouldBeEmpty(); // o histórico antigo (com vigência) não é tocado
+
+        Should.Throw<ExcecaoDominio>(() => cargo.DefinirValoresContrato(0m, 1m));
+        Should.Throw<ExcecaoDominio>(() => cargo.DefinirValoresContrato(1m, -1m));
+        cargo.ValorPostoContrato.ShouldBe(200m);
+    }
 }

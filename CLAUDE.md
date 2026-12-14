@@ -308,7 +308,7 @@ tests/MedicaoSollo.Tests/
 - Usuário de teste: `preposta@teste.local`. Testes: `PapeisTests`, `AuthTests` (papel e trava).
 - Colaboradores ativos (`ColaboradoresAtivosController`; as rotas antigas do docs/02 3.3 continuam): `GET /colaboradores`
   (A F P, lista simples por nome; `?q=` nome, nomes alternativos, matrícula ou dígitos do CPF a partir de 3; `?ativo=`;
-  busca pura em `Api/Comum/BuscaColaboradores.cs`), `GET /cargos` (A F P, `{ id, nome }[]` por nome sem acento),
+  busca pura em `Api/Comum/BuscaColaboradores.cs`), `GET /cargos` (A F P, `{ id, nome }[]` por nome sem acento; na M2 ganhou os valores),
   `POST /colaboradores` (A P; 400 → 422 cargo fora do contrato → 409 `CPF_EXISTENTE`; contrato = o do cargo) e
   `PUT /colaboradores/{id}` (A P; substitui nome, cargo, admissão e desligamento, `null` reativa; matrícula informada vira
   a atual, sem apagar o histórico; CPF não muda). DTO em C# `ColaboradorAtivoDto` (no JSON, o `ColaboradorDto` do docs/04).
@@ -359,6 +359,15 @@ tests/MedicaoSollo.Tests/
   (`{houve:true,substituto}` ou `{houve:false,dispensa}`). Download: arquivo de registro só para A F P (L e S = 403);
   a preposta baixa só esses (arquivo de competência = 403; inexistente = 404 para todos). Log só com contagens.
   Testes: `RegistroAusenciaTests`, `RegistrosAusenciaApiTests` (datas em 2075, competência 2075-09, CPFs 815nn000k).
+
+## M2 (docs/04 seção 4-B): branch `feat/m2-pacote`
+
+- Valores por cargo (`CargosContratoController`): `Cargo.ValorPostoContrato` e `RemuneracaoContrato` (colunas
+  `valor_posto_contrato` e `remuneracao_contrato`, anuláveis, migration `AdicionaValoresContratoCargo`), sem vigência e
+  independentes do histórico `ValorCargo` (fluxo antigo). `GET /cargos` (A F P) devolve `{ id, nome, valorPosto, remuneracao }`
+  (C# `CargoValoresDto`), valores só para Admin e Fiscalização (`VeValores`), null para a Preposta. `PUT /cargos/{id}/valores`
+  (só A): 404 → 400 (faltando, zero ou negativo); log com anterior e novo. Nenhum valor em seed nem teste (só fictícios).
+  Testes: `CadastrosTests`, `ValoresCargoApiTests` (usa o último cargo da lista).
 
 ## Pendências (etapa 3a, passo 5)
 

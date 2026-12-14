@@ -30,7 +30,7 @@ A Sollo fica sem acesso por enquanto. Os perfis antigos (O F G L S) são mapeado
 | Entrega | Data | Conteúdo |
 |---|---|---|
 | **M1** | 21/12, no ambiente atual (Vercel + Railway, D33) | Perfis; colaboradores ativos (importação inicial pela planilha de medição de novembro; admissão e desligamento à mão); **registro de ausência** (seção 4) |
-| **M2** | 28/12 | Pacote do dia 28: PDF dos atestados e relatório em Excel (colunas a definir pela planilha "Ausências") |
+| **M2** | 28/12 | Pacote do dia 28: PDF dos atestados e relatório em Excel ("Planilha Ausências", Q36); importação ATIVOS (sem salário); valores por cargo (seção 4-B) |
 | **M3** | ~05/01 | Excel do ponto (layout a definir); cruzamento ponto × registros; Conferência do dia; confirmação; anotações para o ofício |
 | **M4** | ~08/01 | Planilha de medição gerada (A–AD) e PDF dos atestados confirmados |
 
@@ -142,6 +142,60 @@ Tudo auditado, **sem** registrar senha. O comando `redefinir-senha` por linha de
 - **Usuários** (admin): criar, perfil, desativar, redefinir senha.
 - **Início**: continua; para a preposta, mostra "Ausências registradas no mês" e o atalho "Registrar ausência".
 
+## 4-B. Contrato da M2 (14/12): pacote do dia 28, importação ATIVOS e valores por cargo
+
+**Decisões do usuário (14/12):** VA = R$ 46,38 por dia, informado pela **preposta** (uso na M3/M4, não na M2); os 268 postos são **só quem trabalha** (vagas não entram); os valores por cargo **não mudam no tempo** (sem vigência; mudam só por cargo).
+
+### Importação ATIVOS (Admin e Preposta)
+
+`POST /colaboradores/importar-ativos` (multipart, campo `arquivo`, `.xlsx`). Lê a aba `ATIVOS` (sem diferenciar maiúsculas) por **nome de coluna**: `MAT`, `NOME`, `CARGO`, `ADMISSÃO`, `CPF`. A coluna **`SALARIO` é ignorada: não é lida para o banco, não vai para log nem para a resposta.**
+- CPF válido e inexistente → **cria** o colaborador (ativo; cargo pelo nome, sem diferenciar maiúsculas e espaços).
+- CPF existente → **atualiza** matrícula, cargo e admissão; não muda nome nem status.
+- CPF inválido/ausente, cargo desconhecido ou linha repetida → vai para `rejeitadas[]` com `{ linha, motivo }` (**sem nome nem CPF**; o motivo é um código).
+- Nunca desliga ninguém. Quem está ativo no sistema e fora da planilha vai em `ausentesDaPlanilha[]` (`{ id, matricula|null }`, o front mostra o nome pelo id).
+- Resposta: `{ criados, atualizados, semMudanca, rejeitadas[], ausentesDaPlanilha[] }`. Auditado, sem dados pessoais no log.
+
+**Ajustes de 14/12 (leitura do front, passo 0):**
+- **Nomes na resposta:** `itens` da prévia ganham `colaboradorNome` e `substitutoNome` (`string | null`), e `ausentesDaPlanilha[]` ganha `nome`. Os nomes vão só na resposta autenticada, nunca no log.
+- **Códigos de `rejeitadas[].motivo`:** `CPF_INVALIDO`, `CPF_AUSENTE`, `CARGO_DESCONHECIDO`, `LINHA_REPETIDA`, `MATRICULA_EM_USO` (matrícula de outro colaborador). O backend não cria outros sem avisar.
+- **Downloads:** a API responde `Content-Disposition` com `filename*=UTF-8''...` e expõe o cabeçalho (`Access-Control-Expose-Headers: Content-Disposition`) no CORS.
+- **`GET /cargos`** passa a trazer `valorPosto` e `remuneracao` (`null` para quem não vê) e fica liberado para **Admin, Fiscalização e Preposta** (a Preposta recebe `null`).
+- **Valores por cargo:** tela própria `/cargos` (menu para Admin e Fiscalização), **não** uma aba de Colaboradores, para a Fiscalização não alcançar a lista de colaboradores (CPF).
+- Renomear o botão antigo para "Importar planilha de medição"; o novo é "Importar planilha ATIVOS".
+
+### Valores por cargo (tabela do contrato)
+
+`CargoDto` ganha `valorPosto: number | null` e `remuneracao: number | null`, **só para Admin e Fiscalização** (para os outros vêm `null`; segue `valoresRestritos`). `PUT /cargos/{id}/valores` (só Admin): `{ valorPosto, remuneracao }`, ambos > 0. Sem vigência. Auditado (valor anterior e novo). Os valores são do contrato, não de pessoa. Quem os digita é o Admin (nenhum valor entra em seed, teste ou documento).
+
+### Pacote do dia 28 (Admin, Fiscalização e Preposta)
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/pacote-dia-28?mes=AAAA-MM` | Prévia em JSON (abaixo) |
+| GET | `/pacote-dia-28/relatorio.xlsx?mes=AAAA-MM` | Excel "Planilha Ausências" |
+| GET | `/pacote-dia-28/atestados.pdf?mes=AAAA-MM` | PDF único dos atestados do mês |
+
+**Quais registros entram:** os que **cruzam o mês** (`dataInicio` ≤ último dia e `dataFim` ≥ dia 1), com status `Registrado` ou `Confirmado` (**`Devolvido` fica de fora**). Ordem: nome do colaborador, depois `dataInicio`.
+
+```ts
+interface PacoteDia28Dto {
+  mes: string; periodoApuracao: { inicio: string; fim: string }
+  totalRegistros: number; semDocumento: number
+  itens: { registroId: string; colaboradorId: string; matricula: string | null; cargo: string | null
+           tipoDocumento: string; dataInicio: string; dataFim: string; dias: number
+           substitutoId: string | null; houveCobertura: boolean; temDocumento: boolean }[]
+}
+```
+
+**Excel** (layout fixado na Q36; mesma estrutura do modelo "Planilha Ausências"): aba `Planilha Ausências`; A1 `Posto: MINISTÉRIO DAS CIDADES`, C1 `Enviar DP - até o dia 28`; A2 `Período de apuração: 01/MM/AAAA A DD/MM/AAAA` (do dia 1 ao último dia do mês); linha 3 vazia; **cabeçalho na linha 4:** `Matrícula Ausente`, `Ausente`, `Cargo`, `Motivo`, `Início Lançamento`, `Fim Lançamento`, `Substituto`, `Matrícula Substituto`, `Início Cobertura`, `Fim Cobertura`, `Dias`, `Diferença salarial`; dados a partir da linha 5, **uma linha por registro**. Datas `dd/mm/aaaa` como **data do Excel** (não texto); `Motivo` com o nome legível do tipo de documento. `Início/Fim Cobertura` = o período do registro quando `houveCobertura`, senão vazios. **`Dias` = dias úteis (segunda a sexta) do período dentro do mês × `fracao`** (decidido em 14/12). **Feriados não são descontados nesta entrega** (sem calendário de feriados ainda; registrar como pendência para a M3, que traz o feriado do ponto). A função de contagem fica isolada para trocar depois. **`Diferença salarial` sai vazia** (é do DP). Nenhum arquivo do mês passa de 5.000 linhas.
+
+**PDF:** para cada registro, uma **página de rosto** (colaborador, matrícula, tipo, período, fração) seguida dos documentos (`arquivos`; imagens viram página). **O e-mail da chefia (`arquivoDispensa`) não entra no PDF do dia 28.** Ele só vai ao DP **junto com a medição de faturamento** (PDF da M4). Registro sem documento aparece só com a página de rosto e um aviso "sem documento anexado". Usar o `JuntadorPdf` existente, sem site externo, **sem carregar todos os arquivos na memória ao mesmo tempo**; se passar de 300 MB, 413 com mensagem clara.
+
+**Auditoria:** cada prévia e cada download gravam `{ mes, totalRegistros }` no log, **sem nome nem arquivo**.
+
+### Telas da M2
+Pacote do dia 28 (seletor de mês, prévia em tabela, alerta de registros sem documento, dois botões de download), botão "Importar planilha ATIVOS" em Colaboradores e aba "Valores por cargo" (Admin edita; Fiscalização só vê).
+
 ## 5. Servidor do prédio (pedir à TI quando quase tudo estiver pronto)
 
 - VM Linux com Docker e Docker Compose; 2 vCPU, 4 GB de RAM, 50 GB de disco para os arquivos.
@@ -155,8 +209,10 @@ Tudo auditado, **sem** registrar senha. O comando `redefinir-senha` por linha de
 
 | # | Questão | Situação |
 |---|---|---|
-| Q36 | Colunas da planilha "Ausências" (modelo do relatório do dia 28) | ⏳ O usuário cola o cabeçalho |
-| Q37 | Colunas do Excel do ponto do Tirvu | ⏳ O usuário exporta um e cola o cabeçalho |
-| Q38 | A planilha "Dados Folha Pagamento" | ⏸ Ignorada por ora (10/12): a atual está errada. Virá no formato da folha de pagamento em PDF, só que em planilha. Entra com VA/VT e INSS/FGTS, depois da M4 |
-| Q39 | Com a medição gerada pelo sistema, a Sollo deixa de mandar a dela? (a R19 perde o sentido) | ⏳ Suposição: sim |
-| Q40 | Como o e-mail da chefia é anexado: PDF do e-mail impresso, ou `.msg`/`.eml`? | ⏳ Suposição: PDF ou imagem |
+| Q36 | Colunas da planilha "Ausências" (modelo do relatório do dia 28) | ✅ 11/12. Aba **"Planilha Ausências"**. Linha 1: `Posto: MINISTÉRIO DAS CIDADES` e, na coluna C, `Enviar DP - até o dia 28`. Linha 2: `Período de apuração: 01/MM/AAAA A DD/MM/AAAA`. Linha 3 vazia. **Cabeçalho na linha 4, 12 colunas:** `Matrícula Ausente`, `Ausente`, `Cargo`, `Motivo`, `Início Lançamento`, `Fim Lançamento`, `Substituto`, `Matrícula Substituto`, `Início Cobertura`, `Fim Cobertura`, `Dias`, `Diferença salarial`. Dados a partir da linha 5. A cobertura tem datas próprias (podem diferir do lançamento). A planilha de novembro traz outras abas (ATIVOS, VAGAS, COBERTURAS, Planilha1) que **não** fazem parte do relatório do dia 28. |
+| Q41 | Aba **ATIVOS** do arquivo de ausências: `MAT, NOME, CARGO, ADMISSÃO, SALARIO, CPF` (262 linhas). É a **única fonte conhecida com CPF**; o salário é dado sensível | ✅ 11/12. **Importação "Planilha ATIVOS"** na M2: lê `MAT`, `NOME`, `CARGO`, `ADMISSÃO` e `CPF`; cria/atualiza colaboradores com CPF. **O salário nunca é gravado como dado do colaborador, nem entra em log.** O salário só existe numa **tabela de salário por cargo** (M2), usada na coluna "Diferença salarial" do relatório do dia 28 |
+| Q37 | Colunas do Excel do ponto do Tirvu | ✅ 11/12 (arquivo de uma pessoa, dezembro). Aba única `Planilha1`, **tabela plana**: cabeçalho na linha 1 e **uma linha por dia**, identificação repetida em toda linha; sem totais, mesclagens nem fórmulas. **25 colunas:** `Posto de Serviço`, `Colaborador`, `Matrícula` (número), `Cargo`, `Dia` (SEG…DOM), `Competência` (texto `dd/mm/aaaa` = a data do dia), `Posto do Ponto`, `Jornada` (texto "SIGLA - 08H00 ÀS 17H00"), `Origem`, `Entrada1`, `Saída1`, `Entrada2`, `Saída2`, `Carga`, `Normais`, `Saldo`, `Extra 1`, `% Extra 1`, `Extra 2`, `% Extra 2`, `Extra 3`, `% Extra 3`, `Adicional`, `Total Extra`, `Observações`. Horas em texto `hh:mm` (saldo pode ter sinal `-`). Dia sem escala: `Carga` = "Folga Escala". Dias futuros vêm sem batida (**não são falta**). **Com todos:** segundo o usuário, depois do último dia do mês segue a próxima pessoa em ordem alfabética (não confirmado se o cabeçalho se repete). Importador: mapear por **nome da coluna** (sem acento e sem maiúsculas); chave = Matrícula + Colaborador + Posto; tolerar cabeçalho repetido e linhas em branco. ⏳ **Ainda desconhecido:** como aparecem falta, atestado, abono, feriado, jornada noturna e batida faltante (pedir export de uma pessoa com ocorrências) |
+| Q38 | A planilha "Dados Folha Pagamento" | ⏸ Ignorada por ora (10/12): a atual está errada. **Estrutura lida em 11/12:** aba `Plan1`, A1:S90, 1 linha por colaborador (89), sem blocos, sem datas, sem batidas, sem fórmulas. Colunas: Empresa, Contrato, Posto, Matrícula, Nome, Jornada, H.E, Add. Noturno, VR, VT, Injustificada, Justificada, Intra, Hr Escala, Hr Feriado, Add. Noturno, Atrasos, H.E., Falta. Horas em texto `HH:MM:SS` (Atrasos negativo; H.E. passa de 24h). É um **resumo mensal por pessoa**, não o ponto dia a dia (não serve como Q37). Sem competência, CPF, cargo, salário nem INSS/FGTS; VR e VT vazias. Virá no formato da folha de pagamento em PDF, só que em planilha. Entra com VA/VT e INSS/FGTS, depois da M4 |
+| Q42 | Regra da glosa e do pacote (explicação do usuário, 11/12) | 🟡 Parcial. **Glosa:** só atestado médico e **dois** atestados/declarações de comparecimento em turnos diferentes no mesmo dia geram glosa; **com cobertura não há glosa; sem cobertura há; e a glosa também ocorre quando há dispensa de cobertura** (e-mail da chefia). **A "Diferença salarial" é tratada com o DP da Sollo, não na medição.** Uma declaração de comparecimento só não gera. **Desconto de VA/VT** (pacote do dia 28): é para quem tem atestado médico ou comparecimento (confirmar a regra exata com a preposta). **O cálculo do valor é feito hoje no Excel de faturamento**, não no pacote do dia 28. Os atestados e os dados de cobertura registrados pela preposta durante o mês **já sobem para o faturamento**; a fiscalização só confirma. **Fórmula lida na planilha de medição (11/12, aba única, tabela A1:AD270, 268 postos):** `Total do posto (P) = K×(E/D) − L×(E/D) − M×(E/D/8,8) − N×(E/D/8,8/60) + O×(E/D) + V`, onde E = valor do posto, D = dias do mês de referência (30 em novembro), K = dias faturados, L = falta (dias), M = falta (horas), N = falta (minutos), O = cobertura (dias), V = VT GO. Cada falta é debitada ao valor diário cheio e cada dia de cobertura é creditado ao mesmo valor; **cobertura parcial (O < L) glosa a diferença**; **dispensa de cobertura deixa O vazio e o dia é glosado**. Horas de falta usam jornada de **8,8 h**. Valores por cargo: um par fixo (posto, remuneração) por cargo (8 cargos). Demissão: K continua cheio e os dias pós-saída entram como falta. Provisões (Z–AD) são percentuais sobre `Y = F/K×(K−L)`. Descontos de VA/VT (U, W) estão vazios. ⏳ Falta: as dúvidas que a preposta vai responder |
+| Q39 | Com a medição gerada pelo sistema, a Sollo deixa de mandar a dela? (a R19 perde o sentido) | ✅ 11/12 (resposta final). **Sim: a Sollo deixa de mandar a planilha de medição.** A preposta (funcionária da Sollo) registra atestados e coberturas no sistema e sobe o Excel do ponto; os dados vão direto para a aba de **Competências**, onde a fiscalização só verifica e confirma. O sistema **gera** a planilha de medição (M4) e é ela que serve ao faturamento. A R19 (comparação com a planilha da Sollo) deixa de existir como conferência de entrada; passa a ser auditoria interna do que o sistema calculou. (Substitui a resposta anterior do mesmo dia) |
+| Q40 | Como o e-mail da chefia é anexado: PDF do e-mail impresso, ou `.msg`/`.eml`? | ✅ 11/12. **PDF** quando a chefia nega a cobertura; a preposta pode anexar **imagem** (PDF, JPG ou PNG, como já está) |

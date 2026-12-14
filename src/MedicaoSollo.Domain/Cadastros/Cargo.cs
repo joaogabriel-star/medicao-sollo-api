@@ -41,6 +41,27 @@ public sealed class Cargo : EntidadeBase
 
     public IReadOnlyCollection<ValorCargo> Valores => _valores;
 
+    /// <summary>
+    /// Valor do posto pela tabela do contrato (docs/04 seção 4-B, M2): sem vigência, digitado pelo Admin. Nulo até ser
+    /// informado. Independe do histórico <see cref="Valores"/>, que é do fluxo antigo de conferência.
+    /// </summary>
+    public decimal? ValorPostoContrato { get; private set; }
+
+    /// <summary>Remuneração pela tabela do contrato (docs/04 seção 4-B, M2). Valor do cargo, nunca de pessoa.</summary>
+    public decimal? RemuneracaoContrato { get; private set; }
+
+    /// <summary>Substitui os dois valores da tabela do contrato. Os dois são obrigatórios e maiores que zero.</summary>
+    public void DefinirValoresContrato(decimal valorPosto, decimal remuneracao)
+    {
+        if (valorPosto <= 0m || remuneracao <= 0m)
+        {
+            throw new ExcecaoDominio("O valor do posto e a remuneração devem ser maiores que zero.");
+        }
+
+        ValorPostoContrato = valorPosto;
+        RemuneracaoContrato = remuneracao;
+    }
+
     /// <summary>Verdadeiro se o texto lido (planilha ou ponto) corresponde a este cargo.</summary>
     public bool Corresponde(string? nomeLido)
     {
