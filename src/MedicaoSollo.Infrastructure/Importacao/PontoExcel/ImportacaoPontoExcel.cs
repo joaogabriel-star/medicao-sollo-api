@@ -1,0 +1,164 @@
+using MedicaoSollo.Domain.Cadastros;
+using MedicaoSollo.Domain.Comum;
+using MedicaoSollo.Domain.PontoExcel;
+
+namespace MedicaoSollo.Infrastructure.Importacao.PontoExcel;
+
+/// <summary>Códigos de <c>rejeitadas[].motivo</c> da importação do ponto (docs/04 4-D).</summary>
+public static class MotivosRejeicaoPonto
+{
+    /// <summary>Do contrato: data fora do <c>mes</c> informado.</summary>
+    public const string DataForaDoMes = "DATA_FORA_DO_MES";
+
+    /// <summary>Do contrato: o mesmo colaborador e a mesma data de novo (vale a primeira linha).</summary>
+    public const string DiaRepetido = "DIA_REPETIDO";
+
+    /// <summary>Proposto no passo 0: <c>Competência</c> vazia ou que não é data.</summary>
+    public const string DataInvalida = "DATA_INVALIDA";
+
+    /// <summary>Proposto no passo 0: coluna de hora (fora a <c>Carga</c>) que não é hora. Nunca vira "sem batida" (D2).</summary>
+    public const string HoraInvalida = "HORA_INVALIDA";
+}
+
+public sealed record NaoVinculadoPonto(string? Matricula, string? Nome);
+
+public sealed record LinhaRejeitadaPonto(int Linha, string Motivo);
+
+public sealed record DiaImportadoPonto(Guid ColaboradorId, DadosDiaPontoExcel Dados);
+
+/// <summary>Texto da <c>Carga</c> (o primeiro visto, bruto) e em quantos dias aceitos ele aparece.</summary>
+public sealed record TextoCargaContado(string Texto, int Quantidade);
+
+public sealed record ResultadoImportacaoPonto(
+    IReadOnlyList<DiaImportadoPonto> Dias,
+    IReadOnlyList<Guid> Colaboradores,
+    DateOnly? DataCorte,
+    IReadOnlyList<NaoVinculadoPonto> NaoVinculados,
+    IReadOnlyList<LinhaRejeitadaPonto> Rejeitadas,
+    IReadOnlyList<TextoCargaContado> TextosCarga);
+
+/// <summary>
+/// docs/04 4-D: regra pura da importação. Por linha, na ordem do arquivo:
+/// <list type="number">
+/// <item>Vínculo: pela matrícula (atual ou antiga; só dígitos comparam sem os zeros à esquerda, porque a célula numérica
+/// os perde); sem resultado único, pelo nome normalizado (<see cref="Colaborador.TemNome"/>). Sem ninguém, ou com mais
+/// de um candidato: <c>naoVinculados</c> (uma vez por matrícula + nome), e a linha não é gravada. Nunca cria colaborador.</item>
+/// <item><c>DATA_INVALIDA</c> → <c>DATA_FORA_DO_MES</c> → <c>HORA_INVALIDA</c> → <c>DIA_REPETIDO</c> (vale a primeira).</item>
+/// </list>
+/// <c>dataCorte</c> = a maior data aceita com alguma batida (null sem nenhuma). <see cref="ResultadoImportacaoPonto.Colaboradores"/>
+/// = vinculados com pelo menos um dia aceito: só os dias deles são substituídos na reimportação.
+/// </summary>
+public static class ImportacaoPontoExcel
+{
+    public static ResultadoImportacaoPonto Aplicar(
+        IReadOnlyList<LinhaPontoExcel> linhas, IReadOnlyCollection<Colaborador> colaboradores, MesCompetencia mes)
+    {
+        var porMatricula = colaboradores
+            .SelectMany(c => c.Matriculas.Select(m => (Chave: ChaveMatricula(m), Colaborador: c)))
+            .Where(x => x.Chave.Length > 0)
+            .GroupBy(x => x.Chave)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Colaborador).Distinct().ToList());
+        var cache = new Dictionary<(string?, string?), Colaborador?>();
+
+        Colaborador? Vincular(LinhaPontoExcel linha)
+        {
+            var chave = (linha.Matricula, linha.Nome);
+            if (cache.TryGetValue(chave, out var achado))
+            {
+                return achado;
+            }
+
+            achado = null;
+            if (linha.Matricula is { } matricula
+                && porMatricula.TryGetValue(ChaveMatricula(matricula), out var candidatos) && candidatos.Count == 1)
+            {
+                achado = candidatos[0];
+            }
+            else if (linha.Nome is { } nome)
+            {
+                var pelosNomes = colaboradores.Where(c => c.TemNome(nome)).Take(2).ToList();
+                achado = pelosNomes.Count == 1 ? pelosNomes[0] : null;
+            }
+
+            cache[chave] = achado;
+            return achado;
+        }
+
+        var dias = new List<DiaImportadoPonto>();
+        var naoVinculados = new List<NaoVinculadoPonto>();
+        var rejeitadas = new List<LinhaRejeitadaPonto>();
+        var vistos = new HashSet<(Guid, DateOnly)>();
+
+        foreach (var linha in linhas)
+        {
+            var colaborador = Vincular(linha);
+            if (colaborador is null)
+            {
+                var nv = new NaoVinculadoPonto(linha.Matricula, linha.Nome);
+                if (!naoVinculados.Contains(nv))
+                {
+                    naoVinculados.Add(nv);
+                }
+
+                continue;
+            }
+
+            string? motivo = null;
+            if (linha.Data is not { } data)
+            {
+                motivo = MotivosRejeicaoPonto.DataInvalida;
+                data = default;
+            }
+            else if (data < mes.PrimeiroDia || data > mes.UltimoDia)
+            {
+                motivo = MotivosRejeicaoPonto.DataForaDoMes;
+            }
+            else if (linha.HoraIlegivel)
+            {
+                motivo = MotivosRejeicaoPonto.HoraInvalida;
+            }
+            else if (!vistos.Add((colaborador.Id, data)))
+            {
+                motivo = MotivosRejeicaoPonto.DiaRepetido;
+            }
+
+            if (motivo is not null)
+            {
+                rejeitadas.Add(new LinhaRejeitadaPonto(linha.Linha, motivo));
+                continue;
+            }
+
+            dias.Add(new DiaImportadoPonto(colaborador.Id, linha.Dados(data)));
+        }
+
+        var dataCorte = dias.Where(d => d.Dados.TemBatida).Select(d => (DateOnly?)d.Dados.Data).DefaultIfEmpty(null).Max();
+        var textos = dias
+            .Where(d => d.Dados.CargaTexto is not null)
+            .GroupBy(d => TextoNormalizado.Normalizar(d.Dados.CargaTexto))
+            .Select(g => new TextoCargaContado(g.First().Dados.CargaTexto!, g.Count()))
+            .OrderByDescending(t => t.Quantidade)
+            .ThenBy(t => t.Texto, StringComparer.Ordinal)
+            .ToList();
+
+        return new ResultadoImportacaoPonto(
+            dias,
+            dias.Select(d => d.ColaboradorId).Distinct().ToList(),
+            dataCorte,
+            naoVinculados,
+            rejeitadas,
+            textos);
+    }
+
+    /// <summary>"0123" e "123" são a mesma matrícula (a célula numérica perde o zero); texto compara sem caixa nem espaços.</summary>
+    public static string ChaveMatricula(string? matricula)
+    {
+        var limpa = TextoNormalizado.Normalizar(matricula).Replace(" ", string.Empty);
+        if (limpa.Length > 0 && limpa.All(char.IsAsciiDigit))
+        {
+            var semZeros = limpa.TrimStart('0');
+            return semZeros.Length == 0 ? "0" : semZeros;
+        }
+
+        return limpa;
+    }
+}

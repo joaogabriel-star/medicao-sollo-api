@@ -1934,6 +1934,157 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.ToTable("pendencia_interacao");
                 });
 
+            modelBuilder.Entity("MedicaoSollo.Domain.PontoExcel.DiaPontoExcel", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int?>("CargaMinutos")
+                        .HasColumnType("integer")
+                        .HasColumnName("carga_minutos");
+
+                    b.Property<string>("CargaTexto")
+                        .HasColumnType("text")
+                        .HasColumnName("carga_texto");
+
+                    b.Property<Guid>("ColaboradorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("colaborador_id");
+
+                    b.Property<Guid>("ContratoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contrato_id");
+
+                    b.Property<DateOnly>("Data")
+                        .HasColumnType("date")
+                        .HasColumnName("data");
+
+                    b.Property<int?>("Entrada1")
+                        .HasColumnType("integer")
+                        .HasColumnName("entrada1");
+
+                    b.Property<int?>("Entrada2")
+                        .HasColumnType("integer")
+                        .HasColumnName("entrada2");
+
+                    b.Property<Guid>("ImportacaoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("importacao_id");
+
+                    b.Property<string>("Jornada")
+                        .HasColumnType("text")
+                        .HasColumnName("jornada");
+
+                    b.Property<int?>("NormaisMinutos")
+                        .HasColumnType("integer")
+                        .HasColumnName("normais_minutos");
+
+                    b.Property<string>("Observacao")
+                        .HasColumnType("text")
+                        .HasColumnName("observacao");
+
+                    b.Property<string>("Origem")
+                        .HasColumnType("text")
+                        .HasColumnName("origem");
+
+                    b.Property<int?>("Saida1")
+                        .HasColumnType("integer")
+                        .HasColumnName("saida1");
+
+                    b.Property<int?>("Saida2")
+                        .HasColumnType("integer")
+                        .HasColumnName("saida2");
+
+                    b.Property<int?>("SaldoMinutos")
+                        .HasColumnType("integer")
+                        .HasColumnName("saldo_minutos");
+
+                    b.Property<int?>("TotalExtraMinutos")
+                        .HasColumnType("integer")
+                        .HasColumnName("total_extra_minutos");
+
+                    b.HasKey("Id")
+                        .HasName("pk_dia_ponto_excel");
+
+                    b.HasIndex("ImportacaoId")
+                        .HasDatabaseName("ix_dia_ponto_excel_importacao_id");
+
+                    b.HasIndex("ColaboradorId", "Data")
+                        .IsUnique()
+                        .HasDatabaseName("ix_dia_ponto_excel_colaborador_id_data");
+
+                    b.HasIndex("ContratoId", "Data")
+                        .HasDatabaseName("ix_dia_ponto_excel_contrato_id_data");
+
+                    b.ToTable("dia_ponto_excel");
+                });
+
+            modelBuilder.Entity("MedicaoSollo.Domain.PontoExcel.ImportacaoPonto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Colaboradores")
+                        .HasColumnType("integer")
+                        .HasColumnName("colaboradores");
+
+                    b.Property<Guid>("ContratoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contrato_id");
+
+                    b.Property<DateOnly?>("DataCorte")
+                        .HasColumnType("date")
+                        .HasColumnName("data_corte");
+
+                    b.Property<int>("Dias")
+                        .HasColumnType("integer")
+                        .HasColumnName("dias");
+
+                    b.Property<DateTimeOffset>("ImportadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("importado_em");
+
+                    b.Property<Guid>("ImportadoPorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("importado_por_id");
+
+                    b.Property<DateOnly>("Mes")
+                        .HasColumnType("date")
+                        .HasColumnName("mes");
+
+                    b.Property<int>("NaoReconhecidas")
+                        .HasColumnType("integer")
+                        .HasColumnName("nao_reconhecidas");
+
+                    b.Property<int>("NaoVinculados")
+                        .HasColumnType("integer")
+                        .HasColumnName("nao_vinculados");
+
+                    b.Property<int>("Rejeitadas")
+                        .HasColumnType("integer")
+                        .HasColumnName("rejeitadas");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("sha256")
+                        .IsFixedLength();
+
+                    b.HasKey("Id")
+                        .HasName("pk_importacao_ponto");
+
+                    b.HasIndex("ImportadoPorId")
+                        .HasDatabaseName("ix_importacao_ponto_importado_por_id");
+
+                    b.HasIndex("ContratoId", "Mes")
+                        .HasDatabaseName("ix_importacao_ponto_contrato_id_mes");
+
+                    b.ToTable("importacao_ponto");
+                });
+
             modelBuilder.Entity("MedicaoSollo.Domain.Usuarios.Usuario", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2527,6 +2678,47 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_pendencia_interacao_pendencia_pendencia_id");
+                });
+
+            modelBuilder.Entity("MedicaoSollo.Domain.PontoExcel.DiaPontoExcel", b =>
+                {
+                    b.HasOne("MedicaoSollo.Domain.Cadastros.Colaborador", null)
+                        .WithMany()
+                        .HasForeignKey("ColaboradorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dia_ponto_excel_colaborador_colaborador_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Contratos.Contrato", null)
+                        .WithMany()
+                        .HasForeignKey("ContratoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dia_ponto_excel_contrato_contrato_id");
+
+                    b.HasOne("MedicaoSollo.Domain.PontoExcel.ImportacaoPonto", null)
+                        .WithMany()
+                        .HasForeignKey("ImportacaoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dia_ponto_excel_importacao_ponto_importacao_id");
+                });
+
+            modelBuilder.Entity("MedicaoSollo.Domain.PontoExcel.ImportacaoPonto", b =>
+                {
+                    b.HasOne("MedicaoSollo.Domain.Contratos.Contrato", null)
+                        .WithMany()
+                        .HasForeignKey("ContratoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_importacao_ponto_contrato_contrato_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("ImportadoPorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_importacao_ponto_usuario_importado_por_id");
                 });
 
             modelBuilder.Entity("MedicaoSollo.Domain.Usuarios.UsuarioContrato", b =>

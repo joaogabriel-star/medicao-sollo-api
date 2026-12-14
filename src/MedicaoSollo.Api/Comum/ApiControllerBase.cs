@@ -1,3 +1,4 @@
+using MedicaoSollo.Api.Arquivos;
 using MedicaoSollo.Api.Auditoria;
 using MedicaoSollo.Api.Autenticacao;
 using MedicaoSollo.Domain.Contratos;
@@ -77,6 +78,57 @@ public abstract class ApiControllerBase : ControllerBase
         }
 
         return ValidationProblem(ModelState);
+    }
+
+    /// <summary>
+    /// Validação comum das importações de planilha (ATIVOS, cadastro, ponto): 400 (sem arquivo, extensão, conteúdo que
+    /// não é .xlsx) → 413 → 422 (usuário com mais de um contrato). Devolve o conteúdo em memória, na posição 0.
+    /// Mensagens citam só a extensão, nunca o nome do arquivo.
+    /// </summary>
+    protected async Task<(MemoryStream? Conteudo, ActionResult? Problema)> LerPlanilhaEnviadaAsync(IFormFile? arquivo, CancellationToken ct)
+    {
+        if (arquivo is null || arquivo.Length == 0)
+        {
+            return (null, ErroDeValidacao([("arquivo", "Envie a planilha (.xlsx) no campo 'arquivo'.")]));
+        }
+
+        var extensao = Path.GetExtension(arquivo.FileName).ToLowerInvariant();
+        if (extensao != ".xlsx")
+        {
+            return (null, ErroDeValidacao([("arquivo", $"Extensão '{extensao}' não aceita aqui. Use: .xlsx.")]));
+        }
+
+        if (arquivo.Length > RegrasUpload.LimitePlanilha)
+        {
+            return (null, Problem(
+                statusCode: StatusCodes.Status413PayloadTooLarge,
+                title: "Arquivo grande demais",
+                detail: $"O limite para a planilha é de {RegrasUpload.LimitePlanilha / RegrasUpload.Megabyte} MB."));
+        }
+
+        var conteudo = new MemoryStream((int)arquivo.Length);
+        await using (var leitura = arquivo.OpenReadStream())
+        {
+            await leitura.CopyToAsync(conteudo, ct);
+        }
+
+        if (!RegrasUpload.AssinaturaConfere(extensao, conteudo.GetBuffer().AsSpan(0, (int)Math.Min(conteudo.Length, RegrasUpload.BytesCabecalho))))
+        {
+            await conteudo.DisposeAsync();
+            return (null, ErroDeValidacao([("arquivo", "O conteúdo não corresponde a um arquivo .xlsx.")]));
+        }
+
+        if (ContratoIdsUsuario.Count != 1)
+        {
+            await conteudo.DisposeAsync();
+            return (null, Problem(
+                statusCode: StatusCodes.Status422UnprocessableEntity,
+                title: "Regra de negócio violada",
+                detail: "A importação vale para um contrato só, e o usuário tem acesso a mais de um."));
+        }
+
+        conteudo.Position = 0;
+        return (conteudo, null);
     }
 
     /// <summary>Informa ao filtro de auditoria o id de uma entidade recém-criada.</summary>

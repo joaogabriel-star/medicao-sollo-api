@@ -18,6 +18,9 @@ public static class IndicesUnicos
     /// <summary>O e-mail do usuário é único (D35, POST /usuarios).</summary>
     public const string EmailUsuario = "ix_usuario_email";
 
+    /// <summary>Um dia do Excel do ponto por colaborador e data (docs/04 4-D; duas importações ao mesmo tempo = 409).</summary>
+    public const string DiaPontoExcel = "ix_dia_ponto_excel_colaborador_id_data";
+
     /// <summary>O <see cref="DbUpdateException"/> veio da violação do índice único <paramref name="indice"/>.</summary>
     public static bool Violou(DbUpdateException erro, string indice) =>
         erro.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg &&

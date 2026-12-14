@@ -422,6 +422,27 @@ tests/MedicaoSollo.Tests/
   `cobertura.arquivoPonto` (`ArquivoRegistroDto`) só no `houve: true`. Prévia: `pontoCoberturaPendente` = cobertura sem
   ponto. Download e acesso iguais aos demais arquivos do registro. Teste: `Ponto_da_cobertura` (colaboradores 10-x).
 
+## M3-a (docs/04 seção 4-D): branch `feat/m3a-ponto`
+
+- Excel do ponto de todos os colaboradores do mês (Q37). Entidades em `Domain/PontoExcel/`: `ImportacaoPonto`
+  (mês = 1º dia, `dataCorte`, SHA-256, contagens; o arquivo NÃO é guardado) e `DiaPontoExcel` (não confundir com o
+  `DiaPonto` do PDF): batidas e durações em minutos, `CargaTexto` e `Observacao` brutos (só sem espaços nas pontas;
+  colunas `text`, sem limite), `ImportacaoId` de quem gravou. Índice único (colaborador, data) =
+  `IndicesUnicos.DiaPontoExcel` (corrida = 409). Migration `AdicionaPontoExcel`.
+- `LeitorPontoExcel` (puro): primeira aba, cabeçalho nas 20 primeiras linhas pelos títulos normalizados
+  (`LeitorAtivos.NormalizarTitulo`); faltando `Colaborador`, `Matrícula`, `Competência` ou `Carga` → 400. Pula linha em
+  branco e cabeçalho repetido. Data: texto dd/mm/aaaa ou do Excel. Hora: `hh:mm` com sinal, fração do dia, célula de
+  hora. `Carga` que não é hora vira `CargaTexto`; outra coluna de hora ilegível marca a linha.
+- `ImportacaoPontoExcel` (puro): vínculo pela matrícula (`ChaveMatricula`: só dígitos sem zeros à esquerda) e depois
+  pelo nome (`TemNome`); ambíguo = não vinculado; `naoVinculados` sem repetição; rejeições `DATA_INVALIDA` →
+  `DATA_FORA_DO_MES` → `HORA_INVALIDA` → `DIA_REPETIDO` (as duas primeiras do meio são do contrato; `DATA_INVALIDA` e
+  `HORA_INVALIDA` foram propostas no passo 0). `dataCorte` = maior data aceita com batida.
+- `POST /ponto/importar` (A P, `PontoController`): 400 (mes, arquivo, colunas) → 413 → 422 (mais de um contrato,
+  `LerPlanilhaEnviadaAsync` da base) → 409. Numa transação: `ExecuteDelete` dos dias do mês dos colaboradores com dia
+  aceito, `AddRange` e um `SaveChanges` (lote). Log só `{ mes, colaboradores, dias }`.
+- Testes: `LeitorPontoExcelTests`, `ImportacaoPontoExcelTests` (puros, `PlanilhaPonto` gera o .xlsx),
+  `PontoImportacaoApiTests` (meses 2078, CPFs `820nn000k`).
+
 ## Pendências (etapa 3a, passo 5)
 
 - Código em `Infrastructure/Conferencia/Regras/`: uma classe pequena por regra (ou grupo), que devolve `PendenciaGerada`;
