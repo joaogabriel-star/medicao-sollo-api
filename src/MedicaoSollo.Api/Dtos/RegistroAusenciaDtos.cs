@@ -35,14 +35,24 @@ public sealed record PessoaRefDto(Guid Id, string Nome);
 
 public sealed record DispensaRegistroDto(Guid ArquivoId);
 
+/// <summary>docs/04 4-C: quem cobriu sem estar na lista de colaboradores.</summary>
+public sealed record SubstitutoExternoDto(string Nome, string? Funcao);
+
 /// <summary>
-/// docs/04: <c>{ houve: true, substituto: { id, nome } }</c> ou <c>{ houve: false, dispensa: { arquivoId } | null }</c>.
-/// O conversor escreve só o campo do caso (o outro não aparece no JSON).
+/// docs/04: <c>{ houve: true, substituto: { id, nome } | null, substitutoExterno: { nome, funcao } | null }</c> ou
+/// <c>{ houve: false, dispensa: { arquivoId } | null }</c>. O conversor escreve só os campos do caso. 4-C (14/12):
+/// <c>substitutoExterno</c> só entra no caso <c>houve: true</c>, para o JSON do <c>houve: false</c> ficar igual ao de antes.
 /// </summary>
 [JsonConverter(typeof(ConversorCoberturaRegistro))]
-public sealed record CoberturaRegistroDto(bool Houve, PessoaRefDto? Substituto, DispensaRegistroDto? Dispensa)
+public sealed record CoberturaRegistroDto(
+    bool Houve,
+    PessoaRefDto? Substituto,
+    DispensaRegistroDto? Dispensa,
+    SubstitutoExternoDto? SubstitutoExterno = null)
 {
     public static CoberturaRegistroDto Com(PessoaRefDto substituto) => new(true, substituto, null);
+
+    public static CoberturaRegistroDto Externo(SubstitutoExternoDto externo) => new(true, null, null, externo);
 
     public static CoberturaRegistroDto Sem(DispensaRegistroDto? dispensa) => new(false, null, dispensa);
 }
@@ -56,8 +66,11 @@ public sealed class ConversorCoberturaRegistro : JsonConverter<CoberturaRegistro
         var houve = Propriedade(raiz, "houve") is { ValueKind: JsonValueKind.True };
         if (houve)
         {
-            var substituto = Propriedade(raiz, "substituto")?.Deserialize<PessoaRefDto>(options);
-            return new CoberturaRegistroDto(true, substituto, null);
+            var substituto = Propriedade(raiz, "substituto") is { ValueKind: JsonValueKind.Object } s ? s.Deserialize<PessoaRefDto>(options) : null;
+            var externo = Propriedade(raiz, "substitutoExterno") is { ValueKind: JsonValueKind.Object } e
+                ? e.Deserialize<SubstitutoExternoDto>(options)
+                : null;
+            return new CoberturaRegistroDto(true, substituto, null, externo);
         }
 
         var dispensa = Propriedade(raiz, "dispensa") is { ValueKind: JsonValueKind.Object } d ? d.Deserialize<DispensaRegistroDto>(options) : null;
@@ -72,6 +85,8 @@ public sealed class ConversorCoberturaRegistro : JsonConverter<CoberturaRegistro
         {
             writer.WritePropertyName(Nome("substituto", options));
             JsonSerializer.Serialize(writer, value.Substituto, options);
+            writer.WritePropertyName(Nome("substitutoExterno", options));
+            JsonSerializer.Serialize(writer, value.SubstitutoExterno, options);
         }
         else
         {

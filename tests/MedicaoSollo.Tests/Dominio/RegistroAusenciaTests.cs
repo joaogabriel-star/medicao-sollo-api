@@ -53,6 +53,72 @@ public class RegistroAusenciaTests
         Campos(Dados(houve: true, substituto: Titular)).ShouldBe(["substitutoId"]);
     }
 
+    private static DadosRegistroAusencia Externo(string? nome, string? funcao = null, Guid? substituto = null, bool houve = true) =>
+        Dados(houve: houve, substituto: substituto) with { SubstitutoNome = nome, SubstitutoFuncao = funcao };
+
+    [Fact]
+    public void Cobertura_por_quem_nao_esta_na_lista()
+    {
+        // docs/04 4-C: substitutoNome no lugar do substitutoId, com função opcional.
+        Campos(Externo("Pessoa Externa Ficticia")).ShouldBeEmpty();
+        Campos(Externo("Pessoa Externa Ficticia", "Recepcionista")).ShouldBeEmpty();
+
+        // Nenhum dos dois, ou só espaços, com cobertura: 400.
+        Campos(Externo(null)).ShouldBe(["substitutoId"]);
+        Campos(Externo("   ")).ShouldBe(["substitutoId"]);
+
+        // Os dois juntos: 400 (com ou sem cobertura).
+        Campos(Externo("Pessoa Externa Ficticia", substituto: Guid.NewGuid())).ShouldBe(["substitutoNome"]);
+        Campos(Externo("Pessoa Externa Ficticia", substituto: Guid.NewGuid(), houve: false)).ShouldBe(["substitutoNome"]);
+    }
+
+    [Fact]
+    public void Nome_e_funcao_do_substituto_externo_tem_limite()
+    {
+        RegrasRegistroAusencia.TamanhoSubstitutoNome.ShouldBe(120);
+        RegrasRegistroAusencia.TamanhoSubstitutoFuncao.ShouldBe(80);
+        RegrasRegistroAusencia.TamanhoColunaSubstitutoNome.ShouldBeGreaterThanOrEqualTo(RegrasRegistroAusencia.TamanhoSubstitutoNome);
+        RegrasRegistroAusencia.TamanhoColunaSubstitutoFuncao.ShouldBeGreaterThanOrEqualTo(RegrasRegistroAusencia.TamanhoSubstitutoFuncao);
+
+        Campos(Externo(new string('n', 120), new string('f', 80))).ShouldBeEmpty();
+        Campos(Externo(new string('n', 121))).ShouldBe(["substitutoNome"]);
+        Campos(Externo("Pessoa Externa Ficticia", new string('f', 81))).ShouldBe(["substitutoFuncao"]);
+    }
+
+    [Fact]
+    public void Funcao_so_vale_com_o_nome()
+    {
+        Campos(Externo(null, "Recepcionista", substituto: Guid.NewGuid())).ShouldBe(["substitutoFuncao"]);
+        Campos(Externo(null, "Recepcionista", houve: false)).ShouldBe(["substitutoFuncao"]);
+    }
+
+    [Fact]
+    public void Registro_guarda_o_externo_limpo_e_o_tira_quando_nao_vale_mais()
+    {
+        var registro = new RegistroAusencia(Guid.NewGuid(), Titular, Externo("  Pessoa Externa Ficticia ", " Recepcionista "),
+            Guid.NewGuid(), DateTimeOffset.UtcNow);
+        registro.SubstitutoId.ShouldBeNull();
+        registro.SubstitutoNome.ShouldBe("Pessoa Externa Ficticia");
+        registro.SubstitutoFuncao.ShouldBe("Recepcionista");
+
+        // Troca para um colaborador da lista: o externo sai.
+        var colega = Guid.NewGuid();
+        registro.Atualizar(Dados(houve: true, substituto: colega), Guid.NewGuid(), DateTimeOffset.UtcNow);
+        registro.SubstitutoId.ShouldBe(colega);
+        registro.SubstitutoNome.ShouldBeNull();
+        registro.SubstitutoFuncao.ShouldBeNull();
+
+        // Sem cobertura, o nome digitado é ignorado (como o substitutoId).
+        registro.Atualizar(Externo("Pessoa Externa Ficticia", houve: false), Guid.NewGuid(), DateTimeOffset.UtcNow);
+        registro.HouveCobertura.ShouldBeFalse();
+        registro.SubstitutoId.ShouldBeNull();
+        registro.SubstitutoNome.ShouldBeNull();
+
+        // Função vazia vira null.
+        registro.Atualizar(Externo("Pessoa Externa Ficticia", "  "), Guid.NewGuid(), DateTimeOffset.UtcNow);
+        registro.SubstitutoFuncao.ShouldBeNull();
+    }
+
     [Fact]
     public void Observacao_tem_limite()
     {

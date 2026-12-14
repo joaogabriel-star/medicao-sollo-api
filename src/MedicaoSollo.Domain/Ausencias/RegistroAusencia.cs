@@ -62,6 +62,16 @@ public sealed class RegistroAusencia : EntidadeBase
     public TipoDocumentoAusencia TipoDocumento { get; private set; }
     public bool HouveCobertura { get; private set; }
     public Guid? SubstitutoId { get; private set; }
+
+    /// <summary>
+    /// docs/04 4-C (14/12): quem cobriu e NÃO é colaborador da lista (aba "COBERTURAS"). Exclusivo com
+    /// <see cref="SubstitutoId"/>. Dado pessoal: nunca vai para log.
+    /// </summary>
+    public string? SubstitutoNome { get; private set; }
+
+    /// <summary>Opcional; só existe com <see cref="SubstitutoNome"/>.</summary>
+    public string? SubstitutoFuncao { get; private set; }
+
     public string? Observacao { get; private set; }
     public StatusRegistroAusencia Status { get; private set; }
 
@@ -113,11 +123,19 @@ public sealed class RegistroAusencia : EntidadeBase
         TipoDocumento = dados.TipoDocumento;
         HouveCobertura = dados.HouveCobertura;
         SubstitutoId = dados.HouveCobertura ? dados.SubstitutoId : null;
-        Observacao = string.IsNullOrWhiteSpace(dados.Observacao) ? null : dados.Observacao.Trim();
+        var externo = dados.HouveCobertura && SubstitutoId is null;
+        SubstitutoNome = externo ? Limpo(dados.SubstitutoNome) : null;
+        SubstitutoFuncao = externo ? Limpo(dados.SubstitutoFuncao) : null;
+        Observacao = Limpo(dados.Observacao);
     }
+
+    private static string? Limpo(string? texto) => string.IsNullOrWhiteSpace(texto) ? null : texto.Trim();
 }
 
-/// <summary>O que o POST e o PUT informam (o colaborador não muda no PUT).</summary>
+/// <summary>
+/// O que o POST e o PUT informam (o colaborador não muda no PUT). <see cref="SubstitutoNome"/> e
+/// <see cref="SubstitutoFuncao"/> (docs/04 4-C) têm padrão null: quem não os informa continua como antes.
+/// </summary>
 public sealed record DadosRegistroAusencia(
     DateOnly DataInicio,
     DateOnly DataFim,
@@ -125,7 +143,9 @@ public sealed record DadosRegistroAusencia(
     TipoDocumentoAusencia TipoDocumento,
     bool HouveCobertura,
     Guid? SubstitutoId,
-    string? Observacao);
+    string? Observacao,
+    string? SubstitutoNome = null,
+    string? SubstitutoFuncao = null);
 
 /// <summary>Regras puras do registro de ausência (docs/04 seção 4).</summary>
 public static class RegrasRegistroAusencia
@@ -139,9 +159,20 @@ public static class RegrasRegistroAusencia
     /// </summary>
     public const int TamanhoColunaObservacao = 2000;
 
+    /// <summary>Limites do docs/04 4-C (14/12).</summary>
+    public const int TamanhoSubstitutoNome = 120;
+
+    public const int TamanhoSubstitutoFuncao = 80;
+
+    /// <summary>Colunas maiores que a validação, como na observação: baixar o limite não pede migration.</summary>
+    public const int TamanhoColunaSubstitutoNome = 200;
+
+    public const int TamanhoColunaSubstitutoFuncao = 120;
+
     /// <summary>
     /// Os 400 do contrato, na ordem: datas invertidas, fração inválida, meio período com mais de um dia, cobertura sem
-    /// substituto, substituto = titular; e observação longa demais. Mensagens sem nome nem CPF.
+    /// substituto (nem <c>substitutoId</c> nem <c>substitutoNome</c>), os dois juntos, substituto = titular, tamanhos do
+    /// nome e da função, função sem nome; e observação longa demais. Mensagens sem nome nem CPF.
     /// </summary>
     public static List<(string Campo, string Mensagem)> Validar(DadosRegistroAusencia dados, Guid colaboradorId)
     {
@@ -160,13 +191,33 @@ public static class RegrasRegistroAusencia
             erros.Add(("fracao", "Meio período vale para um dia só: a data final precisa ser igual à inicial."));
         }
 
-        if (dados.HouveCobertura && dados.SubstitutoId is null)
+        var temNome = !string.IsNullOrWhiteSpace(dados.SubstitutoNome);
+        var temFuncao = !string.IsNullOrWhiteSpace(dados.SubstitutoFuncao);
+        if (dados.HouveCobertura && dados.SubstitutoId is null && !temNome)
         {
-            erros.Add(("substitutoId", "Informe quem cobriu."));
+            erros.Add(("substitutoId", "Informe quem cobriu: um colaborador (substitutoId) ou o nome de quem não está na lista (substitutoNome)."));
+        }
+        else if (dados.SubstitutoId is not null && temNome)
+        {
+            erros.Add(("substitutoNome", "Informe só um: substitutoId (colaborador da lista) ou substitutoNome (quem não está na lista)."));
         }
         else if (dados.HouveCobertura && dados.SubstitutoId == colaboradorId)
         {
             erros.Add(("substitutoId", "O substituto não pode ser o próprio colaborador ausente."));
+        }
+
+        if (temNome && dados.SubstitutoNome!.Trim().Length > TamanhoSubstitutoNome)
+        {
+            erros.Add(("substitutoNome", $"Use até {TamanhoSubstitutoNome} caracteres no nome de quem cobriu."));
+        }
+
+        if (temFuncao && !temNome)
+        {
+            erros.Add(("substitutoFuncao", "A função só vale com substitutoNome."));
+        }
+        else if (temFuncao && dados.SubstitutoFuncao!.Trim().Length > TamanhoSubstitutoFuncao)
+        {
+            erros.Add(("substitutoFuncao", $"Use até {TamanhoSubstitutoFuncao} caracteres na função."));
         }
 
         if (dados.Observacao is { } observacao && observacao.Trim().Length > TamanhoObservacao)

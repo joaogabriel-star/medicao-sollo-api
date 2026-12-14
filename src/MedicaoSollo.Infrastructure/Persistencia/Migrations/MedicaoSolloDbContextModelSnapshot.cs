@@ -170,9 +170,19 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("status");
 
+                    b.Property<string>("SubstitutoFuncao")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("substituto_funcao");
+
                     b.Property<Guid?>("SubstitutoId")
                         .HasColumnType("uuid")
                         .HasColumnName("substituto_id");
+
+                    b.Property<string>("SubstitutoNome")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("substituto_nome");
 
                     b.Property<string>("TipoDocumento")
                         .IsRequired()

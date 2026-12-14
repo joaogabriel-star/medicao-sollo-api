@@ -49,6 +49,7 @@ public sealed record ItemPacote(
 /// <item><c>Dias</c> = dias úteis (segunda a sexta) do período DENTRO do mês × fração (<see cref="Dias"/>, com
 /// <see cref="Contagem"/>). Meio período num sábado ou domingo dá 0.</item>
 /// <item>Matrícula e cargo: os atuais do cadastro.</item>
+/// <item>Substituto (4-C): o colaborador da lista ou o <c>SubstitutoNome</c> digitado (sem id e sem matrícula).</item>
 /// </list>
 /// </summary>
 public static class PacoteDia28
@@ -119,7 +120,8 @@ public static class PacoteDia28
                     Dias(r.DataInicio, r.DataFim, r.Fracao, mes),
                     r.HouveCobertura,
                     r.HouveCobertura ? r.SubstitutoId : null,
-                    r.HouveCobertura ? substituto?.Nome : null,
+                    // 4-C: quem cobriu sem estar na lista entra pelo nome digitado, sem id nem matrícula.
+                    r.HouveCobertura ? substituto?.Nome ?? r.SubstitutoNome : null,
                     r.HouveCobertura ? Matricula(substituto) : null,
                     documentos[r.Id].OrderBy(d => d.ArquivoId).ToList());
             })

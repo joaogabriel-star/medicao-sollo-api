@@ -112,6 +112,27 @@ public class PacoteDia28Tests
         itens[2].Cargo.ShouldBe("Recepcionista");
     }
 
+    [Fact]
+    public void Montar_com_quem_cobriu_sem_estar_na_lista()
+    {
+        // docs/04 4-C: o nome digitado no lugar do colaborador; sem id e sem matrícula.
+        var ana = Pessoa("Ana Pacote Ficticia", "100");
+        var dados = new DadosRegistroAusencia(D(9, 15), D(9, 15), 1m, TipoDocumentoAusencia.AtestadoMedico, true, null, null,
+            "Externa Pacote Ficticia", "Recepcionista");
+        var registro = new RegistroAusencia(Contrato, ana.Id, dados, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+
+        var item = PacoteDia28.Montar(
+            Setembro, [registro],
+            new Dictionary<Guid, Colaborador> { [ana.Id] = ana },
+            new Dictionary<Guid, Cargo> { [Recepcionista.Id] = Recepcionista },
+            Array.Empty<(Guid, DocumentoPacote)>().ToLookup(x => x.Item1, x => x.Item2)).ShouldHaveSingleItem();
+
+        item.HouveCobertura.ShouldBeTrue();
+        item.SubstitutoId.ShouldBeNull();
+        item.NomeSubstituto.ShouldBe("Externa Pacote Ficticia");
+        item.MatriculaSubstituto.ShouldBeNull();
+    }
+
     private static ItemPacote Item(string nome, DateOnly inicio, DateOnly fim, decimal fracao = 1m, bool cobertura = false,
         IReadOnlyList<DocumentoPacote>? documentos = null, TipoDocumentoAusencia tipo = TipoDocumentoAusencia.AtestadoMedico) =>
         new(Guid.NewGuid(), Guid.NewGuid(), nome, "0123", "Recepcionista", tipo, inicio, fim, fracao,

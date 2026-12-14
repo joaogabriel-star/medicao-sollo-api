@@ -403,6 +403,18 @@ tests/MedicaoSollo.Tests/
   Testes: `PacoteDia28Tests` (puros, com `ArquivosFicticios`: PDF, PNG válido e cabeçalho de JPG gerados no teste),
   `PacoteDia28ApiTests` (maio de 2076, CPFs 818nn000k).
 
+## M2b (docs/04 seção 4-C): branch `feat/m2b-cobertura`
+
+- Cobertura por quem não está na lista: `substitutoNome` (até 120) e `substitutoFuncao` (até 80, só com o nome) no POST e
+  no PUT de `/registros-ausencia`, exclusivos com `substitutoId` (`RegrasRegistroAusencia.Validar`: cobertura sem nenhum
+  dos dois → 400 em `substitutoId`; os dois juntos → 400 em `substitutoNome`). Colunas `substituto_nome` (200) e
+  `substituto_funcao` (120), anuláveis (migration `AdicionaSubstitutoExternoRegistroAusencia`); o registro só guarda o
+  externo com cobertura e sem `substitutoId`. Quem cobriu de fora não passa pelo 422 do cadastro.
+  `cobertura.substitutoExterno` `{ nome, funcao }` só no JSON do `houve: true` (o do `houve: false` não mudou).
+  Pacote do dia 28: `NomeSubstituto` = colaborador ou o nome digitado, sem id nem matrícula. O nome nunca vai para log
+  (o log leva só `substitutoExterno: true/false`). Testes: `RegistroAusenciaTests`, `RegistrosAusenciaApiTests`
+  (dezembro de 2075, colaboradores 9-x), `PacoteDia28Tests`.
+
 ## Pendências (etapa 3a, passo 5)
 
 - Código em `Infrastructure/Conferencia/Regras/`: uma classe pequena por regra (ou grupo), que devolve `PendenciaGerada`;

@@ -23,6 +23,10 @@ internal sealed class RegistroAusenciaConfiguracao : IEntityTypeConfiguration<Re
         b.Property(x => x.Fracao).HasPrecision(18, 6);
         b.Property(x => x.Observacao).HasMaxLength(RegrasRegistroAusencia.TamanhoColunaObservacao);
 
+        // docs/04 4-C (14/12): cobertura por quem não está na lista. Anuláveis: os registros antigos ficam como estão.
+        b.Property(x => x.SubstitutoNome).HasMaxLength(RegrasRegistroAusencia.TamanhoColunaSubstitutoNome);
+        b.Property(x => x.SubstitutoFuncao).HasMaxLength(RegrasRegistroAusencia.TamanhoColunaSubstitutoFuncao);
+
         // Lista por mês (data de início) e conferência de sobreposição por colaborador.
         b.HasIndex(x => new { x.ContratoId, x.DataInicio });
         b.HasIndex(x => new { x.ColaboradorId, x.DataInicio });

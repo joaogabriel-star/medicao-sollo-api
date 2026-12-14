@@ -41,6 +41,13 @@ public sealed class RegistroAusenciaForm
 
     public bool? HouveCobertura { get; set; }
     public Guid? SubstitutoId { get; set; }
+
+    /// <summary>docs/04 4-C: quem cobriu e não está na lista (até 120). Exclusivo com <see cref="SubstitutoId"/>.</summary>
+    public string? SubstitutoNome { get; set; }
+
+    /// <summary>docs/04 4-C: opcional, até 80; só vale com <see cref="SubstitutoNome"/>.</summary>
+    public string? SubstitutoFuncao { get; set; }
+
     public string? Observacao { get; set; }
 
     /// <summary>Documentos (PDF, JPG ou PNG, até 10 MB cada). No PUT, são acrescentados aos que ficam.</summary>
@@ -214,7 +221,12 @@ public sealed class RegistrosAusenciaController(
         await transacao.CommitAsync(ct);
 
         AuditarEntidadeCriada(registro.Id);
-        AuditarDetalhes(new { documentos = analisados.Count(a => !a.Dispensa), dispensa = analisados.Any(a => a.Dispensa) });
+        AuditarDetalhes(new
+        {
+            documentos = analisados.Count(a => !a.Dispensa),
+            dispensa = analisados.Any(a => a.Dispensa),
+            substitutoExterno = registro.SubstitutoNome is not null, // só o fato, nunca o nome
+        });
         return StatusCode(StatusCodes.Status201Created, (await ParaDtosAsync([registro], ct)).Single());
     }
 
@@ -326,6 +338,7 @@ public sealed class RegistrosAusenciaController(
             documentosAcrescentados = analisados.Count(a => !a.Dispensa),
             arquivosRemovidos = excluidos.Count,
             dispensaNova = analisados.Any(a => a.Dispensa),
+            substitutoExterno = registro.SubstitutoNome is not null, // só o fato, nunca o nome
         });
         return Ok((await ParaDtosAsync([registro], ct)).Single());
     }
@@ -439,7 +452,7 @@ public sealed class RegistrosAusenciaController(
         }
 
         var dados = new DadosRegistroAusencia(inicio.Value, fim.Value, fracao.Value, tipo.Value,
-            form.HouveCobertura.Value, form.SubstitutoId, form.Observacao);
+            form.HouveCobertura.Value, form.SubstitutoId, form.Observacao, form.SubstitutoNome, form.SubstitutoFuncao);
         erros.AddRange(RegrasRegistroAusencia.Validar(dados, colaboradorId));
         if (dados.HouveCobertura && form.ArquivoDispensa is not null)
         {
@@ -470,7 +483,8 @@ public sealed class RegistrosAusenciaController(
             return Regra($"O colaborador foi desligado em {demissao:dd/MM/yyyy}, antes do fim do período.");
         }
 
-        if (dados.HouveCobertura)
+        // Quem cobriu sem estar na lista (substitutoNome) não tem cadastro para conferir.
+        if (dados.HouveCobertura && dados.SubstitutoId is not null)
         {
             var substituto = await db.Colaboradores.AsNoTracking().SingleOrDefaultAsync(c => c.Id == dados.SubstitutoId, ct);
             if (substituto is null || substituto.ContratoId != colaborador.ContratoId)
@@ -646,7 +660,9 @@ public sealed class RegistrosAusenciaController(
             var dispensa = doRegistro.FirstOrDefault(a => a.TipoAnexo == TipoAnexo.EmailDispensa);
             var cobertura = r.HouveCobertura && r.SubstitutoId is { } substitutoId && pessoas.TryGetValue(substitutoId, out var substituto)
                 ? CoberturaRegistroDto.Com(new PessoaRefDto(substituto.Id, substituto.Nome))
-                : CoberturaRegistroDto.Sem(dispensa is null ? null : new DispensaRegistroDto(dispensa.Id));
+                : r.HouveCobertura && r.SubstitutoNome is { } nomeExterno
+                    ? CoberturaRegistroDto.Externo(new SubstitutoExternoDto(nomeExterno, r.SubstitutoFuncao))
+                    : CoberturaRegistroDto.Sem(dispensa is null ? null : new DispensaRegistroDto(dispensa.Id));
 
             return new RegistroAusenciaDto(
                 r.Id,

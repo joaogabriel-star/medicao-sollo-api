@@ -165,6 +165,71 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
         dto.Cobertura.Substituto.Nome.ShouldBe("Pessoa Registro M1 2-2");
     }
 
+    private static object CamposExterno(Guid colaboradorId, string dia, string? nome, string? funcao = null, Guid? substitutoId = null) =>
+        new
+        {
+            colaboradorId, dataInicio = dia, dataFim = dia, fracao = "1", tipoDocumento = "AtestadoMedico",
+            houveCobertura = true, substitutoId, substitutoNome = nome, substitutoFuncao = funcao,
+        };
+
+    [FactSkipSemBanco]
+    public async Task Cobertura_por_quem_nao_esta_na_lista()
+    {
+        // docs/04 4-C (14/12). Dezembro de 2075, colaboradores 9-x.
+        using var preposta = await fixture.CriarClienteAutenticadoAsync("preposta@teste.local");
+        var titular = await ColaboradorAsync(preposta, 9, 1);
+        var colega = await ColaboradorAsync(preposta, 9, 2);
+        const string externo = "Cobertura Externa Ficticia";
+
+        var resposta = await preposta.PostAsync(Rota, Form(CamposExterno(titular, "2075-12-02", externo, "Recepcionista")));
+        resposta.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var json = await resposta.Content.ReadAsStringAsync();
+        json.ShouldContain("\"cobertura\":{\"houve\":true,\"substituto\":null,\"substitutoExterno\":{\"nome\":\"Cobertura Externa Ficticia\",\"funcao\":\"Recepcionista\"}}");
+        var dto = await LerAsync(resposta);
+        dto.Cobertura.Substituto.ShouldBeNull();
+        dto.Cobertura.SubstitutoExterno.ShouldBe(new SubstitutoExternoDto(externo, "Recepcionista"));
+
+        // Os dois casos de 400: nenhum dos dois, e os dois juntos.
+        (await preposta.PostAsync(Rota, Form(CamposExterno(titular, "2075-12-03", null)))).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await preposta.PostAsync(Rota, Form(CamposExterno(titular, "2075-12-03", externo, substitutoId: colega))))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await preposta.PostAsync(Rota, Form(CamposExterno(titular, "2075-12-03", new string('n', 121)))))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        // PUT para um colaborador da lista: o externo some; e de volta, sem função.
+        var rota = $"{Rota}/{dto.Id}";
+        var comColega = await LerAsync(await preposta.PutAsync(rota, Form(CamposExterno(titular, "2075-12-02", null, substitutoId: colega))));
+        comColega.Cobertura.Substituto!.Id.ShouldBe(colega);
+        comColega.Cobertura.SubstitutoExterno.ShouldBeNull();
+        var deVolta = await LerAsync(await preposta.PutAsync(rota, Form(CamposExterno(titular, "2075-12-02", externo))));
+        deVolta.Cobertura.SubstitutoExterno.ShouldBe(new SubstitutoExternoDto(externo, null));
+
+        // Pacote do dia 28: o nome na prévia e no Excel, sem id e sem matrícula.
+        var item = (await preposta.GetFromJsonAsync<PacoteDia28Dto>("/api/v1/pacote-dia-28?mes=2075-12", ApiFixture.Json))!
+            .Itens.Single(i => i.RegistroId == dto.Id);
+        item.HouveCobertura.ShouldBeTrue();
+        item.SubstitutoId.ShouldBeNull();
+        item.SubstitutoNome.ShouldBe(externo);
+
+        await using (var excel = await preposta.GetStreamAsync("/api/v1/pacote-dia-28/relatorio.xlsx?mes=2075-12"))
+        using (var livro = new ClosedXML.Excel.XLWorkbook(excel))
+        {
+            var linha = livro.Worksheet(1).RowsUsed().Single(r => r.Cell(2).GetString() == "Pessoa Registro M1 9-1");
+            linha.Cell(7).GetString().ShouldBe(externo);
+            linha.Cell(8).GetString().ShouldBeEmpty();
+        }
+
+        // O nome de quem cobriu nunca vai para o log.
+        // (Detalhes é jsonb: o filtro de texto fica na memória.)
+        var detalhes = await fixture.NoBancoAsync(db => db.LogsAcesso.AsNoTracking()
+            .Where(l => l.EntidadeId == dto.Id.ToString())
+            .Select(l => l.Detalhes)
+            .ToListAsync());
+        detalhes.Count.ShouldBeGreaterThanOrEqualTo(3); // POST e os dois PUT
+        detalhes.ShouldAllBe(d => d == null || !d.Contains("Externa Ficticia"));
+        detalhes.ShouldContain(d => d != null && d.Replace(" ", "").Contains("\"substitutoExterno\":true"));
+    }
+
     [FactSkipSemBanco]
     public async Task Validacoes_400_422_e_sobreposicao_409()
     {
