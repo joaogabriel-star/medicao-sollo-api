@@ -414,6 +414,13 @@ tests/MedicaoSollo.Tests/
   Pacote do dia 28: `NomeSubstituto` = colaborador ou o nome digitado, sem id nem matrícula. O nome nunca vai para log
   (o log leva só `substitutoExterno: true/false`). Testes: `RegistroAusenciaTests`, `RegistrosAusenciaApiTests`
   (dezembro de 2075, colaboradores 9-x), `PacoteDia28Tests`.
+- Ponto da cobertura (`arquivoPontoCobertura`, passo 2): `ArquivoImportado` do registro com `PontoCobertura = true`
+  (coluna `ponto_cobertura`, migration `AdicionaPontoCoberturaArquivo`; `TipoAnexo` = `Outro`, porque o enum é da docs/02).
+  Um por registro, só com cobertura (senão 400), mesmas extensões, 10 MB e assinatura dos anexos; no PUT, o novo
+  substitui o anterior, `removerArquivoIds` o aceita e tirar a cobertura o remove (como a dispensa com cobertura).
+  Fica FORA de `arquivos`, do limite de 5 documentos, do `semDocumento` (lista e prévia) e do PDF do dia 28.
+  `cobertura.arquivoPonto` (`ArquivoRegistroDto`) só no `houve: true`. Prévia: `pontoCoberturaPendente` = cobertura sem
+  ponto. Download e acesso iguais aos demais arquivos do registro. Teste: `Ponto_da_cobertura` (colaboradores 10-x).
 
 ## Pendências (etapa 3a, passo 5)
 

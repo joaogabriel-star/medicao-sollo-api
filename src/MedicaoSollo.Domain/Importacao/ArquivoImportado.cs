@@ -41,6 +41,13 @@ public sealed class ArquivoImportado : EntidadeBase
     /// </summary>
     public Guid? RegistroAusenciaId { get; set; }
 
+    /// <summary>
+    /// docs/04 4-C (14/12): o ponto de quem cobriu, um por registro. Não é documento da ausência: fica fora dos
+    /// <c>arquivos</c>, do limite de documentos, do <c>semDocumento</c> e do PDF do dia 28. O <c>TipoAnexo</c> fica
+    /// <c>Outro</c> (o enum é do contrato da docs/02).
+    /// </summary>
+    public bool PontoCobertura { get; set; }
+
     public Guid EnviadoPorId { get; set; }
     public DateTimeOffset EnviadoEm { get; set; }
 

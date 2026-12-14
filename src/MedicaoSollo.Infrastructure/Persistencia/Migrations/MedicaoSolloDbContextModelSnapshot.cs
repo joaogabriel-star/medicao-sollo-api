@@ -585,6 +585,10 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("nome_original");
 
+                    b.Property<bool>("PontoCobertura")
+                        .HasColumnType("boolean")
+                        .HasColumnName("ponto_cobertura");
+
                     b.Property<Guid?>("RegistroAusenciaId")
                         .HasColumnType("uuid")
                         .HasColumnName("registro_ausencia_id");

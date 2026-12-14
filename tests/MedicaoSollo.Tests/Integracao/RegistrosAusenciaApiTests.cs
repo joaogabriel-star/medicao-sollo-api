@@ -184,7 +184,7 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
         var resposta = await preposta.PostAsync(Rota, Form(CamposExterno(titular, "2075-12-02", externo, "Recepcionista")));
         resposta.StatusCode.ShouldBe(HttpStatusCode.Created);
         var json = await resposta.Content.ReadAsStringAsync();
-        json.ShouldContain("\"cobertura\":{\"houve\":true,\"substituto\":null,\"substitutoExterno\":{\"nome\":\"Cobertura Externa Ficticia\",\"funcao\":\"Recepcionista\"}}");
+        json.ShouldContain("\"cobertura\":{\"houve\":true,\"substituto\":null,\"substitutoExterno\":{\"nome\":\"Cobertura Externa Ficticia\",\"funcao\":\"Recepcionista\"},\"arquivoPonto\":null}");
         var dto = await LerAsync(resposta);
         dto.Cobertura.Substituto.ShouldBeNull();
         dto.Cobertura.SubstitutoExterno.ShouldBe(new SubstitutoExternoDto(externo, "Recepcionista"));
@@ -228,6 +228,109 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
         detalhes.Count.ShouldBeGreaterThanOrEqualTo(3); // POST e os dois PUT
         detalhes.ShouldAllBe(d => d == null || !d.Contains("Externa Ficticia"));
         detalhes.ShouldContain(d => d != null && d.Replace(" ", "").Contains("\"substitutoExterno\":true"));
+    }
+
+    private static object CamposPonto(Guid colaboradorId, string dia, bool houve, Guid? substitutoId = null,
+        string? substitutoNome = null, IEnumerable<Guid>? removerArquivoIds = null) =>
+        new
+        {
+            colaboradorId, dataInicio = dia, dataFim = dia, fracao = "1", tipoDocumento = "AtestadoMedico",
+            houveCobertura = houve, substitutoId, substitutoNome, removerArquivoIds,
+        };
+
+    [FactSkipSemBanco]
+    public async Task Ponto_da_cobertura()
+    {
+        // docs/04 4-C (14/12). Dezembro de 2075 (dias 15 a 19), colaboradores 10-x.
+        using var preposta = await fixture.CriarClienteAutenticadoAsync("preposta@teste.local");
+        var titular = await ColaboradorAsync(preposta, 10, 1);
+        var colega = await ColaboradorAsync(preposta, 10, 2);
+
+        // Com documento e ponto: o ponto não entra em "arquivos".
+        var resposta = await preposta.PostAsync(Rota, Form(CamposPonto(titular, "2075-12-15", true, substitutoId: colega),
+            new Arquivo("arquivos", "atestado-ficticio.pdf", Pdf()),
+            new Arquivo("arquivoPontoCobertura", "ponto-cobertura-ficticio.pdf", Pdf())));
+        resposta.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var dto = await LerAsync(resposta);
+        dto.Arquivos.Select(a => a.Nome).ShouldBe(["atestado-ficticio.pdf"]);
+        var ponto = dto.Cobertura.ArquivoPonto.ShouldNotBeNull();
+        ponto.Nome.ShouldBe("ponto-cobertura-ficticio.pdf");
+        (await resposta.Content.ReadAsStringAsync()).ShouldContain("\"arquivoPonto\":{\"id\":");
+
+        // Mesmo controle de acesso dos demais anexos.
+        (await preposta.GetAsync($"/api/v1/arquivos/{ponto.Id}/download")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local"))
+        {
+            (await fiscal.GetAsync($"/api/v1/arquivos/{ponto.Id}/download")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        foreach (var email in new[] { "leitura@teste.local", "sollo@teste.local" })
+        {
+            using var cliente = await fixture.CriarClienteAutenticadoAsync(email);
+            (await cliente.GetAsync($"/api/v1/arquivos/{ponto.Id}/download")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+
+        // 400: sem cobertura, dois arquivos, extensão não aceita. 413: acima de 10 MB.
+        (await preposta.PostAsync(Rota, Form(CamposPonto(titular, "2075-12-16", false),
+            new Arquivo("arquivoPontoCobertura", "p.pdf", Pdf())))).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await preposta.PostAsync(Rota, Form(CamposPonto(titular, "2075-12-16", true, substitutoId: colega),
+            new Arquivo("arquivoPontoCobertura", "p1.pdf", Pdf()),
+            new Arquivo("arquivoPontoCobertura", "p2.pdf", Pdf())))).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await preposta.PostAsync(Rota, Form(CamposPonto(titular, "2075-12-16", true, substitutoId: colega),
+            new Arquivo("arquivoPontoCobertura", "p.txt", Pdf())))).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        byte[] grande = [.. Pdf(), .. new byte[10 * 1024 * 1024]];
+        (await preposta.PostAsync(Rota, Form(CamposPonto(titular, "2075-12-16", true, substitutoId: colega),
+            new Arquivo("arquivoPontoCobertura", "p.pdf", grande)))).StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+
+        // Pacote: com o ponto, não está pendente.
+        async Task<ItemPacoteDia28Dto> ItemAsync(Guid id) =>
+            (await preposta.GetFromJsonAsync<PacoteDia28Dto>("/api/v1/pacote-dia-28?mes=2075-12", ApiFixture.Json))!
+            .Itens.Single(i => i.RegistroId == id);
+        var item = await ItemAsync(dto.Id);
+        item.TemDocumento.ShouldBeTrue();
+        item.PontoCoberturaPendente.ShouldBeFalse();
+
+        // PUT com ponto novo: substitui o anterior.
+        var rota = $"{Rota}/{dto.Id}";
+        var trocado = await LerAsync(await preposta.PutAsync(rota, Form(CamposPonto(titular, "2075-12-15", true, substitutoId: colega),
+            new Arquivo("arquivoPontoCobertura", "ponto-novo.png", Png()))));
+        trocado.Cobertura.ArquivoPonto!.Nome.ShouldBe("ponto-novo.png");
+        trocado.Arquivos.Count.ShouldBe(1);
+        (await fixture.NoBancoAsync(db => db.ArquivosImportados.AsNoTracking().SingleAsync(a => a.Id == ponto.Id))).Excluido.ShouldBeTrue();
+
+        // removerArquivoIds com o id do ponto: só remove; o pacote passa a marcar a pendência.
+        var semPonto = await LerAsync(await preposta.PutAsync(rota, Form(CamposPonto(titular, "2075-12-15", true, substitutoId: colega,
+            removerArquivoIds: [trocado.Cobertura.ArquivoPonto.Id]))));
+        semPonto.Cobertura.ArquivoPonto.ShouldBeNull();
+        semPonto.Arquivos.Count.ShouldBe(1);
+        (await ItemAsync(dto.Id)).PontoCoberturaPendente.ShouldBeTrue();
+
+        // Cobertura de fora, só com o ponto: o ponto não conta como documento (semDocumento, pacote).
+        var externo = await LerAsync(await preposta.PostAsync(Rota, Form(
+            CamposPonto(titular, "2075-12-17", true, substitutoNome: "Cobertura Ponto Ficticia"),
+            new Arquivo("arquivoPontoCobertura", "ponto-externo.pdf", Pdf()))));
+        externo.Cobertura.SubstitutoExterno.ShouldNotBeNull();
+        externo.Cobertura.ArquivoPonto.ShouldNotBeNull();
+        externo.Arquivos.ShouldBeEmpty();
+        var itemExterno = await ItemAsync(externo.Id);
+        itemExterno.TemDocumento.ShouldBeFalse();
+        itemExterno.PontoCoberturaPendente.ShouldBeFalse();
+        (await preposta.GetFromJsonAsync<List<RegistroAusenciaDto>>($"{Rota}?mes=2075-12&semDocumento=true&colaboradorId={titular}",
+            ApiFixture.Json))!.Select(r => r.Id).ShouldBe([externo.Id]);
+
+        // Sem cobertura no PUT: o ponto sai junto.
+        var semCobertura = await LerAsync(await preposta.PutAsync($"{Rota}/{externo.Id}",
+            Form(CamposPonto(titular, "2075-12-17", false))));
+        semCobertura.Cobertura.Houve.ShouldBeFalse();
+        (await fixture.NoBancoAsync(db => db.ArquivosImportados.AsNoTracking().SingleAsync(a => a.Id == externo.Cobertura.ArquivoPonto!.Id)))
+            .Excluido.ShouldBeTrue();
+
+        // Log sem nome de arquivo.
+        var detalhes = await fixture.NoBancoAsync(db => db.LogsAcesso.AsNoTracking()
+            .Where(l => l.EntidadeId == dto.Id.ToString() || l.EntidadeId == externo.Id.ToString())
+            .Select(l => l.Detalhes)
+            .ToListAsync());
+        detalhes.ShouldAllBe(d => d == null || (!d.Contains("ponto-") && !d.Contains(".pdf") && !d.Contains(".png")));
     }
 
     [FactSkipSemBanco]

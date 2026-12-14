@@ -53,7 +53,8 @@ public sealed class PacoteDia28Controller(
             itens.Count(i => !i.TemDocumento),
             itens.Select(i => new ItemPacoteDia28Dto(
                 i.RegistroId, i.ColaboradorId, i.NomeColaborador, i.Matricula, i.Cargo, i.TipoDocumento, i.DataInicio,
-                i.DataFim, i.Dias, i.SubstitutoId, i.NomeSubstituto, i.HouveCobertura, i.TemDocumento)).ToList()));
+                i.DataFim, i.Dias, i.SubstitutoId, i.NomeSubstituto, i.HouveCobertura, i.TemDocumento,
+                i.PontoCoberturaPendente)).ToList()));
     }
 
     [HttpGet("api/v1/pacote-dia-28/relatorio.xlsx")]
@@ -160,13 +161,15 @@ public sealed class PacoteDia28Controller(
         var arquivos = await db.ArquivosImportados.AsNoTracking()
             .Where(a => a.RegistroAusenciaId != null && idsRegistros.Contains(a.RegistroAusenciaId.Value) && !a.Excluido
                         && a.TipoAnexo != TipoAnexo.EmailDispensa)
-            .Select(a => new { RegistroId = a.RegistroAusenciaId!.Value, a.Id, a.CaminhoStorage, a.TamanhoBytes })
+            .Select(a => new { RegistroId = a.RegistroAusenciaId!.Value, a.Id, a.CaminhoStorage, a.TamanhoBytes, a.PontoCobertura })
             .ToListAsync(ct);
-        var documentos = arquivos.ToLookup(
+        // 4-C: o ponto da cobertura não é documento da ausência (nem vai para o PDF); só marca o que falta.
+        var documentos = arquivos.Where(a => !a.PontoCobertura).ToLookup(
             a => a.RegistroId,
             a => new DocumentoPacote(a.Id, a.CaminhoStorage, Path.GetExtension(a.CaminhoStorage), a.TamanhoBytes));
+        var comPonto = arquivos.Where(a => a.PontoCobertura).Select(a => a.RegistroId).ToHashSet();
 
-        return PacoteDia28.Montar(mes, registros, colaboradores, cargos, documentos);
+        return PacoteDia28.Montar(mes, registros, colaboradores, cargos, documentos, comPonto);
     }
 
     private static bool LerMes(string? mes, out MesCompetencia m) => MesCompetencia.TryParse(mes, out m);

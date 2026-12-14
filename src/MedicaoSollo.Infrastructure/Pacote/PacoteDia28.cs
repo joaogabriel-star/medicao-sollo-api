@@ -35,7 +35,8 @@ public sealed record ItemPacote(
     Guid? SubstitutoId,
     string? NomeSubstituto,
     string? MatriculaSubstituto,
-    IReadOnlyList<DocumentoPacote> Documentos)
+    IReadOnlyList<DocumentoPacote> Documentos,
+    bool PontoCoberturaPendente = false)
 {
     public bool TemDocumento => Documentos.Count > 0;
 }
@@ -96,7 +97,8 @@ public static class PacoteDia28
         IEnumerable<RegistroAusencia> registros,
         IReadOnlyDictionary<Guid, Colaborador> colaboradores,
         IReadOnlyDictionary<Guid, Cargo> cargos,
-        ILookup<Guid, DocumentoPacote> documentos)
+        ILookup<Guid, DocumentoPacote> documentos,
+        IReadOnlySet<Guid>? comPontoCobertura = null)
     {
         string? Matricula(Colaborador? c) => c?.Matriculas.FirstOrDefault();
 
@@ -123,7 +125,9 @@ public static class PacoteDia28
                     // 4-C: quem cobriu sem estar na lista entra pelo nome digitado, sem id nem matrícula.
                     r.HouveCobertura ? substituto?.Nome ?? r.SubstitutoNome : null,
                     r.HouveCobertura ? Matricula(substituto) : null,
-                    documentos[r.Id].OrderBy(d => d.ArquivoId).ToList());
+                    documentos[r.Id].OrderBy(d => d.ArquivoId).ToList(),
+                    // 4-C: cobertura sem o ponto de quem cobriu.
+                    r.HouveCobertura && comPontoCobertura?.Contains(r.Id) != true);
             })
             .OrderBy(i => TextoNormalizado.Normalizar(i.NomeColaborador), StringComparer.Ordinal)
             .ThenBy(i => i.DataInicio)

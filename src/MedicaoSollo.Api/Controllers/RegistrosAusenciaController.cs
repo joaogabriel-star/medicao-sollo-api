@@ -59,7 +59,15 @@ public sealed class RegistroAusenciaForm
     /// </summary>
     public IFormFile? ArquivoDispensa { get; set; }
 
-    /// <summary>Só no PUT: arquivos já enviados que saem do registro, documentos ou o e-mail de dispensa (item 12, 11/12).</summary>
+    /// <summary>
+    /// docs/04 4-C: o ponto de quem cobriu (só com cobertura), um único arquivo, opcional. No PUT, substitui o anterior.
+    /// </summary>
+    public IFormFile? ArquivoPontoCobertura { get; set; }
+
+    /// <summary>
+    /// Só no PUT: arquivos já enviados que saem do registro: documentos, o e-mail de dispensa (item 12, 11/12) ou o
+    /// ponto da cobertura (4-C).
+    /// </summary>
     public List<Guid>? RemoverArquivoIds { get; set; }
 }
 
@@ -86,7 +94,8 @@ public sealed class RegistrosAusenciaController(
     /// <summary>Documentos por registro (o e-mail de dispensa é à parte).</summary>
     public const int MaxDocumentos = 5;
 
-    private const long LimiteRequisicao = (MaxDocumentos + 1) * RegrasUpload.LimiteAnexo + RegrasUpload.FolgaMultipart;
+    /// <summary>Os documentos, a dispensa e o ponto da cobertura (cada um até o limite de anexo).</summary>
+    private const long LimiteRequisicao = (MaxDocumentos + 2) * RegrasUpload.LimiteAnexo + RegrasUpload.FolgaMultipart;
     private const int TamanhoBuffer = 81920;
 
     /// <summary>
@@ -128,7 +137,7 @@ public sealed class RegistrosAusenciaController(
         if (soSemDocumento)
         {
             consulta = consulta.Where(r => !db.ArquivosImportados.Any(a =>
-                a.RegistroAusenciaId == r.Id && !a.Excluido && a.TipoAnexo != TipoAnexo.EmailDispensa));
+                a.RegistroAusenciaId == r.Id && !a.Excluido && a.TipoAnexo != TipoAnexo.EmailDispensa && !a.PontoCobertura));
         }
 
         if (colaboradorId is not null)
@@ -190,7 +199,7 @@ public sealed class RegistrosAusenciaController(
             return ErroDeValidacao(erros);
         }
 
-        var (analisados, erroArquivos) = await AnalisarArquivosAsync(documentos, form.ArquivoDispensa, dados, ct);
+        var (analisados, erroArquivos) = await AnalisarArquivosAsync(documentos, form.ArquivoDispensa, form.ArquivoPontoCobertura, dados, ct);
         if (erroArquivos is not null)
         {
             return erroArquivos;
@@ -223,8 +232,9 @@ public sealed class RegistrosAusenciaController(
         AuditarEntidadeCriada(registro.Id);
         AuditarDetalhes(new
         {
-            documentos = analisados.Count(a => !a.Dispensa),
-            dispensa = analisados.Any(a => a.Dispensa),
+            documentos = analisados.Count(a => a.Papel == PapelArquivo.Documento),
+            dispensa = analisados.Any(a => a.Papel == PapelArquivo.Dispensa),
+            pontoCobertura = analisados.Any(a => a.Papel == PapelArquivo.PontoCobertura),
             substitutoExterno = registro.SubstitutoNome is not null, // só o fato, nunca o nome
         });
         return StatusCode(StatusCodes.Status201Created, (await ParaDtosAsync([registro], ct)).Single());
@@ -268,7 +278,7 @@ public sealed class RegistrosAusenciaController(
         var existentes = await db.ArquivosImportados
             .Where(a => a.RegistroAusenciaId == registro.Id && !a.Excluido)
             .ToListAsync(ct);
-        var documentosExistentes = existentes.Where(a => a.TipoAnexo != TipoAnexo.EmailDispensa).ToList();
+        var documentosExistentes = existentes.Where(a => a.TipoAnexo != TipoAnexo.EmailDispensa && !a.PontoCobertura).ToList();
         var remover = form.RemoverArquivoIds ?? [];
         if (remover.Any(id => existentes.All(a => a.Id != id)))
         {
@@ -286,7 +296,7 @@ public sealed class RegistrosAusenciaController(
             return ErroDeValidacao(erros);
         }
 
-        var (analisados, erroArquivos) = await AnalisarArquivosAsync(novos, form.ArquivoDispensa, dados, ct);
+        var (analisados, erroArquivos) = await AnalisarArquivosAsync(novos, form.ArquivoDispensa, form.ArquivoPontoCobertura, dados, ct);
         if (erroArquivos is not null)
         {
             return erroArquivos;
@@ -310,8 +320,12 @@ public sealed class RegistrosAusenciaController(
 
         var dispensaAtual = existentes.Where(a => a.TipoAnexo == TipoAnexo.EmailDispensa).ToList();
         var tirarDispensa = dados.HouveCobertura || form.ArquivoDispensa is not null;
+        // 4-C: o ponto novo substitui o anterior; sem cobertura, o ponto da cobertura sai (como a dispensa com cobertura).
+        var pontoAtual = existentes.Where(a => a.PontoCobertura).ToList();
+        var tirarPonto = !dados.HouveCobertura || form.ArquivoPontoCobertura is not null;
         var excluidos = existentes.Where(a => remover.Contains(a.Id))
             .Concat(tirarDispensa ? dispensaAtual : [])
+            .Concat(tirarPonto ? pontoAtual : [])
             .Distinct()
             .ToList();
         foreach (var arquivo in excluidos)
@@ -335,9 +349,10 @@ public sealed class RegistrosAusenciaController(
 
         AuditarDetalhes(new
         {
-            documentosAcrescentados = analisados.Count(a => !a.Dispensa),
+            documentosAcrescentados = analisados.Count(a => a.Papel == PapelArquivo.Documento),
             arquivosRemovidos = excluidos.Count,
-            dispensaNova = analisados.Any(a => a.Dispensa),
+            dispensaNova = analisados.Any(a => a.Papel == PapelArquivo.Dispensa),
+            pontoCoberturaNovo = analisados.Any(a => a.Papel == PapelArquivo.PontoCobertura),
             substitutoExterno = registro.SubstitutoNome is not null, // só o fato, nunca o nome
         });
         return Ok((await ParaDtosAsync([registro], ct)).Single());
@@ -381,7 +396,7 @@ public sealed class RegistrosAusenciaController(
     // ------------------------------------------------------------------ leitura do formulário
 
     /// <summary>Os únicos campos de arquivo aceitos (docs/04 seção 4, 11/12).</summary>
-    public static readonly string[] CamposDeArquivo = ["arquivos", "arquivoDispensa"];
+    public static readonly string[] CamposDeArquivo = ["arquivos", "arquivoDispensa", "arquivoPontoCobertura"];
 
     /// <summary>
     /// 400 para campo de arquivo com outro nome (o binder o ignoraria e o arquivo se perderia sem aviso) e para mais de
@@ -408,6 +423,11 @@ public sealed class RegistrosAusenciaController(
         if (arquivos.Count(a => string.Equals(a.Name, "arquivoDispensa", StringComparison.OrdinalIgnoreCase)) > 1)
         {
             erros.Add(("arquivoDispensa", "Envie um único e-mail da chefia."));
+        }
+
+        if (arquivos.Count(a => string.Equals(a.Name, "arquivoPontoCobertura", StringComparison.OrdinalIgnoreCase)) > 1)
+        {
+            erros.Add(("arquivoPontoCobertura", "Envie um único arquivo de ponto da cobertura."));
         }
 
         return erros;
@@ -457,6 +477,11 @@ public sealed class RegistrosAusenciaController(
         if (dados.HouveCobertura && form.ArquivoDispensa is not null)
         {
             erros.Add(("arquivoDispensa", "O e-mail da chefia só vale quando não houve cobertura."));
+        }
+
+        if (!dados.HouveCobertura && form.ArquivoPontoCobertura is not null)
+        {
+            erros.Add(("arquivoPontoCobertura", "O ponto da cobertura só vale quando houve cobertura."));
         }
 
         return erros.Count > 0 ? null : dados;
@@ -533,24 +558,37 @@ public sealed class RegistrosAusenciaController(
 
     // ------------------------------------------------------------------ arquivos
 
-    private sealed record ArquivoAnalisado(IFormFile Arquivo, string Extensao, string Sha256, bool Dispensa);
+    private enum PapelArquivo
+    {
+        Documento,
+        Dispensa,
+        PontoCobertura,
+    }
+
+    private sealed record ArquivoAnalisado(IFormFile Arquivo, string Extensao, string Sha256, PapelArquivo Papel);
 
     /// <summary>
     /// Confere extensão, tamanho e assinatura (os primeiros bytes) e calcula o SHA-256 de cada arquivo, sem copiá-lo
     /// para a memória. Mensagens citam a posição e a extensão, nunca o nome do arquivo. Erro = 400 ou 413.
     /// </summary>
     private async Task<(List<ArquivoAnalisado> Analisados, ActionResult? Erro)> AnalisarArquivosAsync(
-        IReadOnlyList<IFormFile> documentos, IFormFile? dispensa, DadosRegistroAusencia dados, CancellationToken ct)
+        IReadOnlyList<IFormFile> documentos, IFormFile? dispensa, IFormFile? pontoCobertura, DadosRegistroAusencia dados, CancellationToken ct)
     {
-        var todos = documentos.Select((a, i) => (Arquivo: a, Campo: $"arquivos[{i}]", Dispensa: false)).ToList();
+        var todos = documentos.Select((a, i) => (Arquivo: a, Campo: $"arquivos[{i}]", Papel: PapelArquivo.Documento)).ToList();
         if (dispensa is not null && !dados.HouveCobertura)
         {
-            todos.Add((dispensa, "arquivoDispensa", true));
+            todos.Add((dispensa, "arquivoDispensa", PapelArquivo.Dispensa));
+        }
+
+        // 4-C: mesmas extensões, limite e conferência de assinatura dos demais anexos.
+        if (pontoCobertura is not null && dados.HouveCobertura)
+        {
+            todos.Add((pontoCobertura, "arquivoPontoCobertura", PapelArquivo.PontoCobertura));
         }
 
         var aceitas = RegrasUpload.Extensoes(TipoArquivo.Anexo);
         var analisados = new List<ArquivoAnalisado>();
-        foreach (var (arquivo, campo, ehDispensa) in todos)
+        foreach (var (arquivo, campo, papel) in todos)
         {
             if (arquivo.Length == 0)
             {
@@ -588,7 +626,7 @@ public sealed class RegistrosAusenciaController(
                 return ([], ErroDeValidacao([(campo, $"O conteúdo não corresponde a um arquivo {extensao}.")]));
             }
 
-            analisados.Add(new ArquivoAnalisado(arquivo, extensao, Convert.ToHexStringLower(hash.GetHashAndReset()), ehDispensa));
+            analisados.Add(new ArquivoAnalisado(arquivo, extensao, Convert.ToHexStringLower(hash.GetHashAndReset()), papel));
         }
 
         return (analisados, null);
@@ -604,7 +642,13 @@ public sealed class RegistrosAusenciaController(
                 CompetenciaId = null,
                 RegistroAusenciaId = registro.Id,
                 Tipo = TipoArquivo.Anexo,
-                TipoAnexo = analisado.Dispensa ? TipoAnexo.EmailDispensa : RegrasRegistroAusencia.TipoAnexoDoDocumento(registro.TipoDocumento),
+                TipoAnexo = analisado.Papel switch
+                {
+                    PapelArquivo.Dispensa => TipoAnexo.EmailDispensa,
+                    PapelArquivo.PontoCobertura => TipoAnexo.Outro,
+                    _ => RegrasRegistroAusencia.TipoAnexoDoDocumento(registro.TipoDocumento),
+                },
+                PontoCobertura = analisado.Papel == PapelArquivo.PontoCobertura,
                 NomeOriginal = NomeOriginalSeguro(analisado.Arquivo.FileName),
                 TamanhoBytes = analisado.Arquivo.Length,
                 Sha256 = analisado.Sha256,
@@ -658,10 +702,12 @@ public sealed class RegistrosAusenciaController(
             var cargo = colaborador.CargoAtualId is { } cargoId && cargos.TryGetValue(cargoId, out var c) ? c.Nome : null;
             var doRegistro = arquivos[r.Id].ToList();
             var dispensa = doRegistro.FirstOrDefault(a => a.TipoAnexo == TipoAnexo.EmailDispensa);
+            var ponto = doRegistro.LastOrDefault(a => a.PontoCobertura);
+            var arquivoPonto = ponto is null ? null : new ArquivoRegistroDto(ponto.Id, ponto.NomeOriginal, ponto.TamanhoBytes);
             var cobertura = r.HouveCobertura && r.SubstitutoId is { } substitutoId && pessoas.TryGetValue(substitutoId, out var substituto)
-                ? CoberturaRegistroDto.Com(new PessoaRefDto(substituto.Id, substituto.Nome))
+                ? CoberturaRegistroDto.Com(new PessoaRefDto(substituto.Id, substituto.Nome)) with { ArquivoPonto = arquivoPonto }
                 : r.HouveCobertura && r.SubstitutoNome is { } nomeExterno
-                    ? CoberturaRegistroDto.Externo(new SubstitutoExternoDto(nomeExterno, r.SubstitutoFuncao))
+                    ? CoberturaRegistroDto.Externo(new SubstitutoExternoDto(nomeExterno, r.SubstitutoFuncao)) with { ArquivoPonto = arquivoPonto }
                     : CoberturaRegistroDto.Sem(dispensa is null ? null : new DispensaRegistroDto(dispensa.Id));
 
             return new RegistroAusenciaDto(
@@ -671,7 +717,7 @@ public sealed class RegistrosAusenciaController(
                 r.DataFim,
                 r.Fracao == 0.5m ? 0.5m : 1m, // sem os zeros da coluna (18,6)
                 r.TipoDocumento,
-                doRegistro.Where(a => a.TipoAnexo != TipoAnexo.EmailDispensa)
+                doRegistro.Where(a => a.TipoAnexo != TipoAnexo.EmailDispensa && !a.PontoCobertura)
                     .Select(a => new ArquivoRegistroDto(a.Id, a.NomeOriginal, a.TamanhoBytes)).ToList(),
                 cobertura,
                 r.Observacao,

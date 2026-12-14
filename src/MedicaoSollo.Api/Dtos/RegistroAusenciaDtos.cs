@@ -41,14 +41,16 @@ public sealed record SubstitutoExternoDto(string Nome, string? Funcao);
 /// <summary>
 /// docs/04: <c>{ houve: true, substituto: { id, nome } | null, substitutoExterno: { nome, funcao } | null }</c> ou
 /// <c>{ houve: false, dispensa: { arquivoId } | null }</c>. O conversor escreve só os campos do caso. 4-C (14/12):
-/// <c>substitutoExterno</c> só entra no caso <c>houve: true</c>, para o JSON do <c>houve: false</c> ficar igual ao de antes.
+/// <c>substitutoExterno</c> e <c>arquivoPonto</c> (ponto de quem cobriu) só entram no caso <c>houve: true</c>, para o
+/// JSON do <c>houve: false</c> ficar igual ao de antes.
 /// </summary>
 [JsonConverter(typeof(ConversorCoberturaRegistro))]
 public sealed record CoberturaRegistroDto(
     bool Houve,
     PessoaRefDto? Substituto,
     DispensaRegistroDto? Dispensa,
-    SubstitutoExternoDto? SubstitutoExterno = null)
+    SubstitutoExternoDto? SubstitutoExterno = null,
+    ArquivoRegistroDto? ArquivoPonto = null)
 {
     public static CoberturaRegistroDto Com(PessoaRefDto substituto) => new(true, substituto, null);
 
@@ -70,7 +72,10 @@ public sealed class ConversorCoberturaRegistro : JsonConverter<CoberturaRegistro
             var externo = Propriedade(raiz, "substitutoExterno") is { ValueKind: JsonValueKind.Object } e
                 ? e.Deserialize<SubstitutoExternoDto>(options)
                 : null;
-            return new CoberturaRegistroDto(true, substituto, null, externo);
+            var ponto = Propriedade(raiz, "arquivoPonto") is { ValueKind: JsonValueKind.Object } p
+                ? p.Deserialize<ArquivoRegistroDto>(options)
+                : null;
+            return new CoberturaRegistroDto(true, substituto, null, externo, ponto);
         }
 
         var dispensa = Propriedade(raiz, "dispensa") is { ValueKind: JsonValueKind.Object } d ? d.Deserialize<DispensaRegistroDto>(options) : null;
@@ -87,6 +92,8 @@ public sealed class ConversorCoberturaRegistro : JsonConverter<CoberturaRegistro
             JsonSerializer.Serialize(writer, value.Substituto, options);
             writer.WritePropertyName(Nome("substitutoExterno", options));
             JsonSerializer.Serialize(writer, value.SubstitutoExterno, options);
+            writer.WritePropertyName(Nome("arquivoPonto", options));
+            JsonSerializer.Serialize(writer, value.ArquivoPonto, options);
         }
         else
         {

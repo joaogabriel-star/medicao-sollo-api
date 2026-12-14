@@ -131,6 +131,28 @@ public class PacoteDia28Tests
         item.SubstitutoId.ShouldBeNull();
         item.NomeSubstituto.ShouldBe("Externa Pacote Ficticia");
         item.MatriculaSubstituto.ShouldBeNull();
+        item.PontoCoberturaPendente.ShouldBeTrue(); // cobertura sem o ponto de quem cobriu
+
+        var comPonto = PacoteDia28.Montar(
+            Setembro, [registro],
+            new Dictionary<Guid, Colaborador> { [ana.Id] = ana },
+            new Dictionary<Guid, Cargo>(),
+            Array.Empty<(Guid, DocumentoPacote)>().ToLookup(x => x.Item1, x => x.Item2),
+            new HashSet<Guid> { registro.Id }).ShouldHaveSingleItem();
+        comPonto.PontoCoberturaPendente.ShouldBeFalse();
+        comPonto.TemDocumento.ShouldBeFalse(); // o ponto não é documento da ausência
+    }
+
+    [Fact]
+    public void Sem_cobertura_o_ponto_nunca_fica_pendente()
+    {
+        var ana = Pessoa("Ana Pacote Ficticia", "100");
+        var item = PacoteDia28.Montar(
+            Setembro, [Registro(ana.Id, D(9, 15))],
+            new Dictionary<Guid, Colaborador> { [ana.Id] = ana },
+            new Dictionary<Guid, Cargo>(),
+            Array.Empty<(Guid, DocumentoPacote)>().ToLookup(x => x.Item1, x => x.Item2)).ShouldHaveSingleItem();
+        item.PontoCoberturaPendente.ShouldBeFalse();
     }
 
     private static ItemPacote Item(string nome, DateOnly inicio, DateOnly fim, decimal fracao = 1m, bool cobertura = false,

@@ -20,7 +20,8 @@ public sealed record PeriodoApuracaoDto(DateOnly Inicio, DateOnly Fim);
 /// <param name="DataInicio">Do registro inteiro (pode começar antes do mês).</param>
 /// <param name="DataFim">Do registro inteiro (pode terminar depois do mês).</param>
 /// <param name="Dias">Dias úteis (segunda a sexta) do período dentro do mês × fração (docs/04 4-B, 14/12).</param>
-/// <param name="SubstitutoNome">Null sem cobertura.</param>
+/// <param name="SubstitutoNome">Null sem cobertura. Para quem não está na lista (4-C), o nome digitado.</param>
+/// <param name="PontoCoberturaPendente">4-C: houve cobertura e o ponto de quem cobriu não foi anexado.</param>
 public sealed record ItemPacoteDia28Dto(
     Guid RegistroId,
     Guid ColaboradorId,
@@ -34,4 +35,5 @@ public sealed record ItemPacoteDia28Dto(
     Guid? SubstitutoId,
     string? SubstitutoNome,
     bool HouveCobertura,
-    bool TemDocumento);
+    bool TemDocumento,
+    bool PontoCoberturaPendente);
