@@ -1,0 +1,130 @@
+using MedicaoSollo.Domain.Ausencias;
+using MedicaoSollo.Domain.Cadastros;
+using MedicaoSollo.Domain.Comum;
+
+namespace MedicaoSollo.Infrastructure.Pacote;
+
+/// <summary>Como a coluna <c>Dias</c> conta (docs/04 4-B: corridos é suposição, a confirmar com a preposta).</summary>
+public enum ContagemDiasPacote
+{
+    Corridos,
+
+    /// <summary>Segunda a sexta (feriados não são descontados: o registro não conhece o calendário).</summary>
+    Uteis,
+}
+
+/// <summary>Um documento do registro que vai para o PDF do DP (o e-mail da chefia nunca entra).</summary>
+public sealed record DocumentoPacote(Guid ArquivoId, string CaminhoStorage, string Extensao, long TamanhoBytes);
+
+/// <summary>
+/// Uma linha do pacote, com tudo o que a prévia, o Excel e o PDF precisam. Os nomes só vão para os arquivos do DP; a
+/// prévia (JSON) e o log nunca os levam.
+/// </summary>
+public sealed record ItemPacote(
+    Guid RegistroId,
+    Guid ColaboradorId,
+    string NomeColaborador,
+    string? Matricula,
+    string? Cargo,
+    TipoDocumentoAusencia TipoDocumento,
+    DateOnly DataInicio,
+    DateOnly DataFim,
+    decimal Fracao,
+    decimal Dias,
+    bool HouveCobertura,
+    Guid? SubstitutoId,
+    string? NomeSubstituto,
+    string? MatriculaSubstituto,
+    IReadOnlyList<DocumentoPacote> Documentos)
+{
+    public bool TemDocumento => Documentos.Count > 0;
+}
+
+/// <summary>
+/// docs/04 4-B: o pacote do dia 28. Puro: recebe os registros já carregados e monta os itens.
+/// <list type="bullet">
+/// <item>Entram os registros não excluídos que CRUZAM o mês (início ≤ último dia e fim ≥ dia 1), com status
+/// <c>Registrado</c> ou <c>Confirmado</c>; <c>Devolvido</c> fica de fora.</item>
+/// <item>Ordem: nome do colaborador (sem acento), depois a data de início.</item>
+/// <item><c>Dias</c> = dias do período DENTRO do mês × fração, contados por <see cref="Contagem"/>.</item>
+/// <item>Matrícula e cargo: os atuais do cadastro.</item>
+/// </list>
+/// </summary>
+public static class PacoteDia28
+{
+    /// <summary>Troque aqui se a preposta disser que os dias são úteis.</summary>
+    public const ContagemDiasPacote Contagem = ContagemDiasPacote.Corridos;
+
+    public static bool Entra(RegistroAusencia r, MesCompetencia mes) =>
+        !r.Excluido
+        && r.Status is StatusRegistroAusencia.Registrado or StatusRegistroAusencia.Confirmado
+        && r.DataInicio <= mes.UltimoDia
+        && r.DataFim >= mes.PrimeiroDia;
+
+    /// <summary>Dias do período dentro do mês (corridos ou úteis), vezes a fração.</summary>
+    public static decimal Dias(DateOnly inicio, DateOnly fim, decimal fracao, MesCompetencia mes, ContagemDiasPacote contagem = Contagem)
+    {
+        var de = inicio > mes.PrimeiroDia ? inicio : mes.PrimeiroDia;
+        var ate = fim < mes.UltimoDia ? fim : mes.UltimoDia;
+        var dias = 0;
+        for (var dia = de; dia <= ate; dia = dia.AddDays(1))
+        {
+            if (contagem == ContagemDiasPacote.Corridos || dia.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+            {
+                dias++;
+            }
+        }
+
+        // decimal sem zeros à direita: 3 × 1,0 = "3", não "3.0".
+        return (dias * fracao) / 1.0000000000000000000000000000m;
+    }
+
+    /// <summary>Nome legível do tipo, para a coluna <c>Motivo</c> e a página de rosto.</summary>
+    public static string NomeTipo(TipoDocumentoAusencia tipo) => tipo switch
+    {
+        TipoDocumentoAusencia.AtestadoMedico => "Atestado médico",
+        TipoDocumentoAusencia.Comparecimento => "Atestado de comparecimento",
+        TipoDocumentoAusencia.Acompanhamento => "Atestado de acompanhamento",
+        TipoDocumentoAusencia.Declaracao => "Declaração de comparecimento",
+        _ => "Outro",
+    };
+
+    public static IReadOnlyList<ItemPacote> Montar(
+        MesCompetencia mes,
+        IEnumerable<RegistroAusencia> registros,
+        IReadOnlyDictionary<Guid, Colaborador> colaboradores,
+        IReadOnlyDictionary<Guid, Cargo> cargos,
+        ILookup<Guid, DocumentoPacote> documentos)
+    {
+        string? Matricula(Colaborador? c) => c?.Matriculas.FirstOrDefault();
+
+        return registros
+            .Where(r => Entra(r, mes))
+            .Select(r =>
+            {
+                var titular = colaboradores.GetValueOrDefault(r.ColaboradorId);
+                var substituto = r.SubstitutoId is { } s ? colaboradores.GetValueOrDefault(s) : null;
+                var cargo = titular?.CargoAtualId is { } cargoId ? cargos.GetValueOrDefault(cargoId)?.Nome : null;
+                return new ItemPacote(
+                    r.Id,
+                    r.ColaboradorId,
+                    titular?.Nome ?? string.Empty,
+                    Matricula(titular),
+                    cargo,
+                    r.TipoDocumento,
+                    r.DataInicio,
+                    r.DataFim,
+                    r.Fracao,
+                    Dias(r.DataInicio, r.DataFim, r.Fracao, mes),
+                    r.HouveCobertura,
+                    r.HouveCobertura ? r.SubstitutoId : null,
+                    r.HouveCobertura ? substituto?.Nome : null,
+                    r.HouveCobertura ? Matricula(substituto) : null,
+                    documentos[r.Id].OrderBy(d => d.ArquivoId).ToList());
+            })
+            .OrderBy(i => TextoNormalizado.Normalizar(i.NomeColaborador), StringComparer.Ordinal)
+            .ThenBy(i => i.DataInicio)
+            .ThenBy(i => i.RegistroId)
+            .ToList();
+    }
+}

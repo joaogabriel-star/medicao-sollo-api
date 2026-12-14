@@ -379,6 +379,23 @@ tests/MedicaoSollo.Tests/
   contrato); 409 se o índice do CPF barrar (nada gravado). Log por colaborador (`linhaPlanilha`, `operacao`, campos).
   Testes: `LeitorAtivosTests`, `ImportacaoAtivosTests` (puros), `ImportacaoAtivosApiTests` (CPFs 817nn000k; o teste do
   salário varre as linhas inteiras de `colaborador`, `log_acesso`, `cargo` e `valor_cargo`).
+- Pacote do dia 28 (`PacoteDia28Controller`, A F P, `?mes=AAAA-MM` obrigatório, senão 400): `GET /pacote-dia-28` (prévia sem
+  nomes), `/relatorio.xlsx` e `/atestados.pdf` (arquivo direto na resposta, `Content-Disposition`
+  `pacote-dia-28-AAAA-MM-*.{xlsx,pdf}`, `Cache-Control: no-store`). Cada chamada válida loga só `{ mes, totalRegistros }`.
+  Regra pura em `Infrastructure/Pacote/PacoteDia28.cs`: entram os não excluídos que cruzam o mês, `Registrado` ou
+  `Confirmado`; ordem nome sem acento, início. `Dias` = dias do período dentro do mês × fração, `Contagem = Corridos`
+  (constante; `Uteis` = seg a sex). Datas de lançamento = as do registro inteiro. Matrícula e cargo = os atuais.
+  `RelatorioPacoteExcel` (ClosedXML, Q36): cabeçalho na linha 4, datas como data do Excel, matrícula como texto,
+  cobertura = período do registro, `Diferença salarial` vazia. `PdfAtestadosPacote` (PdfPig `PdfDocumentBuilder`
+  gravando num temporário `DeleteOnClose` por um fluxo só de escrita, sem posicionamento, que conta os bytes): rosto por
+  registro (aviso "sem documento anexado"), PDFs copiados página a página (um aberto por vez; não posicionável vai para
+  temporário), JPG/PNG numa página A4; documento ausente ou ilegível = página de aviso. A dispensa (`EmailDispensa`) nunca
+  entra. **Nunca chame `PdfDocumentBuilder.Build()`**: recusa saída sem posicionamento e, com ela, leria o PDF inteiro de
+  volta para a memória; o `Dispose` termina o documento (em erro, a saída passa a descartar, para a exceção original
+  não ser trocada). Teto 300 MB (`LimitePdf`): 413 antes (soma dos documentos) ou durante (`PacoteGrandeDemaisException`). Fonte
+  padrão do PDF: linha que não codifica sai sem acento.
+  Testes: `PacoteDia28Tests` (puros, com `ArquivosFicticios`: PDF, PNG válido e cabeçalho de JPG gerados no teste),
+  `PacoteDia28ApiTests` (maio de 2076, CPFs 818nn000k).
 
 ## Pendências (etapa 3a, passo 5)
 
