@@ -4,12 +4,12 @@ using MedicaoSollo.Domain.Comum;
 
 namespace MedicaoSollo.Infrastructure.Pacote;
 
-/// <summary>Como a coluna <c>Dias</c> conta (docs/04 4-B: corridos é suposição, a confirmar com a preposta).</summary>
+/// <summary>Como a coluna <c>Dias</c> conta (docs/04 4-B, ajustes de 14/12: dias úteis).</summary>
 public enum ContagemDiasPacote
 {
     Corridos,
 
-    /// <summary>Segunda a sexta (feriados não são descontados: o registro não conhece o calendário).</summary>
+    /// <summary>Segunda a sexta. Feriados ainda não são descontados (pendência da M3, que traz o feriado do ponto).</summary>
     Uteis,
 }
 
@@ -46,14 +46,15 @@ public sealed record ItemPacote(
 /// <item>Entram os registros não excluídos que CRUZAM o mês (início ≤ último dia e fim ≥ dia 1), com status
 /// <c>Registrado</c> ou <c>Confirmado</c>; <c>Devolvido</c> fica de fora.</item>
 /// <item>Ordem: nome do colaborador (sem acento), depois a data de início.</item>
-/// <item><c>Dias</c> = dias do período DENTRO do mês × fração, contados por <see cref="Contagem"/>.</item>
+/// <item><c>Dias</c> = dias úteis (segunda a sexta) do período DENTRO do mês × fração (<see cref="Dias"/>, com
+/// <see cref="Contagem"/>). Meio período num sábado ou domingo dá 0.</item>
 /// <item>Matrícula e cargo: os atuais do cadastro.</item>
 /// </list>
 /// </summary>
 public static class PacoteDia28
 {
-    /// <summary>Troque aqui se a preposta disser que os dias são úteis.</summary>
-    public const ContagemDiasPacote Contagem = ContagemDiasPacote.Corridos;
+    /// <summary>Decidido em 14/12: dias úteis (segunda a sexta), sem descontar feriados por enquanto.</summary>
+    public const ContagemDiasPacote Contagem = ContagemDiasPacote.Uteis;
 
     public static bool Entra(RegistroAusencia r, MesCompetencia mes) =>
         !r.Excluido

@@ -55,25 +55,28 @@ public class PacoteDia28Tests
         PacoteDia28.Entra(excluido, Setembro).ShouldBeFalse();
     }
 
+    // Setembro de 2076: 01 é terça; 05 e 06, 12 e 13, 19 e 20, 26 e 27 são fim de semana; 22 dias úteis.
     [Theory]
-    [InlineData(9, 10, 9, 12, "1", "3")]
-    [InlineData(9, 20, 9, 20, "0.5", "0.5")]
-    [InlineData(8, 30, 9, 2, "1", "2")] // só 01 e 02/09
-    [InlineData(9, 29, 10, 3, "1", "2")] // só 29 e 30/09
-    [InlineData(8, 1, 10, 31, "1", "30")] // o mês inteiro
-    public void Dias_corridos_dentro_do_mes_vezes_a_fracao(int mi, int di, int mf, int df, string fracao, string esperado)
+    [InlineData(9, 14, 9, 16, "1", "3")] // segunda a quarta
+    [InlineData(9, 10, 9, 12, "1", "2")] // quinta a sábado
+    [InlineData(9, 4, 9, 7, "1", "2")] // sexta a segunda: cruza o fim de semana
+    [InlineData(8, 28, 9, 2, "1", "2")] // cruza a virada no início: só 01 e 02/09
+    [InlineData(9, 29, 10, 5, "1", "2")] // cruza a virada no fim: só 29 e 30/09
+    [InlineData(8, 1, 10, 31, "1", "22")] // o mês inteiro
+    [InlineData(9, 21, 9, 21, "0.5", "0.5")] // meio período numa segunda
+    [InlineData(9, 20, 9, 20, "0.5", "0")] // meio período num domingo
+    public void Dias_uteis_dentro_do_mes_vezes_a_fracao(int mi, int di, int mf, int df, string fracao, string esperado)
     {
         var dias = PacoteDia28.Dias(D(mi, di), D(mf, df), decimal.Parse(fracao, CultureInfo.InvariantCulture), Setembro);
         dias.ToString(CultureInfo.InvariantCulture).ShouldBe(esperado); // sem zeros à direita ("3", não "3.0")
-        PacoteDia28.Contagem.ShouldBe(ContagemDiasPacote.Corridos);
+        PacoteDia28.Contagem.ShouldBe(ContagemDiasPacote.Uteis);
     }
 
     [Fact]
-    public void Dias_uteis_ficam_prontos_para_trocar_a_constante()
+    public void Contagem_por_dias_corridos_continua_disponivel()
     {
-        // 04/09/2076 é sexta; 05 e 06, fim de semana.
-        PacoteDia28.Dias(D(9, 4), D(9, 7), 1m, Setembro, ContagemDiasPacote.Uteis).ShouldBe(2m);
         PacoteDia28.Dias(D(9, 4), D(9, 7), 1m, Setembro, ContagemDiasPacote.Corridos).ShouldBe(4m);
+        PacoteDia28.Dias(D(9, 4), D(9, 7), 1m, Setembro, ContagemDiasPacote.Uteis).ShouldBe(2m);
     }
 
     [Fact]
@@ -121,7 +124,7 @@ public class PacoteDia28Tests
         var itens = new[]
         {
             Item("Ana Pacote Ficticia", D(8, 30), D(9, 2), tipo: TipoDocumentoAusencia.Declaracao),
-            Item("Bia Pacote Ficticia", D(9, 20), D(9, 20), 0.5m, cobertura: true),
+            Item("Bia Pacote Ficticia", D(9, 21), D(9, 21), 0.5m, cobertura: true),
         };
 
         using var livro = new XLWorkbook(new MemoryStream(RelatorioPacoteExcel.Gerar(Setembro, itens)));
@@ -152,8 +155,8 @@ public class PacoteDia28Tests
         // Linha 6: com cobertura; meio período.
         aba.Cell("G6").GetString().ShouldBe("Davi Substituto Ficticio");
         aba.Cell("H6").GetString().ShouldBe("0456");
-        aba.Cell("I6").GetDateTime().ShouldBe(new DateTime(2076, 9, 20));
-        aba.Cell("J6").GetDateTime().ShouldBe(new DateTime(2076, 9, 20));
+        aba.Cell("I6").GetDateTime().ShouldBe(new DateTime(2076, 9, 21));
+        aba.Cell("J6").GetDateTime().ShouldBe(new DateTime(2076, 9, 21));
         aba.Cell("K6").GetDouble().ShouldBe(0.5d);
         aba.Cell("L6").IsEmpty().ShouldBeTrue();
         aba.Row(7).IsEmpty().ShouldBeTrue();

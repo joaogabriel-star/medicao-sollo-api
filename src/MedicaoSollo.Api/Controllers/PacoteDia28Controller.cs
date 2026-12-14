@@ -52,8 +52,8 @@ public sealed class PacoteDia28Controller(
             itens.Count,
             itens.Count(i => !i.TemDocumento),
             itens.Select(i => new ItemPacoteDia28Dto(
-                i.RegistroId, i.ColaboradorId, i.Matricula, i.Cargo, i.TipoDocumento, i.DataInicio, i.DataFim, i.Dias,
-                i.SubstitutoId, i.HouveCobertura, i.TemDocumento)).ToList()));
+                i.RegistroId, i.ColaboradorId, i.NomeColaborador, i.Matricula, i.Cargo, i.TipoDocumento, i.DataInicio,
+                i.DataFim, i.Dias, i.SubstitutoId, i.NomeSubstituto, i.HouveCobertura, i.TemDocumento)).ToList()));
     }
 
     [HttpGet("api/v1/pacote-dia-28/relatorio.xlsx")]

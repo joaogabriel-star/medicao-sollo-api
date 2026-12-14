@@ -56,6 +56,19 @@ public sealed class SegurancaApiTests(ApiFixture fixture)
     }
 
     [FactSkipSemBanco]
+    public async Task Cors_expoe_o_content_disposition_dos_downloads()
+    {
+        // docs/04 4-B (14/12): sem isso o navegador esconde o nome do arquivo do front.
+        using var cliente = fixture.CriarCliente();
+        var pedido = new HttpRequestMessage(HttpMethod.Get, "/health");
+        pedido.Headers.Add("Origin", "http://localhost:5173");
+
+        var resposta = await cliente.SendAsync(pedido);
+
+        resposta.Headers.GetValues("Access-Control-Expose-Headers").ShouldContain(v => v.Contains("Content-Disposition"));
+    }
+
+    [FactSkipSemBanco]
     public async Task Login_estoura_o_limite_por_email_com_429_mesmo_com_a_senha_certa()
     {
         await using var api = ApiCom(("LimiteLogin:PorEmail", "3"));

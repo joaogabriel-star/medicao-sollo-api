@@ -30,8 +30,8 @@ public sealed record ImportacaoColaboradoresDto(
 public sealed record LinhaSemCpfDto(int Linha, string NomeNaPlanilha, string? Matricula, string? Cargo);
 
 /// <summary>
-/// POST /colaboradores/importar-ativos (docs/04 4-B). Sem nome nem CPF: as rejeitadas só com linha e código, os ausentes
-/// só com id e matrícula (o front mostra o nome pelo id).
+/// POST /colaboradores/importar-ativos (docs/04 4-B). As rejeitadas só com linha e código (sem nome nem CPF); os
+/// ausentes com id, nome do cadastro (ajustes de 14/12) e matrícula. Nunca CPF. Nomes nunca vão para o log.
 /// </summary>
 public sealed record ImportacaoAtivosDto(
     int Criados,
@@ -43,7 +43,7 @@ public sealed record ImportacaoAtivosDto(
 /// <param name="Motivo">Código: CPF_INVALIDO, CARGO_DESCONHECIDO, LINHA_REPETIDA, ADMISSAO_INVALIDA ou NOME_INVALIDO.</param>
 public sealed record LinhaRejeitadaDto(int Linha, string Motivo);
 
-public sealed record AusenteDaPlanilhaDto(Guid Id, string? Matricula);
+public sealed record AusenteDaPlanilhaDto(Guid Id, string Nome, string? Matricula);
 
 /// <summary>
 /// Item de GET /cargos (docs/04 4-B: o <c>CargoDto</c> da M2). Os valores são a tabela do contrato e só vêm preenchidos

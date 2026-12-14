@@ -370,7 +370,7 @@ public sealed class ColaboradoresAtivosController(MedicaoSolloDbContext db, Time
             resultado.Atualizados.Count,
             resultado.SemMudanca,
             resultado.Rejeitadas.Select(r => new LinhaRejeitadaDto(r.Linha, r.Motivo)).ToList(),
-            resultado.AusentesDaPlanilha.Select(c => new AusenteDaPlanilhaDto(c.Id, c.Matriculas.FirstOrDefault())).ToList()));
+            resultado.AusentesDaPlanilha.Select(c => new AusenteDaPlanilhaDto(c.Id, c.Nome, c.Matriculas.FirstOrDefault())).ToList()));
     }
 
     public const string FinalidadeImportacaoAtivos = "Importação da planilha ATIVOS";

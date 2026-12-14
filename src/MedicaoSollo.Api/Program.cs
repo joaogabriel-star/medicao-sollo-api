@@ -79,7 +79,9 @@ var origensPermitidas = new HashSet<string>(origensCors, StringComparer.OrdinalI
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .SetIsOriginAllowed(origem => origensPermitidas.Contains(origem) || OrigemPreviewVercel.Aceita(origem))
     .AllowAnyHeader()
-    .AllowAnyMethod()));
+    .AllowAnyMethod()
+    // docs/04 4-B (14/12): o front lê o nome do arquivo dos downloads (pacote do dia 28) no navegador.
+    .WithExposedHeaders("Content-Disposition")));
 
 builder.Services.AddOpenApi(o => o.AddDocumentTransformer<TransformadorSegurancaBearer>());
 

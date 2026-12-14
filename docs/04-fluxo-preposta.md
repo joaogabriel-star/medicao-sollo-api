@@ -157,7 +157,7 @@ Tudo auditado, **sem** registrar senha. O comando `redefinir-senha` por linha de
 
 **Ajustes de 14/12 (leitura do front, passo 0):**
 - **Nomes na resposta:** `itens` da prévia ganham `colaboradorNome` e `substitutoNome` (`string | null`), e `ausentesDaPlanilha[]` ganha `nome`. Os nomes vão só na resposta autenticada, nunca no log.
-- **Códigos de `rejeitadas[].motivo`:** `CPF_INVALIDO`, `CPF_AUSENTE`, `CARGO_DESCONHECIDO`, `LINHA_REPETIDA`, `MATRICULA_EM_USO` (matrícula de outro colaborador). O backend não cria outros sem avisar.
+- **Códigos de `rejeitadas[].motivo`:** `CPF_INVALIDO` (inclui CPF ausente), `CARGO_DESCONHECIDO`, `LINHA_REPETIDA`, `ADMISSAO_INVALIDA`, `NOME_INVALIDO` (fixados em 14/12, conforme implementado). O backend não cria outros sem avisar. Matrícula repetida em outro colaborador não rejeita a linha nesta entrega.
 - **Downloads:** a API responde `Content-Disposition` com `filename*=UTF-8''...` e expõe o cabeçalho (`Access-Control-Expose-Headers: Content-Disposition`) no CORS.
 - **`GET /cargos`** passa a trazer `valorPosto` e `remuneracao` (`null` para quem não vê) e fica liberado para **Admin, Fiscalização e Preposta** (a Preposta recebe `null`).
 - **Valores por cargo:** tela própria `/cargos` (menu para Admin e Fiscalização), **não** uma aba de Colaboradores, para a Fiscalização não alcançar a lista de colaboradores (CPF).

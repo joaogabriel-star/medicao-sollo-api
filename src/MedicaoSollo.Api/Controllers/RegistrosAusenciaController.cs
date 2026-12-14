@@ -82,7 +82,12 @@ public sealed class RegistrosAusenciaController(
     private const long LimiteRequisicao = (MaxDocumentos + 1) * RegrasUpload.LimiteAnexo + RegrasUpload.FolgaMultipart;
     private const int TamanhoBuffer = 81920;
 
-    /// <summary>Lista simples, por data de início, nome e hora do registro. <c>?mes=AAAA-MM</c> filtra pela data de início.</summary>
+    /// <summary>
+    /// Lista simples, por data de início, nome e hora do registro. <c>?mes=AAAA-MM</c> filtra pela data de início.
+    /// <c>?semDocumento=true</c> (docs/04 4-B, 14/12: o atalho do alerta do pacote do dia 28): só registros sem nenhum
+    /// documento (o e-mail da chefia não conta) e, com <c>mes</c>, o mês segue a regra do pacote (cruza o mês, status
+    /// Registrado ou Confirmado), para dar o mesmo número que o <c>semDocumento</c> da prévia.
+    /// </summary>
     [HttpGet("api/v1/registros-ausencia")]
     [Authorize(Policy = Politicas.PapelAdminFiscalizacaoOuPreposta)]
     [Auditar("RegistroAusencia", RegistrarLeitura = true)]
@@ -91,10 +96,12 @@ public sealed class RegistrosAusenciaController(
         [FromQuery] Guid? colaboradorId,
         [FromQuery] TipoDocumentoAusencia? tipo,
         [FromQuery] StatusRegistroAusencia? status,
+        [FromQuery] bool? semDocumento,
         CancellationToken ct)
     {
         var contratos = ContratoIdsUsuario.ToList();
         var consulta = db.RegistrosAusencia.AsNoTracking().Where(r => contratos.Contains(r.ContratoId) && !r.Excluido);
+        var soSemDocumento = semDocumento == true;
         if (mes is not null)
         {
             if (!MesCompetencia.TryParse(mes, out var m))
@@ -102,7 +109,19 @@ public sealed class RegistrosAusenciaController(
                 return ErroDeValidacao([("mes", "Use o formato AAAA-MM, por exemplo 2026-12.")]);
             }
 
-            consulta = consulta.Where(r => r.DataInicio >= m.PrimeiroDia && r.DataInicio <= m.UltimoDia);
+            var inicio = m.PrimeiroDia;
+            var fim = m.UltimoDia;
+            consulta = soSemDocumento
+                // A mesma regra de PacoteDia28.Entra.
+                ? consulta.Where(r => r.DataInicio <= fim && r.DataFim >= inicio
+                                      && (r.Status == StatusRegistroAusencia.Registrado || r.Status == StatusRegistroAusencia.Confirmado))
+                : consulta.Where(r => r.DataInicio >= inicio && r.DataInicio <= fim);
+        }
+
+        if (soSemDocumento)
+        {
+            consulta = consulta.Where(r => !db.ArquivosImportados.Any(a =>
+                a.RegistroAusenciaId == r.Id && !a.Excluido && a.TipoAnexo != TipoAnexo.EmailDispensa));
         }
 
         if (colaboradorId is not null)

@@ -75,11 +75,14 @@ public sealed class ImportacaoAtivosApiTests(ApiFixture fixture)
             new LinhaRejeitadaDto(6, MotivosRejeicaoAtivos.CargoDesconhecido),
             new LinhaRejeitadaDto(7, MotivosRejeicaoAtivos.LinhaRepetida),
         ]);
-        resultado.AusentesDaPlanilha.ShouldContain(new AusenteDaPlanilhaDto(bia.Id, null));
+        resultado.AusentesDaPlanilha.ShouldContain(new AusenteDaPlanilhaDto(bia.Id, "Bia M2 Ativos Teste", null));
         resultado.AusentesDaPlanilha.Select(a => a.Id).ShouldNotContain(ana.Id);
 
-        // A resposta não traz nome nem CPF.
-        json.ShouldNotContain("M2 Ativos");
+        // Os ausentes trazem o nome do cadastro (14/12); as linhas lidas (criadas, rejeitadas) não, nem CPF algum.
+        // (Nomes completos: a lista de ausentes tem colaboradores de outras classes de teste.)
+        json.ShouldNotContain("Caio M2 Ativos");
+        json.ShouldNotContain("Dora M2 Ativos");
+        json.ShouldNotContain("Eli M2 Ativos");
         json.ShouldNotContain("ANA OUTRO");
         json.ShouldNotContain(CpfFicticio.SoDigitos(CpfDo(1, 3)));
         json.ShouldNotContain(CpfDo(1, 3));

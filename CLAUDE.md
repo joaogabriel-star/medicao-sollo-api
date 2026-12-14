@@ -375,16 +375,22 @@ tests/MedicaoSollo.Tests/
   `CPF_INVALIDO` (vazio ou inválido) → `LINHA_REPETIDA` (vale a primeira) → `CARGO_DESCONHECIDO` (`Cargo.Corresponde`) →
   `ADMISSAO_INVALIDA` (ilegível; ou vazia num novo) → `NOME_INVALIDO` (novo sem nome ou > 200). Existente (pelos dígitos
   do CPF): matrícula, cargo, admissão (vazio não apaga; admissão depois do desligamento fica como estava); nunca nome nem
-  status. Ausentes = ativos hoje sem linha com CPF válido. Resposta sem nome nem CPF. 422 (aba, colunas, mais de um
+  status. Ausentes = ativos hoje sem linha com CPF válido (`{ id, nome, matricula }`, 14/12). Resposta sem CPF; as
+  rejeitadas sem nome. Códigos fixados em 14/12: não crie outros sem avisar. 422 (aba, colunas, mais de um
   contrato); 409 se o índice do CPF barrar (nada gravado). Log por colaborador (`linhaPlanilha`, `operacao`, campos).
   Testes: `LeitorAtivosTests`, `ImportacaoAtivosTests` (puros), `ImportacaoAtivosApiTests` (CPFs 817nn000k; o teste do
   salário varre as linhas inteiras de `colaborador`, `log_acesso`, `cargo` e `valor_cargo`).
-- Pacote do dia 28 (`PacoteDia28Controller`, A F P, `?mes=AAAA-MM` obrigatório, senão 400): `GET /pacote-dia-28` (prévia sem
-  nomes), `/relatorio.xlsx` e `/atestados.pdf` (arquivo direto na resposta, `Content-Disposition`
-  `pacote-dia-28-AAAA-MM-*.{xlsx,pdf}`, `Cache-Control: no-store`). Cada chamada válida loga só `{ mes, totalRegistros }`.
+- Pacote do dia 28 (`PacoteDia28Controller`, A F P, `?mes=AAAA-MM` obrigatório, senão 400): `GET /pacote-dia-28` (prévia;
+  `colaboradorNome` e `substitutoNome` desde 14/12), `/relatorio.xlsx` e `/atestados.pdf` (arquivo direto na resposta,
+  `Content-Disposition` com `filename` e `filename*=UTF-8''` `pacote-dia-28-AAAA-MM-*.{xlsx,pdf}`, `Cache-Control: no-store`;
+  o CORS expõe `Content-Disposition`). Cada chamada válida loga só `{ mes, totalRegistros }`, nunca nomes.
   Regra pura em `Infrastructure/Pacote/PacoteDia28.cs`: entram os não excluídos que cruzam o mês, `Registrado` ou
-  `Confirmado`; ordem nome sem acento, início. `Dias` = dias do período dentro do mês × fração, `Contagem = Corridos`
-  (constante; `Uteis` = seg a sex). Datas de lançamento = as do registro inteiro. Matrícula e cargo = os atuais.
+  `Confirmado`; ordem nome sem acento, início. `Dias` = dias ÚTEIS (seg a sex) do período dentro do mês × fração
+  (14/12; `Contagem = Uteis`, `Corridos` continua na função; feriados ainda não). Datas de lançamento = as do registro
+  inteiro. Matrícula e cargo = os atuais. `GET /registros-ausencia?semDocumento=true` (atalho do alerta): sem documento
+  (a dispensa não conta) e, com `mes`, a regra do pacote em vez da data de início, para bater com o `semDocumento` da prévia.
+  Railway: requisição sem bytes por 5 min é fechada (até 15 min com dados fluindo); o PDF só começa a sair depois de
+  gerado, e o cancelamento (`RequestAborted`) apaga o temporário.
   `RelatorioPacoteExcel` (ClosedXML, Q36): cabeçalho na linha 4, datas como data do Excel, matrícula como texto,
   cobertura = período do registro, `Diferença salarial` vazia. `PdfAtestadosPacote` (PdfPig `PdfDocumentBuilder`
   gravando num temporário `DeleteOnClose` por um fluxo só de escrita, sem posicionamento, que conta os bytes): rosto por
@@ -481,6 +487,9 @@ tests/MedicaoSollo.Tests/
 - Testes: xUnit + Shouldly. Integração na coleção `[Collection(ColecaoApi.Nome)]`.
 
 ## Ficou para depois (decidido na etapa 1)
+
+- **Feriados no `Dias` do pacote do dia 28 (docs/04 4-B, 14/12):** hoje conta segunda a sexta; descontar feriados na M3,
+  com o calendário do ponto (`PacoteDia28.Dias`).
 
 - **Pendência de segurança (coordenação 11/12, item 11 da M1): usuário desativado continua com o token já emitido até
   expirar.** Aceito por ora. Hoje, para derrubar na hora, só trocando `Jwt__Chave` (todos entram de novo).
