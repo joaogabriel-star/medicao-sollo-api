@@ -2000,6 +2000,12 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("saldo_minutos");
 
+                    b.Property<string>("Situacao")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("situacao");
+
                     b.Property<int?>("TotalExtraMinutos")
                         .HasColumnType("integer")
                         .HasColumnName("total_extra_minutos");
@@ -2083,6 +2089,44 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasDatabaseName("ix_importacao_ponto_contrato_id_mes");
 
                     b.ToTable("importacao_ponto");
+                });
+
+            modelBuilder.Entity("MedicaoSollo.Domain.PontoExcel.TraducaoOcorrenciaPonto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Chave")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("chave");
+
+                    b.Property<Guid>("ContratoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contrato_id");
+
+                    b.Property<string>("Texto")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("texto");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("tipo");
+
+                    b.HasKey("Id")
+                        .HasName("pk_traducao_ocorrencia_ponto");
+
+                    b.HasIndex("ContratoId", "Chave")
+                        .IsUnique()
+                        .HasDatabaseName("ix_traducao_ocorrencia_ponto_contrato_id_chave");
+
+                    b.ToTable("traducao_ocorrencia_ponto");
                 });
 
             modelBuilder.Entity("MedicaoSollo.Domain.Usuarios.Usuario", b =>
@@ -2719,6 +2763,16 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_importacao_ponto_usuario_importado_por_id");
+                });
+
+            modelBuilder.Entity("MedicaoSollo.Domain.PontoExcel.TraducaoOcorrenciaPonto", b =>
+                {
+                    b.HasOne("MedicaoSollo.Domain.Contratos.Contrato", null)
+                        .WithMany()
+                        .HasForeignKey("ContratoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_traducao_ocorrencia_ponto_contrato_contrato_id");
                 });
 
             modelBuilder.Entity("MedicaoSollo.Domain.Usuarios.UsuarioContrato", b =>

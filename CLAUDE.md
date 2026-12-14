@@ -442,6 +442,20 @@ tests/MedicaoSollo.Tests/
   aceito, `AddRange` e um `SaveChanges` (lote). Log só `{ mes, colaboradores, dias }`.
 - Testes: `LeitorPontoExcelTests`, `ImportacaoPontoExcelTests` (puros, `PlanilhaPonto` gera o .xlsx),
   `PontoImportacaoApiTests` (meses 2078, CPFs `820nn000k`).
+- `situacao` (passo 2, `ClassificacaoDiaPonto`, puro, em `Domain/PontoExcel/`), gravada em `DiaPontoExcel.Situacao`,
+  na ordem: `Carga` em texto com tradução (Folga → `Folga`; Ignorar → segue; outros → `Ocorrencia`) → texto sem
+  tradução → `OcorrenciaNaoReconhecida` → com batida: pares completos `Trabalhado`, senão `BatidaIncompleta` (o dia da
+  exportação, só com a entrada, também) → sem batida com observação → `Ocorrencia` → até a `dataCorte` da importação
+  que gravou o dia `SemBatida`, depois (ou sem `dataCorte`) `Futuro`.
+- Traduções (`TraducaoOcorrenciaPonto`, por contrato, `Chave` = `TextoNormalizado.Normalizar`, índice único
+  `IndicesUnicos.TraducaoOcorrenciaPonto`): seed só em contrato sem nenhuma ("Folga Escala" → Folga; também no seed de
+  produção). `GET /ponto/traducoes?mes=` (A F, `PapelAdminOuFiscalizacao`; 400 sem mês) = `{ traducoes,
+  naoReconhecidas }` (dias do mês em `OcorrenciaNaoReconhecida`). `PUT` (só A) recebe e devolve a LISTA SIMPLES (como o
+  front em `medicao-sollo-web/src/api/endpoints/ponto.ts`), substitui tudo e recalcula só os dias com `CargaTexto`;
+  400 por item (`[i].texto`/`[i].tipo`; tipo ausente nunca vira Folga; repetido depois de normalizar), log só
+  `{ traducoes, diasReclassificados }`. Importação e PUT travam a linha do contrato (`FOR UPDATE`).
+  `ImportacaoPonto.NaoReconhecidas` é o retrato da hora da importação. Testes: `ClassificacaoDiaPontoTests`,
+  `PontoTraducoesApiTests` (2078-06/07, CPFs `8203n000k`; restaura a tabela no `finally`).
 
 ## Pendências (etapa 3a, passo 5)
 

@@ -55,7 +55,10 @@ public sealed class ImportacaoPonto : EntidadeBase
     public int NaoVinculados { get; private set; }
     public int Rejeitadas { get; private set; }
 
-    /// <summary>Dias com <c>Carga</c> em texto sem tradução.</summary>
+    /// <summary>
+    /// Dias com <c>Carga</c> em texto sem tradução NA HORA da importação (retrato: o PUT das traduções recalcula os
+    /// dias, não este número).
+    /// </summary>
     public int NaoReconhecidas { get; private set; }
 
     public Guid ImportadoPorId { get; private set; }

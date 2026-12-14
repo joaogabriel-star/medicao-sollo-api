@@ -240,7 +240,7 @@ interface PacoteDia28Dto {
 Guardar sempre `cargaTexto` e `observacao` **brutos**.
 
 ### Tabela de traduções de ocorrência
-`GET /ponto/traducoes` (Admin, Fiscalização), `PUT /ponto/traducoes` (só Admin): lista de `{ texto, tipo }` com `tipo` em `Folga | Falta | Atestado | Abono | Feriado | Outro | Ignorar`; texto comparado normalizado (sem acento, maiúsculas, espaços). Seed único: `Folga Escala → Folga`. Reclassificar uma tradução **recalcula a `situacao`** dos dias já importados.
+`GET /ponto/traducoes` (Admin, Fiscalização), `PUT /ponto/traducoes` (só Admin): lista de `{ texto, tipo }` com `tipo` em `Folga | Falta | Atestado | Abono | Feriado | Outro | Ignorar`; texto comparado normalizado (sem acento, maiúsculas, espaços). Seed único: `Folga Escala → Folga`. **Formato (14/12):** `PUT /ponto/traducoes` **substitui a lista inteira**: o corpo é um **array puro** `[ { texto, tipo } ]` (a lista completa da tela), resposta 204. `GET /ponto/traducoes?mes=AAAA-MM` devolve `{ traducoes: [ { texto, tipo } ], naoReconhecidas: [ { texto, quantidade } ] }`; sem `mes`, as não reconhecidas são de todos os meses importados. Reclassificar uma tradução **recalcula a `situacao`** dos dias já importados.
 
 ### Rotas
 | Método | Rota | Perfis | Descrição |

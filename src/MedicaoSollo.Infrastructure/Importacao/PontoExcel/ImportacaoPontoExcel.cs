@@ -24,18 +24,19 @@ public sealed record NaoVinculadoPonto(string? Matricula, string? Nome);
 
 public sealed record LinhaRejeitadaPonto(int Linha, string Motivo);
 
-public sealed record DiaImportadoPonto(Guid ColaboradorId, DadosDiaPontoExcel Dados);
+public sealed record DiaImportadoPonto(Guid ColaboradorId, DadosDiaPontoExcel Dados, SituacaoDiaPonto Situacao);
 
-/// <summary>Texto da <c>Carga</c> (o primeiro visto, bruto) e em quantos dias aceitos ele aparece.</summary>
+/// <summary>Texto da <c>Carga</c> (o primeiro visto, bruto) e em quantos dias ele aparece.</summary>
 public sealed record TextoCargaContado(string Texto, int Quantidade);
 
+/// <param name="NaoReconhecidas">Textos da <c>Carga</c> dos dias <see cref="SituacaoDiaPonto.OcorrenciaNaoReconhecida"/>.</param>
 public sealed record ResultadoImportacaoPonto(
     IReadOnlyList<DiaImportadoPonto> Dias,
     IReadOnlyList<Guid> Colaboradores,
     DateOnly? DataCorte,
     IReadOnlyList<NaoVinculadoPonto> NaoVinculados,
     IReadOnlyList<LinhaRejeitadaPonto> Rejeitadas,
-    IReadOnlyList<TextoCargaContado> TextosCarga);
+    IReadOnlyList<TextoCargaContado> NaoReconhecidas);
 
 /// <summary>
 /// docs/04 4-D: regra pura da importação. Por linha, na ordem do arquivo:
@@ -46,13 +47,19 @@ public sealed record ResultadoImportacaoPonto(
 /// <item><c>DATA_INVALIDA</c> → <c>DATA_FORA_DO_MES</c> → <c>HORA_INVALIDA</c> → <c>DIA_REPETIDO</c> (vale a primeira).</item>
 /// </list>
 /// <c>dataCorte</c> = a maior data aceita com alguma batida (null sem nenhuma). <see cref="ResultadoImportacaoPonto.Colaboradores"/>
-/// = vinculados com pelo menos um dia aceito: só os dias deles são substituídos na reimportação.
+/// = vinculados com pelo menos um dia aceito: só os dias deles são substituídos na reimportação. Cada dia aceito sai
+/// com a <c>situacao</c> (<see cref="ClassificacaoDiaPonto"/>, com essa <c>dataCorte</c> e as <paramref name="traducoes"/>;
+/// sem traduções, todo texto da <c>Carga</c> é não reconhecido).
 /// </summary>
 public static class ImportacaoPontoExcel
 {
     public static ResultadoImportacaoPonto Aplicar(
-        IReadOnlyList<LinhaPontoExcel> linhas, IReadOnlyCollection<Colaborador> colaboradores, MesCompetencia mes)
+        IReadOnlyList<LinhaPontoExcel> linhas,
+        IReadOnlyCollection<Colaborador> colaboradores,
+        MesCompetencia mes,
+        IReadOnlyDictionary<string, TipoTraducaoPonto>? traducoes = null)
     {
+        traducoes ??= new Dictionary<string, TipoTraducaoPonto>();
         var porMatricula = colaboradores
             .SelectMany(c => c.Matriculas.Select(m => (Chave: ChaveMatricula(m), Colaborador: c)))
             .Where(x => x.Chave.Length > 0)
@@ -84,7 +91,7 @@ public static class ImportacaoPontoExcel
             return achado;
         }
 
-        var dias = new List<DiaImportadoPonto>();
+        var aceitos = new List<(Guid ColaboradorId, DadosDiaPontoExcel Dados)>();
         var naoVinculados = new List<NaoVinculadoPonto>();
         var rejeitadas = new List<LinhaRejeitadaPonto>();
         var vistos = new HashSet<(Guid, DateOnly)>();
@@ -128,16 +135,12 @@ public static class ImportacaoPontoExcel
                 continue;
             }
 
-            dias.Add(new DiaImportadoPonto(colaborador.Id, linha.Dados(data)));
+            aceitos.Add((colaborador.Id, linha.Dados(data)));
         }
 
-        var dataCorte = dias.Where(d => d.Dados.TemBatida).Select(d => (DateOnly?)d.Dados.Data).DefaultIfEmpty(null).Max();
-        var textos = dias
-            .Where(d => d.Dados.CargaTexto is not null)
-            .GroupBy(d => TextoNormalizado.Normalizar(d.Dados.CargaTexto))
-            .Select(g => new TextoCargaContado(g.First().Dados.CargaTexto!, g.Count()))
-            .OrderByDescending(t => t.Quantidade)
-            .ThenBy(t => t.Texto, StringComparer.Ordinal)
+        var dataCorte = aceitos.Where(d => d.Dados.TemBatida).Select(d => (DateOnly?)d.Dados.Data).DefaultIfEmpty(null).Max();
+        var dias = aceitos
+            .Select(d => new DiaImportadoPonto(d.ColaboradorId, d.Dados, ClassificacaoDiaPonto.Classificar(d.Dados, dataCorte, traducoes)))
             .ToList();
 
         return new ResultadoImportacaoPonto(
@@ -146,8 +149,20 @@ public static class ImportacaoPontoExcel
             dataCorte,
             naoVinculados,
             rejeitadas,
-            textos);
+            ContarTextos(dias.Where(d => d.Situacao == SituacaoDiaPonto.OcorrenciaNaoReconhecida).Select(d => d.Dados.CargaTexto)));
     }
+
+    /// <summary>
+    /// Agrupa os textos pela chave normalizada (vale o primeiro texto bruto visto), dos mais frequentes para os menos;
+    /// empate pelo texto. Usado na importação e no <c>GET /ponto/traducoes</c>.
+    /// </summary>
+    public static List<TextoCargaContado> ContarTextos(IEnumerable<string?> textos) => textos
+        .Where(t => !string.IsNullOrWhiteSpace(t))
+        .GroupBy(t => ClassificacaoDiaPonto.ChaveTexto(t))
+        .Select(g => new TextoCargaContado(g.First()!, g.Count()))
+        .OrderByDescending(t => t.Quantidade)
+        .ThenBy(t => t.Texto, StringComparer.Ordinal)
+        .ToList();
 
     /// <summary>"0123" e "123" são a mesma matrícula (a célula numérica perde o zero); texto compara sem caixa nem espaços.</summary>
     public static string ChaveMatricula(string? matricula)

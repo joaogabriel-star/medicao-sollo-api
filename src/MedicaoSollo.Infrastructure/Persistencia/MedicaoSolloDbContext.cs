@@ -43,6 +43,7 @@ public sealed class MedicaoSolloDbContext(DbContextOptions<MedicaoSolloDbContext
     public DbSet<RegistroAusencia> RegistrosAusencia => Set<RegistroAusencia>();
     public DbSet<ImportacaoPonto> ImportacoesPonto => Set<ImportacaoPonto>();
     public DbSet<DiaPontoExcel> DiasPontoExcel => Set<DiaPontoExcel>();
+    public DbSet<TraducaoOcorrenciaPonto> TraducoesOcorrenciaPonto => Set<TraducaoOcorrenciaPonto>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

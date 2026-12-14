@@ -1,5 +1,6 @@
 using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Comum;
+using MedicaoSollo.Domain.PontoExcel;
 using MedicaoSollo.Infrastructure.Importacao.PontoExcel;
 
 namespace MedicaoSollo.Tests.Importacao.PontoExcel;
@@ -121,16 +122,47 @@ public class ImportacaoPontoExcelTests
     }
 
     [Fact]
-    public void Textos_da_carga_sao_contados_pelo_texto_normalizado()
+    public void Nao_reconhecidas_sao_os_textos_sem_traducao_contados_pelo_texto_normalizado()
     {
-        var r = ImportacaoPontoExcel.Aplicar(
+        LinhaPontoExcel[] linhas =
         [
             L(2, "0123", null, D(2), null, null, "Folga Escala"),
             L(3, "0123", null, D(3), null, null, "FOLGA  ESCALA"),
             L(4, "0123", null, D(4), null, null, "Ocorrencia Ficticia"),
+            L(5, "0123", null, D(5), null, null, " ocorrência  fictícia "),
+        ];
+
+        // Sem tradução nenhuma, todo texto é não reconhecido.
+        ImportacaoPontoExcel.Aplicar(linhas, Todos, Marco).NaoReconhecidas
+            .ShouldBe([new TextoCargaContado("Folga Escala", 2), new TextoCargaContado("Ocorrencia Ficticia", 2)]);
+
+        var traducoes = new Dictionary<string, TipoTraducaoPonto> { ["FOLGA ESCALA"] = TipoTraducaoPonto.Folga };
+        var r = ImportacaoPontoExcel.Aplicar(linhas, Todos, Marco, traducoes);
+
+        r.NaoReconhecidas.ShouldBe([new TextoCargaContado("Ocorrencia Ficticia", 2)]);
+        r.Dias.Select(d => d.Situacao).ShouldBe(
+        [
+            SituacaoDiaPonto.Folga, SituacaoDiaPonto.Folga,
+            SituacaoDiaPonto.OcorrenciaNaoReconhecida, SituacaoDiaPonto.OcorrenciaNaoReconhecida,
+        ]);
+    }
+
+    [Fact]
+    public void Situacao_usa_a_data_corte_do_proprio_arquivo()
+    {
+        var r = ImportacaoPontoExcel.Aplicar(
+        [
+            L(2, "0123", null, D(2)),
+            L(3, "0123", null, D(9), entrada: null, saida: null),   // antes do corte, sem batida
+            L(4, "0123", null, D(10), entrada: 480, saida: null),   // dia da exportação: só a entrada
+            L(5, "0123", null, D(11), entrada: null, saida: null),  // depois do corte
         ], Todos, Marco);
 
-        r.TextosCarga.ShouldBe([new TextoCargaContado("Folga Escala", 2), new TextoCargaContado("Ocorrencia Ficticia", 1)]);
+        r.DataCorte.ShouldBe(D(10));
+        r.Dias.Select(d => d.Situacao).ShouldBe(
+        [
+            SituacaoDiaPonto.Trabalhado, SituacaoDiaPonto.SemBatida, SituacaoDiaPonto.BatidaIncompleta, SituacaoDiaPonto.Futuro,
+        ]);
     }
 
     [Theory]

@@ -15,8 +15,9 @@ public sealed class DiaPontoExcel : EntidadeBase
         // Usado pelo EF Core.
     }
 
-    public DiaPontoExcel(Guid contratoId, Guid importacaoId, Guid colaboradorId, DadosDiaPontoExcel dados)
+    public DiaPontoExcel(Guid contratoId, Guid importacaoId, Guid colaboradorId, DadosDiaPontoExcel dados, SituacaoDiaPonto situacao)
     {
+        Situacao = situacao;
         ContratoId = contratoId;
         ImportacaoId = importacaoId;
         ColaboradorId = colaboradorId;
@@ -54,6 +55,19 @@ public sealed class DiaPontoExcel : EntidadeBase
     public int? SaldoMinutos { get; private set; }
     public int? TotalExtraMinutos { get; private set; }
     public string? Observacao { get; private set; }
+
+    /// <summary>
+    /// <see cref="ClassificacaoDiaPonto"/> com a <c>dataCorte</c> da importação que gravou o dia e as traduções do
+    /// contrato. Recalculada quando a tabela de traduções muda.
+    /// </summary>
+    public SituacaoDiaPonto Situacao { get; private set; }
+
+    public void DefinirSituacao(SituacaoDiaPonto situacao) => Situacao = situacao;
+
+    /// <summary>O que veio do Excel, para reclassificar.</summary>
+    public DadosDiaPontoExcel ParaDados() => new(
+        Data, Jornada, Origem, Entrada1, Saida1, Entrada2, Saida2, CargaMinutos, CargaTexto, NormaisMinutos, SaldoMinutos,
+        TotalExtraMinutos, Observacao);
 }
 
 /// <summary>O que o Excel traz para um dia (já convertido; batidas e durações em minutos).</summary>

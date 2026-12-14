@@ -1,5 +1,6 @@
 using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Contratos;
+using MedicaoSollo.Domain.PontoExcel;
 using MedicaoSollo.Domain.Usuarios;
 using MedicaoSollo.Infrastructure.Persistencia;
 using Microsoft.AspNetCore.Identity;
@@ -32,6 +33,7 @@ public sealed class SeedInicial(
         var contrato = await GarantirContratoAsync(ct);
         var cargos = await GarantirCargosAsync(contrato, ct);
         GarantirParametros(contrato, cargos);
+        await GarantirTraducoesPontoAsync(contrato, ct);
         await GarantirUsuariosAsync(contrato, senhaPadrao, ct);
 
         var alteracoes = await db.SaveChangesAsync(ct);
@@ -47,6 +49,7 @@ public sealed class SeedInicial(
         var contrato = await GarantirContratoAsync(ct);
         var cargos = await GarantirCargosAsync(contrato, ct);
         GarantirParametros(contrato, cargos);
+        await GarantirTraducoesPontoAsync(contrato, ct);
 
         var alteracoes = await db.SaveChangesAsync(ct);
         logger.LogInformation("Seed de produção concluído: {Alteracoes} registro(s) gravado(s).", alteracoes);
@@ -132,6 +135,22 @@ public sealed class SeedInicial(
 
         contrato.AtualizarParametros(atualizados);
         logger.LogInformation("Seed: IMR do contrato {Numero} atualizado para o modelo oficial (D29).", contrato.Numero);
+    }
+
+    /// <summary>
+    /// docs/04 4-D: seed único da tabela de traduções do ponto ("Folga Escala" → Folga), só para contrato SEM nenhuma
+    /// tradução. Depois disso a lista é do Admin (PUT substitui tudo) e o seed não a toca; se o Admin esvaziar a lista
+    /// inteira, o próximo seed põe "Folga Escala" de volta.
+    /// </summary>
+    private async Task GarantirTraducoesPontoAsync(Contrato contrato, CancellationToken ct)
+    {
+        if (await db.TraducoesOcorrenciaPonto.AnyAsync(t => t.ContratoId == contrato.Id, ct))
+        {
+            return;
+        }
+
+        db.TraducoesOcorrenciaPonto.Add(new TraducaoOcorrenciaPonto(contrato.Id, TraducaoOcorrenciaPonto.TextoSeed, TipoTraducaoPonto.Folga));
+        logger.LogInformation("Seed: tradução inicial do ponto do contrato {Numero} criada.", contrato.Numero);
     }
 
     private async Task GarantirUsuariosAsync(Contrato contrato, string senhaPadrao, CancellationToken ct)

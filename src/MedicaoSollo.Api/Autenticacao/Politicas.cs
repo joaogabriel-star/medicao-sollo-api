@@ -55,6 +55,9 @@ public static class Politicas
     /// <summary>A F P: listas de colaboradores, cargos e registros de ausência.</summary>
     public const string PapelAdminFiscalizacaoOuPreposta = nameof(PapelAdminFiscalizacaoOuPreposta);
 
+    /// <summary>A F: ver a tabela de traduções do ponto (docs/04 4-D). Fora da preposta.</summary>
+    public const string PapelAdminOuFiscalizacao = nameof(PapelAdminOuFiscalizacao);
+
     /// <summary>As políticas das rotas D35 que incluem a preposta (<see cref="TravaRotasPreposta"/>).</summary>
     public static readonly IReadOnlySet<string> DoFluxoPreposta =
         new HashSet<string> { PapelAdminOuPreposta, PapelAdminFiscalizacaoOuPreposta };
@@ -78,7 +81,8 @@ public static class Politicas
             .AddPolicy(SomenteGestor, p => p.RequireRole(Nomes(Perfil.Gestor)))
             .AddPolicy(PapelAdmin, p => p.RequireRole(Nomes(Papel.Admin)))
             .AddPolicy(PapelAdminOuPreposta, p => p.RequireRole(Nomes(Papel.Admin, Papel.Preposta)))
-            .AddPolicy(PapelAdminFiscalizacaoOuPreposta, p => p.RequireRole(Nomes(Papel.Admin, Papel.Fiscalizacao, Papel.Preposta)));
+            .AddPolicy(PapelAdminFiscalizacaoOuPreposta, p => p.RequireRole(Nomes(Papel.Admin, Papel.Fiscalizacao, Papel.Preposta)))
+            .AddPolicy(PapelAdminOuFiscalizacao, p => p.RequireRole(Nomes(Papel.Admin, Papel.Fiscalizacao)));
 
         return services;
     }

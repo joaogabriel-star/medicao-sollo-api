@@ -42,3 +42,19 @@ internal sealed class DiaPontoExcelConfiguracao : IEntityTypeConfiguration<DiaPo
         b.HasIndex(x => new { x.ContratoId, x.Data });
     }
 }
+
+internal sealed class TraducaoOcorrenciaPontoConfiguracao : IEntityTypeConfiguration<TraducaoOcorrenciaPonto>
+{
+    public void Configure(EntityTypeBuilder<TraducaoOcorrenciaPonto> b)
+    {
+        b.HasKey(x => x.Id);
+        b.HasOne<Contrato>().WithMany().HasForeignKey(x => x.ContratoId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.Texto).HasMaxLength(TraducaoOcorrenciaPonto.TamanhoMaximoTexto).IsRequired();
+        b.Property(x => x.Chave).HasMaxLength(TraducaoOcorrenciaPonto.TamanhoMaximoTexto).IsRequired();
+
+        // Um texto por contrato (comparado pela chave). Dois PUT ao mesmo tempo = 409.
+        b.HasIndex(x => new { x.ContratoId, x.Chave })
+            .IsUnique()
+            .HasDatabaseName(IndicesUnicos.TraducaoOcorrenciaPonto);
+    }
+}

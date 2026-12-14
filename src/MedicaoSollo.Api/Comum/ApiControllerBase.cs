@@ -131,6 +131,25 @@ public abstract class ApiControllerBase : ControllerBase
         return (conteudo, null);
     }
 
+    /// <summary>
+    /// Rotas D35 que valem para o contrato do usuário (ex.: traduções do ponto): 422 se ele tiver acesso a mais de um
+    /// (ou a nenhum).
+    /// </summary>
+    protected ObjectResult? ExigirContratoUnico(out Guid contratoId)
+    {
+        if (ContratoIdsUsuario.Count != 1)
+        {
+            contratoId = Guid.Empty;
+            return Problem(
+                statusCode: StatusCodes.Status422UnprocessableEntity,
+                title: "Regra de negócio violada",
+                detail: "Esta operação vale para um contrato só, e o usuário tem acesso a mais de um.");
+        }
+
+        contratoId = ContratoIdsUsuario[0];
+        return null;
+    }
+
     /// <summary>Informa ao filtro de auditoria o id de uma entidade recém-criada.</summary>
     protected void AuditarEntidadeCriada(Guid id) => HttpContext.Items[FiltroAuditoria.ChaveEntidadeId] = id.ToString();
 
