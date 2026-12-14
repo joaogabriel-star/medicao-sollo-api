@@ -209,45 +209,15 @@ public sealed class ColaboradoresAtivosController(MedicaoSolloDbContext db, Time
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<ImportacaoColaboradoresDto>> ImportarPlanilha(IFormFile? arquivo, CancellationToken ct)
     {
-        if (arquivo is null || arquivo.Length == 0)
+        var (conteudoLido, problema) = await LerPlanilhaEnviadaAsync(arquivo, ct);
+        if (problema is not null)
         {
-            return ErroDeValidacao([("arquivo", "Envie a planilha (.xlsx) no campo 'arquivo'.")]);
+            return problema;
         }
 
-        // Mensagens citam só a extensão, nunca o nome do arquivo.
-        var extensao = Path.GetExtension(arquivo.FileName).ToLowerInvariant();
-        if (extensao != ".xlsx")
-        {
-            return ErroDeValidacao([("arquivo", $"Extensão '{extensao}' não aceita aqui. Use: .xlsx.")]);
-        }
-
-        if (arquivo.Length > RegrasUpload.LimitePlanilha)
-        {
-            return Problem(
-                statusCode: StatusCodes.Status413PayloadTooLarge,
-                title: "Arquivo grande demais",
-                detail: $"O limite para a planilha é de {RegrasUpload.LimitePlanilha / RegrasUpload.Megabyte} MB.");
-        }
-
-        using var conteudo = new MemoryStream((int)arquivo.Length);
-        await using (var leitura = arquivo.OpenReadStream())
-        {
-            await leitura.CopyToAsync(conteudo, ct);
-        }
-
-        if (!RegrasUpload.AssinaturaConfere(extensao, conteudo.GetBuffer().AsSpan(0, (int)Math.Min(conteudo.Length, RegrasUpload.BytesCabecalho))))
-        {
-            return ErroDeValidacao([("arquivo", "O conteúdo não corresponde a um arquivo .xlsx.")]);
-        }
-
-        if (ContratoIdsUsuario.Count != 1)
-        {
-            return Regra("A importação vale para um contrato só, e o usuário tem acesso a mais de um.");
-        }
-
+        using var conteudo = conteudoLido!;
         var contratoId = ContratoIdsUsuario.Single();
         var hoje = tempo.HojeEmBrasilia();
-        conteudo.Position = 0;
         ResultadoLeituraPlanilha leituraPlanilha;
         try
         {
@@ -303,6 +273,153 @@ public sealed class ColaboradoresAtivosController(MedicaoSolloDbContext db, Time
             resultado.Atualizados.Count,
             resultado.SemCadastro.Select(l => new LinhaSemCpfDto(l.Linha, l.NomeNaPlanilha, l.Matricula, l.Cargo)).ToList(),
             resultado.AusentesDaPlanilha.Select(c => c.ParaAtivoDto(cargosPorId, hoje)).ToList()));
+    }
+
+    /// <summary>
+    /// docs/04 4-B (Q41): importação da aba ATIVOS. Cria por CPF válido e novo; atualiza matrícula, cargo e admissão de
+    /// quem já existe; nunca muda nome nem desliga (regra em <see cref="ImportacaoAtivos"/>). A coluna SALARIO nunca é
+    /// lida (<see cref="LeitorAtivos"/>). O arquivo é lido em memória e descartado. Ordem: 400 (arquivo) → 413 → 422
+    /// (aba ou colunas, usuário com mais de um contrato) → 409 (CPF gravado por outra requisição ao mesmo tempo).
+    /// Um LogAcesso por colaborador criado ou alterado, com a linha e os NOMES dos campos; o resumo só com contagens.
+    /// </summary>
+    [HttpPost("api/v1/colaboradores/importar-ativos")]
+    [Authorize(Policy = Politicas.PapelAdminOuPreposta)]
+    [Auditar("Colaborador")]
+    [RequestSizeLimit(RegrasUpload.LimitePlanilha + RegrasUpload.FolgaMultipart)]
+    [RequestFormLimits(MultipartBodyLengthLimit = RegrasUpload.LimitePlanilha + RegrasUpload.FolgaMultipart)]
+    [ProducesResponseType<ImportacaoAtivosDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ImportacaoAtivosDto>> ImportarAtivos(IFormFile? arquivo, CancellationToken ct)
+    {
+        var (conteudoLido, problema) = await LerPlanilhaEnviadaAsync(arquivo, ct);
+        if (problema is not null)
+        {
+            return problema;
+        }
+
+        using var conteudo = conteudoLido!;
+        ResultadoLeituraAtivos leitura;
+        try
+        {
+            leitura = LeitorAtivos.Ler(conteudo);
+        }
+        catch (Exception erro) when (erro is not OperationCanceledException)
+        {
+            return Regra("Não foi possível ler a planilha. Confira se o arquivo abre no Excel e tem a aba ATIVOS.");
+        }
+
+        if (leitura.Erro is not null)
+        {
+            return Regra(leitura.Erro);
+        }
+
+        var contratoId = ContratoIdsUsuario.Single();
+        var hoje = tempo.HojeEmBrasilia();
+        var colaboradores = await db.Colaboradores.Where(c => c.ContratoId == contratoId).ToListAsync(ct);
+        var cargos = await db.Cargos.AsNoTracking().Where(c => c.ContratoId == contratoId).ToListAsync(ct);
+        var resultado = ImportacaoAtivos.Aplicar(leitura.Linhas, colaboradores, cargos, contratoId, hoje);
+
+        db.Colaboradores.AddRange(resultado.Criados.Select(c => c.Colaborador));
+        var agora = tempo.GetUtcNow();
+        var acao = $"{Request.Method} /{ControllerContext.ActionDescriptor.AttributeRouteInfo?.Template}";
+        foreach (var (importado, operacao) in resultado.Criados.Select(c => (c, "criado"))
+                     .Concat(resultado.Atualizados.Select(c => (c, "atualizado"))))
+        {
+            db.LogsAcesso.Add(new LogAcesso
+            {
+                UsuarioId = UsuarioId,
+                UsuarioNome = User.ObterNome(),
+                Perfil = PerfilUsuario,
+                Acao = acao,
+                Entidade = "Colaborador",
+                EntidadeId = importado.Colaborador.Id.ToString(),
+                Finalidade = FinalidadeImportacaoAtivos,
+                Ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "desconhecido",
+                Em = agora,
+                StatusHttp = StatusCodes.Status200OK,
+                Detalhes = JsonSerializer.Serialize(
+                    new { linhaPlanilha = importado.Linha, operacao, camposAlterados = importado.Campos }, OpcoesJson),
+            });
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException erro) when (IndicesUnicos.Violou(erro, IndicesUnicos.CpfNoContrato))
+        {
+            // Uma admissão ou outra importação gravou o mesmo CPF entre a leitura e a gravação: nada desta foi gravado.
+            return Conflito("Outro cadastro gravou um dos CPFs da planilha ao mesmo tempo. Nada foi gravado; importe de novo.");
+        }
+
+        AuditarDetalhes(new
+        {
+            linhasLidas = leitura.Linhas.Count,
+            criados = resultado.Criados.Count,
+            atualizados = resultado.Atualizados.Count,
+            semMudanca = resultado.SemMudanca,
+            rejeitadas = resultado.Rejeitadas.Count,
+            ausentesDaPlanilha = resultado.AusentesDaPlanilha.Count,
+        });
+
+        return Ok(new ImportacaoAtivosDto(
+            resultado.Criados.Count,
+            resultado.Atualizados.Count,
+            resultado.SemMudanca,
+            resultado.Rejeitadas.Select(r => new LinhaRejeitadaDto(r.Linha, r.Motivo)).ToList(),
+            resultado.AusentesDaPlanilha.Select(c => new AusenteDaPlanilhaDto(c.Id, c.Matriculas.FirstOrDefault())).ToList()));
+    }
+
+    public const string FinalidadeImportacaoAtivos = "Importação da planilha ATIVOS";
+
+    /// <summary>
+    /// Validação comum das importações: 400 (sem arquivo, extensão, conteúdo que não é .xlsx) → 413 → 422 (usuário com
+    /// mais de um contrato). Devolve o conteúdo em memória, na posição 0. Mensagens citam só a extensão, nunca o nome.
+    /// </summary>
+    private async Task<(MemoryStream? Conteudo, ActionResult? Problema)> LerPlanilhaEnviadaAsync(IFormFile? arquivo, CancellationToken ct)
+    {
+        if (arquivo is null || arquivo.Length == 0)
+        {
+            return (null, ErroDeValidacao([("arquivo", "Envie a planilha (.xlsx) no campo 'arquivo'.")]));
+        }
+
+        var extensao = Path.GetExtension(arquivo.FileName).ToLowerInvariant();
+        if (extensao != ".xlsx")
+        {
+            return (null, ErroDeValidacao([("arquivo", $"Extensão '{extensao}' não aceita aqui. Use: .xlsx.")]));
+        }
+
+        if (arquivo.Length > RegrasUpload.LimitePlanilha)
+        {
+            return (null, Problem(
+                statusCode: StatusCodes.Status413PayloadTooLarge,
+                title: "Arquivo grande demais",
+                detail: $"O limite para a planilha é de {RegrasUpload.LimitePlanilha / RegrasUpload.Megabyte} MB."));
+        }
+
+        var conteudo = new MemoryStream((int)arquivo.Length);
+        await using (var leitura = arquivo.OpenReadStream())
+        {
+            await leitura.CopyToAsync(conteudo, ct);
+        }
+
+        if (!RegrasUpload.AssinaturaConfere(extensao, conteudo.GetBuffer().AsSpan(0, (int)Math.Min(conteudo.Length, RegrasUpload.BytesCabecalho))))
+        {
+            await conteudo.DisposeAsync();
+            return (null, ErroDeValidacao([("arquivo", "O conteúdo não corresponde a um arquivo .xlsx.")]));
+        }
+
+        if (ContratoIdsUsuario.Count != 1)
+        {
+            await conteudo.DisposeAsync();
+            return (null, Regra("A importação vale para um contrato só, e o usuário tem acesso a mais de um."));
+        }
+
+        conteudo.Position = 0;
+        return (conteudo, null);
     }
 
     private static readonly JsonSerializerOptions OpcoesJson = new(JsonSerializerDefaults.Web);

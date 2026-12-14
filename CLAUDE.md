@@ -368,6 +368,17 @@ tests/MedicaoSollo.Tests/
   (C# `CargoValoresDto`), valores só para Admin e Fiscalização (`VeValores`), null para a Preposta. `PUT /cargos/{id}/valores`
   (só A): 404 → 400 (faltando, zero ou negativo); log com anterior e novo. Nenhum valor em seed nem teste (só fictícios).
   Testes: `CadastrosTests`, `ValoresCargoApiTests` (usa o último cargo da lista).
+- Importação ATIVOS (`POST /colaboradores/importar-ativos`, A P, mesma validação de upload da `importar-planilha`):
+  `LeitorAtivos` acha a aba `ATIVOS` (sem maiúsculas) e o cabeçalho (nas 20 primeiras linhas) pelos títulos `MAT`, `NOME`,
+  `CARGO`, `ADMISSÃO`, `CPF` (sem acento, maiúsculas e espaços), em qualquer ordem. **A coluna `SALARIO` nunca é lida**:
+  `LinhaAtivos` não tem campo para ela. CPF numérico volta com os zeros. Regra pura em `ImportacaoAtivos`, ordem por linha:
+  `CPF_INVALIDO` (vazio ou inválido) → `LINHA_REPETIDA` (vale a primeira) → `CARGO_DESCONHECIDO` (`Cargo.Corresponde`) →
+  `ADMISSAO_INVALIDA` (ilegível; ou vazia num novo) → `NOME_INVALIDO` (novo sem nome ou > 200). Existente (pelos dígitos
+  do CPF): matrícula, cargo, admissão (vazio não apaga; admissão depois do desligamento fica como estava); nunca nome nem
+  status. Ausentes = ativos hoje sem linha com CPF válido. Resposta sem nome nem CPF. 422 (aba, colunas, mais de um
+  contrato); 409 se o índice do CPF barrar (nada gravado). Log por colaborador (`linhaPlanilha`, `operacao`, campos).
+  Testes: `LeitorAtivosTests`, `ImportacaoAtivosTests` (puros), `ImportacaoAtivosApiTests` (CPFs 817nn000k; o teste do
+  salário varre as linhas inteiras de `colaborador`, `log_acesso`, `cargo` e `valor_cargo`).
 
 ## Pendências (etapa 3a, passo 5)
 
