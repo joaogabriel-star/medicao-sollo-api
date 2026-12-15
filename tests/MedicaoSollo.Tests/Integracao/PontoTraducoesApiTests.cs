@@ -197,6 +197,15 @@ public sealed class PontoTraducoesApiTests(ApiFixture fixture)
             SituacaoDiaPonto.SemJornada, SituacaoDiaPonto.Trabalhado, SituacaoDiaPonto.Ocorrencia,
             SituacaoDiaPonto.OcorrenciaNaoReconhecida, SituacaoDiaPonto.Trabalhado, SituacaoDiaPonto.Futuro,
         ]);
+        // 4-E: o tipo da ocorrência sai no dia (só com Ocorrencia).
+        async Task<TipoTraducaoPonto?[]> TiposAsync() =>
+            (await preposta.GetFromJsonAsync<List<DiaPontoExcelDto>>($"/api/v1/ponto?mes=2078-12&colaboradorId={gabi}", ApiFixture.Json))!
+                .Select(d => d.OcorrenciaTipo).ToArray();
+        (await TiposAsync()).ShouldBe(
+        [
+            TipoTraducaoPonto.Comparecimento, null, null, null, null, null, TipoTraducaoPonto.Feriado, null, null, null,
+        ]);
+
         var folgaTrabalhada = await fixture.NoBancoAsync(db => db.DiasPontoExcel.AsNoTracking()
             .SingleAsync(d => d.ColaboradorId == gabi && d.Data == new DateOnly(2078, 12, 3)));
         folgaTrabalhada.CargaTexto.ShouldBe("Folga Escala");
@@ -218,6 +227,7 @@ public sealed class PontoTraducoesApiTests(ApiFixture fixture)
             resposta.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
             (await SituacoesAsync())[7].ShouldBe(SituacaoDiaPonto.Ocorrencia);
+            (await TiposAsync())[7].ShouldBe(TipoTraducaoPonto.Falta); // o PUT recalcula o tipo também
             (await TraducoesAsync(gestor, "2078-12")).NaoReconhecidas.ShouldBeEmpty();
         }
         finally
@@ -226,6 +236,7 @@ public sealed class PontoTraducoesApiTests(ApiFixture fixture)
         }
 
         (await SituacoesAsync())[7].ShouldBe(SituacaoDiaPonto.OcorrenciaNaoReconhecida);
+        (await TiposAsync())[7].ShouldBeNull();
     }
 
     /// <summary>

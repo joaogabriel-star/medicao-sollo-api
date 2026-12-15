@@ -27,6 +27,10 @@ internal sealed class RegistroAusenciaConfiguracao : IEntityTypeConfiguration<Re
         b.Property(x => x.SubstitutoNome).HasMaxLength(RegrasRegistroAusencia.TamanhoColunaSubstitutoNome);
         b.Property(x => x.SubstitutoFuncao).HasMaxLength(RegrasRegistroAusencia.TamanhoColunaSubstitutoFuncao);
 
+        // docs/04 4-E (M3-b): confirmação e devolução pela fiscalização.
+        b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.ConferidoPorId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.MotivoDevolucao).HasMaxLength(RegrasRegistroAusencia.TamanhoColunaMotivoDevolucao);
+
         // Lista por mês (data de início) e conferência de sobreposição por colaborador.
         b.HasIndex(x => new { x.ContratoId, x.DataInicio });
         b.HasIndex(x => new { x.ColaboradorId, x.DataInicio });

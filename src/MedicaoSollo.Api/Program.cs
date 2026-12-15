@@ -32,7 +32,9 @@ var comandoRedefinirSenha = args.Contains(ComandoRedefinirSenha.Nome, StringComp
 var comandoExportar = args.Contains(ComandoCopiaDados.NomeExportar, StringComparer.OrdinalIgnoreCase);
 var comandoImportar = args.Contains(ComandoCopiaDados.NomeImportar, StringComparer.OrdinalIgnoreCase);
 var comandoVerificarPonto = args.Contains(ComandoVerificarPonto.Nome, StringComparer.OrdinalIgnoreCase);
-var comandoLocal = comandoSeed || comandoRedefinirSenha || comandoExportar || comandoImportar || comandoVerificarPonto;
+var comandoVerificarConferencia = args.Contains(ComandoVerificarConferencia.Nome, StringComparer.OrdinalIgnoreCase);
+var comandoLocal = comandoSeed || comandoRedefinirSenha || comandoExportar || comandoImportar || comandoVerificarPonto
+    || comandoVerificarConferencia;
 if (producao && comandoLocal)
 {
     AmbienteProducao.AdicionarSegredosDoSeed(builder.Configuration);
@@ -135,6 +137,14 @@ if (comandoImportar)
 if (comandoVerificarPonto)
 {
     Environment.ExitCode = await ComandoVerificarPonto.ExecutarAsync(app.Services, args, Console.Out, Console.Error);
+    return;
+}
+
+// ---- Modo "verificar-conferencia" (4-E, M3-b, passo 4): conferência do mês, só leitura, só contagens ----
+// Producao (só leitura): dotnet run --project src/MedicaoSollo.Api --launch-profile Producao -- verificar-conferencia AAAA-MM
+if (comandoVerificarConferencia)
+{
+    Environment.ExitCode = await ComandoVerificarConferencia.ExecutarAsync(app.Services, args, Console.Out, Console.Error);
     return;
 }
 

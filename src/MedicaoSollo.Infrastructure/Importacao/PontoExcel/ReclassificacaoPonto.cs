@@ -29,10 +29,11 @@ public static class ReclassificacaoPonto
         var alterados = 0;
         foreach (var dia in dias)
         {
-            var situacao = ClassificacaoDiaPonto.Classificar(dia.ParaDados(), cortes[dia.ImportacaoId], indice);
-            if (situacao != dia.Situacao)
+            // 4-E: o tipo da ocorrência acompanha a situação (a mesma situação pode mudar de tipo).
+            var classificacao = ClassificacaoDiaPonto.ClassificarComTipo(dia.ParaDados(), cortes[dia.ImportacaoId], indice);
+            if (classificacao.Situacao != dia.Situacao || classificacao.OcorrenciaTipo != dia.OcorrenciaTipo)
             {
-                dia.DefinirSituacao(situacao);
+                dia.DefinirClassificacao(classificacao);
                 alterados++;
             }
         }

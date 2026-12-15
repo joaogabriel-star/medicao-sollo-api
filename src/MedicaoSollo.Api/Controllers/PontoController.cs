@@ -111,7 +111,7 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
 
             db.ImportacoesPonto.Add(importacao);
             db.DiasPontoExcel.AddRange(resultado.Dias.Select(d =>
-                new DiaPontoExcel(contratoId, importacao.Id, d.ColaboradorId, d.Dados, d.Situacao)));
+                new DiaPontoExcel(contratoId, importacao.Id, d.ColaboradorId, d.Dados, d.Situacao, d.OcorrenciaTipo)));
             try
             {
                 await db.SaveChangesAsync(ct);
@@ -376,7 +376,8 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
             d.TotalExtraMinutos ?? 0,
             d.Observacao,
             d.Situacao,
-            d.BatidaEditada)).ToList());
+            d.BatidaEditada,
+            d.OcorrenciaTipo)).ToList());
     }
 
     /// <summary>As mensagens citam só a posição do item, nunca o texto.</summary>

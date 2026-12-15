@@ -15,9 +15,11 @@ public sealed class DiaPontoExcel : EntidadeBase
         // Usado pelo EF Core.
     }
 
-    public DiaPontoExcel(Guid contratoId, Guid importacaoId, Guid colaboradorId, DadosDiaPontoExcel dados, SituacaoDiaPonto situacao)
+    public DiaPontoExcel(
+        Guid contratoId, Guid importacaoId, Guid colaboradorId, DadosDiaPontoExcel dados, SituacaoDiaPonto situacao,
+        TipoTraducaoPonto? ocorrenciaTipo = null)
     {
-        Situacao = situacao;
+        DefinirClassificacao(new ClassificacaoDia(situacao, ocorrenciaTipo));
         ContratoId = contratoId;
         ImportacaoId = importacaoId;
         ColaboradorId = colaboradorId;
@@ -73,7 +75,18 @@ public sealed class DiaPontoExcel : EntidadeBase
     /// </summary>
     public SituacaoDiaPonto Situacao { get; private set; }
 
-    public void DefinirSituacao(SituacaoDiaPonto situacao) => Situacao = situacao;
+    /// <summary>
+    /// 4-E (M3-b): o tipo da tradução que definiu a <see cref="SituacaoDiaPonto.Ocorrencia"/> (da observação ou, sem ela,
+    /// da <c>Carga</c>). Null em qualquer outra situação. Recalculado junto com a situação.
+    /// </summary>
+    public TipoTraducaoPonto? OcorrenciaTipo { get; private set; }
+
+    /// <summary>Grava a situação e o tipo; o tipo só fica com <see cref="SituacaoDiaPonto.Ocorrencia"/>.</summary>
+    public void DefinirClassificacao(ClassificacaoDia classificacao)
+    {
+        Situacao = classificacao.Situacao;
+        OcorrenciaTipo = classificacao.Situacao == SituacaoDiaPonto.Ocorrencia ? classificacao.OcorrenciaTipo : null;
+    }
 
     /// <summary>O que veio do Excel, para reclassificar.</summary>
     public DadosDiaPontoExcel ParaDados() => new(

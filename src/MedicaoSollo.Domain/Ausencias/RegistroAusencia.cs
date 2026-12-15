@@ -84,7 +84,21 @@ public sealed class RegistroAusencia : EntidadeBase
     public DateTimeOffset? ExcluidoEm { get; private set; }
     public Guid? ExcluidoPorId { get; private set; }
 
-    /// <summary>PUT: só com status Registrado ou Devolvido (quem chama confere e responde 409).</summary>
+    /// <summary>4-E (M3-b): quem confirmou ou devolveu por último, e quando.</summary>
+    public Guid? ConferidoPorId { get; private set; }
+
+    public DateTimeOffset? ConferidoEm { get; private set; }
+
+    /// <summary>
+    /// 4-E: o motivo da última devolução (texto livre, até <see cref="RegrasRegistroAusencia.TamanhoMaximoMotivoDevolucao"/>;
+    /// nunca vai para log). Fica guardado depois da correção.
+    /// </summary>
+    public string? MotivoDevolucao { get; private set; }
+
+    /// <summary>
+    /// PUT: só com status Registrado ou Devolvido (quem chama confere e responde 409). 4-E: a correção de um registro
+    /// devolvido o volta a Registrado.
+    /// </summary>
     public void Atualizar(DadosRegistroAusencia dados, Guid usuarioId, DateTimeOffset em)
     {
         if (!RegrasRegistroAusencia.PodeEditar(Status))
@@ -93,8 +107,41 @@ public sealed class RegistroAusencia : EntidadeBase
         }
 
         Aplicar(dados);
+        Status = StatusRegistroAusencia.Registrado;
         AtualizadoPorId = usuarioId;
         AtualizadoEm = em;
+    }
+
+    /// <summary>4-E: Registrado ou Devolvido → Confirmado (quem chama confere e responde 409).</summary>
+    public void Confirmar(Guid usuarioId, DateTimeOffset em)
+    {
+        if (!RegrasRegistroAusencia.PodeConfirmar(Status))
+        {
+            throw new ExcecaoDominio($"Registro em {Status} não pode ser confirmado.");
+        }
+
+        Status = StatusRegistroAusencia.Confirmado;
+        ConferidoPorId = usuarioId;
+        ConferidoEm = em;
+    }
+
+    /// <summary>4-E: Registrado → Devolvido, com o motivo (quem chama confere e responde 409 ou 400).</summary>
+    public void Devolver(string motivo, Guid usuarioId, DateTimeOffset em)
+    {
+        if (!RegrasRegistroAusencia.PodeDevolver(Status))
+        {
+            throw new ExcecaoDominio($"Registro em {Status} não pode ser devolvido.");
+        }
+
+        if (string.IsNullOrWhiteSpace(motivo) || motivo.Trim().Length > RegrasRegistroAusencia.TamanhoMaximoMotivoDevolucao)
+        {
+            throw new ExcecaoDominio("Motivo da devolução inválido.");
+        }
+
+        Status = StatusRegistroAusencia.Devolvido;
+        MotivoDevolucao = motivo.Trim();
+        ConferidoPorId = usuarioId;
+        ConferidoEm = em;
     }
 
     /// <summary>DELETE: só com status Registrado (quem chama confere e responde 409).</summary>
@@ -168,6 +215,18 @@ public static class RegrasRegistroAusencia
     public const int TamanhoColunaSubstitutoNome = 200;
 
     public const int TamanhoColunaSubstitutoFuncao = 120;
+
+    /// <summary>4-E (M3-b): limite do motivo da devolução (a coluna tem o dobro, como na observação).</summary>
+    public const int TamanhoMaximoMotivoDevolucao = 1000;
+
+    public const int TamanhoColunaMotivoDevolucao = 2000;
+
+    /// <summary>4-E: confirmar vale a partir de Registrado ou Devolvido.</summary>
+    public static bool PodeConfirmar(StatusRegistroAusencia status) =>
+        status is StatusRegistroAusencia.Registrado or StatusRegistroAusencia.Devolvido;
+
+    /// <summary>4-E: devolver só a partir de Registrado.</summary>
+    public static bool PodeDevolver(StatusRegistroAusencia status) => status == StatusRegistroAusencia.Registrado;
 
     /// <summary>
     /// Os 400 do contrato, na ordem: datas invertidas, fração inválida, meio período com mais de um dia, cobertura sem

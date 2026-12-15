@@ -74,7 +74,8 @@ public sealed record ResumoPontoColaboradorDto(
 /// null quando a <c>Carga</c> é texto (<c>cargaTexto</c>) ou vazia. <c>diaSemana</c> é calculado pela data (DOM a SAB).
 /// Em C# leva "Excel" no nome para não colidir com o <see cref="DiaPontoDto"/> do cartão em PDF (T06); no JSON não muda nada.
 /// <c>batidaEditada</c> (4-D bis, regra 9): alguma hora do dia veio com <c>*</c>. <c>entrada3</c> e <c>saida3</c>
-/// (4-D bis, item 12, 15/12): o terceiro par, "HH:mm" ou null, como os outros.
+/// (4-D bis, item 12, 15/12): o terceiro par, "HH:mm" ou null, como os outros. <c>ocorrenciaTipo</c> (4-E, M3-b): o tipo
+/// da tradução quando a situação é <c>Ocorrencia</c>; senão null.
 /// </summary>
 public sealed record DiaPontoExcelDto(
     DateOnly Data,
@@ -94,4 +95,5 @@ public sealed record DiaPontoExcelDto(
     int TotalExtraMinutos,
     string? Observacao,
     SituacaoDiaPonto Situacao,
-    bool BatidaEditada);
+    bool BatidaEditada,
+    TipoTraducaoPonto? OcorrenciaTipo);

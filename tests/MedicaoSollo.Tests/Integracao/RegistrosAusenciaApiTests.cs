@@ -459,11 +459,13 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
         (await put.Content.ReadAsStringAsync()).ShouldContain("\"codigo\":\"STATUS_INVALIDO\"");
         (await preposta.DeleteAsync($"{Rota}/{confirmado.Id}")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
-        // Devolvido: edita, mas não exclui.
+        // Devolvido: não exclui; edita, e a correção o volta a Registrado (4-E, M3-b).
         var devolvido = await Criar("2075-07-02");
         await DefinirStatus(devolvido.Id, "Devolvido");
-        (await preposta.PutAsync($"{Rota}/{devolvido.Id}", Form(Campos(colaborador, "2075-07-03")))).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await preposta.DeleteAsync($"{Rota}/{devolvido.Id}")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var corrigido = await preposta.PutAsync($"{Rota}/{devolvido.Id}", Form(Campos(colaborador, "2075-07-03")));
+        corrigido.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await LerAsync(corrigido)).Status.ShouldBe(StatusRegistroAusencia.Registrado);
 
         // Registrado: exclui; some da lista e o arquivo deixa de baixar.
         var registrado = await Criar("2075-07-10");

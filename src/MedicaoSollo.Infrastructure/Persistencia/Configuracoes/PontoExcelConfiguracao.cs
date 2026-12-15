@@ -43,6 +43,27 @@ internal sealed class DiaPontoExcelConfiguracao : IEntityTypeConfiguration<DiaPo
     }
 }
 
+/// <summary>docs/04 4-E (M3-b): uma decisão por colaborador e dia.</summary>
+internal sealed class DecisaoConferenciaConfiguracao : IEntityTypeConfiguration<DecisaoConferencia>
+{
+    public void Configure(EntityTypeBuilder<DecisaoConferencia> b)
+    {
+        b.HasKey(x => x.Id);
+        b.HasOne<Contrato>().WithMany().HasForeignKey(x => x.ContratoId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Colaborador>().WithMany().HasForeignKey(x => x.ColaboradorId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.DecididoPorId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.Anotacao).HasMaxLength(DecisaoConferencia.TamanhoMaximoAnotacao);
+
+        // Chave do contrato (colaborador + data). Dois PUT ao mesmo tempo = 409.
+        b.HasIndex(x => new { x.ColaboradorId, x.Data })
+            .IsUnique()
+            .HasDatabaseName(IndicesUnicos.DecisaoConferencia);
+
+        // Decisões do mês.
+        b.HasIndex(x => new { x.ContratoId, x.Data });
+    }
+}
+
 internal sealed class TraducaoOcorrenciaPontoConfiguracao : IEntityTypeConfiguration<TraducaoOcorrenciaPonto>
 {
     public void Configure(EntityTypeBuilder<TraducaoOcorrenciaPonto> b)

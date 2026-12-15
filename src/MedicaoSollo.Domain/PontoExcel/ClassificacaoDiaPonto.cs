@@ -33,6 +33,9 @@ public enum TipoTraducaoPonto
     Ignorar,
 }
 
+/// <summary>A situação do dia e o tipo da ocorrência (só com <see cref="SituacaoDiaPonto.Ocorrencia"/>; 4-E).</summary>
+public sealed record ClassificacaoDia(SituacaoDiaPonto Situacao, TipoTraducaoPonto? OcorrenciaTipo);
+
 /// <summary>
 /// docs/04 4-D bis, regras 3, 6 e 7 (regra pura). A tabela de traduções vale para a <c>Carga</c> em texto e para as
 /// <c>Observações</c> (texto normalizado, igualdade exata). Na ordem:
@@ -55,28 +58,43 @@ public enum TipoTraducaoPonto
 public static class ClassificacaoDiaPonto
 {
     public static SituacaoDiaPonto Classificar(
+        DadosDiaPontoExcel dia, DateOnly? dataCorte, IReadOnlyDictionary<string, TipoTraducaoPonto> traducoes) =>
+        ClassificarComTipo(dia, dataCorte, traducoes).Situacao;
+
+    /// <summary>
+    /// A situação e, quando ela é <see cref="SituacaoDiaPonto.Ocorrencia"/>, o tipo da tradução que a definiu (4-E, M3-b:
+    /// o da observação ou, sem ela, o da <c>Carga</c>). Nas outras situações o tipo é null.
+    /// </summary>
+    public static ClassificacaoDia ClassificarComTipo(
         DadosDiaPontoExcel dia, DateOnly? dataCorte, IReadOnlyDictionary<string, TipoTraducaoPonto> traducoes)
     {
         var observacao = Traduzir(dia.Observacao, traducoes);
         var carga = Traduzir(dia.CargaTexto, traducoes);
 
         // (a) A ocorrência vem da observação traduzida.
-        if (observacao is { Traduzido: true, Tipo: not TipoTraducaoPonto.Ignorar })
+        if (observacao is { Traduzido: true, Tipo: not TipoTraducaoPonto.Ignorar } doTexto)
         {
-            return SituacaoDiaPonto.Ocorrencia;
+            return new ClassificacaoDia(SituacaoDiaPonto.Ocorrencia, doTexto.Tipo);
         }
 
         // (b) Texto sem tradução.
         if (observacao is { Traduzido: false } || carga is { Traduzido: false })
         {
-            return SituacaoDiaPonto.OcorrenciaNaoReconhecida;
+            return new ClassificacaoDia(SituacaoDiaPonto.OcorrenciaNaoReconhecida, null);
         }
 
-        if (carga is { Tipo: not (TipoTraducaoPonto.Folga or TipoTraducaoPonto.Ignorar) })
+        if (carga is { Tipo: not (TipoTraducaoPonto.Folga or TipoTraducaoPonto.Ignorar) } daCarga)
         {
-            return SituacaoDiaPonto.Ocorrencia;
+            return new ClassificacaoDia(SituacaoDiaPonto.Ocorrencia, daCarga.Tipo);
         }
 
+        return new ClassificacaoDia(SemOcorrencia(dia, dataCorte, carga), null);
+    }
+
+    /// <summary>Os passos (c) e (d): o dia não tem ocorrência traduzida nem texto sem tradução.</summary>
+    private static SituacaoDiaPonto SemOcorrencia(
+        DadosDiaPontoExcel dia, DateOnly? dataCorte, (bool Traduzido, TipoTraducaoPonto? Tipo)? carga)
+    {
         // (c) Com batida.
         if (dia.TemBatida)
         {

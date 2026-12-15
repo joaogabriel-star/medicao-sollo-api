@@ -24,7 +24,9 @@ public sealed record NaoVinculadoPonto(string? Matricula, string? Nome);
 
 public sealed record LinhaRejeitadaPonto(int Linha, string Motivo);
 
-public sealed record DiaImportadoPonto(Guid ColaboradorId, DadosDiaPontoExcel Dados, SituacaoDiaPonto Situacao);
+/// <param name="OcorrenciaTipo">4-E: o tipo da tradução, só com <see cref="SituacaoDiaPonto.Ocorrencia"/>.</param>
+public sealed record DiaImportadoPonto(
+    Guid ColaboradorId, DadosDiaPontoExcel Dados, SituacaoDiaPonto Situacao, TipoTraducaoPonto? OcorrenciaTipo = null);
 
 /// <summary>Texto da <c>Carga</c> ou das <c>Observações</c> (o primeiro visto, bruto) e quantas vezes ele aparece.</summary>
 public sealed record TextoCargaContado(string Texto, int Quantidade);
@@ -143,7 +145,8 @@ public static class ImportacaoPontoExcel
 
         var dataCorte = aceitos.Where(d => d.Dados.TemBatida).Select(d => (DateOnly?)d.Dados.Data).DefaultIfEmpty(null).Max();
         var dias = aceitos
-            .Select(d => new DiaImportadoPonto(d.ColaboradorId, d.Dados, ClassificacaoDiaPonto.Classificar(d.Dados, dataCorte, traducoes)))
+            .Select(d => (d.ColaboradorId, d.Dados, Classificacao: ClassificacaoDiaPonto.ClassificarComTipo(d.Dados, dataCorte, traducoes)))
+            .Select(d => new DiaImportadoPonto(d.ColaboradorId, d.Dados, d.Classificacao.Situacao, d.Classificacao.OcorrenciaTipo))
             .ToList();
 
         return new ResultadoImportacaoPonto(

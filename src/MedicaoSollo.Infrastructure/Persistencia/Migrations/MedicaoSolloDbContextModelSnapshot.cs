@@ -118,6 +118,14 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("colaborador_id");
 
+                    b.Property<DateTimeOffset?>("ConferidoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("conferido_em");
+
+                    b.Property<Guid?>("ConferidoPorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conferido_por_id");
+
                     b.Property<Guid>("ContratoId")
                         .HasColumnType("uuid")
                         .HasColumnName("contrato_id");
@@ -150,6 +158,11 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.Property<bool>("HouveCobertura")
                         .HasColumnType("boolean")
                         .HasColumnName("houve_cobertura");
+
+                    b.Property<string>("MotivoDevolucao")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("motivo_devolucao");
 
                     b.Property<string>("Observacao")
                         .HasMaxLength(2000)
@@ -195,6 +208,9 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
 
                     b.HasIndex("AtualizadoPorId")
                         .HasDatabaseName("ix_registro_ausencia_atualizado_por_id");
+
+                    b.HasIndex("ConferidoPorId")
+                        .HasDatabaseName("ix_registro_ausencia_conferido_por_id");
 
                     b.HasIndex("ExcluidoPorId")
                         .HasDatabaseName("ix_registro_ausencia_excluido_por_id");
@@ -1934,6 +1950,69 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.ToTable("pendencia_interacao");
                 });
 
+            modelBuilder.Entity("MedicaoSollo.Domain.PontoExcel.DecisaoConferencia", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Anotacao")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("anotacao");
+
+                    b.Property<Guid>("ColaboradorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("colaborador_id");
+
+                    b.Property<Guid>("ContratoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contrato_id");
+
+                    b.Property<DateOnly>("Data")
+                        .HasColumnType("date")
+                        .HasColumnName("data");
+
+                    b.Property<DateTimeOffset>("DecididoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decidido_em");
+
+                    b.Property<Guid>("DecididoPorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decidido_por_id");
+
+                    b.Property<bool>("ParaOficio")
+                        .HasColumnType("boolean")
+                        .HasColumnName("para_oficio");
+
+                    b.Property<string>("ResultadoNaDecisao")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("resultado_na_decisao");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_decisao_conferencia");
+
+                    b.HasIndex("DecididoPorId")
+                        .HasDatabaseName("ix_decisao_conferencia_decidido_por_id");
+
+                    b.HasIndex("ColaboradorId", "Data")
+                        .IsUnique()
+                        .HasDatabaseName("ix_decisao_conferencia_colaborador_id_data");
+
+                    b.HasIndex("ContratoId", "Data")
+                        .HasDatabaseName("ix_decisao_conferencia_contrato_id_data");
+
+                    b.ToTable("decisao_conferencia");
+                });
+
             modelBuilder.Entity("MedicaoSollo.Domain.PontoExcel.DiaPontoExcel", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1991,6 +2070,11 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.Property<string>("Observacao")
                         .HasColumnType("text")
                         .HasColumnName("observacao");
+
+                    b.Property<string>("OcorrenciaTipo")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("ocorrencia_tipo");
 
                     b.Property<string>("Origem")
                         .HasColumnType("text")
@@ -2264,6 +2348,12 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_registro_ausencia_colaborador_colaborador_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("ConferidoPorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_registro_ausencia_usuario_conferido_por_id");
 
                     b.HasOne("MedicaoSollo.Domain.Contratos.Contrato", null)
                         .WithMany()
@@ -2734,6 +2824,30 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_pendencia_interacao_pendencia_pendencia_id");
+                });
+
+            modelBuilder.Entity("MedicaoSollo.Domain.PontoExcel.DecisaoConferencia", b =>
+                {
+                    b.HasOne("MedicaoSollo.Domain.Cadastros.Colaborador", null)
+                        .WithMany()
+                        .HasForeignKey("ColaboradorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_decisao_conferencia_colaborador_colaborador_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Contratos.Contrato", null)
+                        .WithMany()
+                        .HasForeignKey("ContratoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_decisao_conferencia_contrato_contrato_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("DecididoPorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_decisao_conferencia_usuario_decidido_por_id");
                 });
 
             modelBuilder.Entity("MedicaoSollo.Domain.PontoExcel.DiaPontoExcel", b =>

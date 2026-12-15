@@ -24,6 +24,9 @@ public static class IndicesUnicos
     /// <summary>Um texto (pela chave normalizada) por contrato na tabela de traduções do ponto (docs/04 4-D).</summary>
     public const string TraducaoOcorrenciaPonto = "ix_traducao_ocorrencia_ponto_contrato_id_chave";
 
+    /// <summary>Uma decisão da conferência por colaborador e data (docs/04 4-E; dois PUT ao mesmo tempo = 409).</summary>
+    public const string DecisaoConferencia = "ix_decisao_conferencia_colaborador_id_data";
+
     /// <summary>O <see cref="DbUpdateException"/> veio da violação do índice único <paramref name="indice"/>.</summary>
     public static bool Violou(DbUpdateException erro, string indice) =>
         erro.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg &&

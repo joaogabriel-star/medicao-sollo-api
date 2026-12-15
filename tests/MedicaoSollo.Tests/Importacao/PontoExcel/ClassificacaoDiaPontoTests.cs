@@ -119,6 +119,45 @@ public class ClassificacaoDiaPontoTests
         Classificar(Dia(2, obs: "Lanç. Operacional - MCID - ABONO PARCIAL")).ShouldBe(SituacaoDiaPonto.OcorrenciaNaoReconhecida);
     }
 
+    // ---- Tipo da ocorrência (4-E, M3-b) ----
+
+    [Fact]
+    public void Tipo_da_ocorrencia_vem_da_observacao_ou_da_carga_e_so_com_ocorrencia()
+    {
+        ClassificacaoDiaPonto.ClassificarComTipo(Quatro(3, obs: Comparecimento), Corte, Traducoes)
+            .ShouldBe(new ClassificacaoDia(SituacaoDiaPonto.Ocorrencia, TipoTraducaoPonto.Comparecimento));
+        ClassificacaoDiaPonto.ClassificarComTipo(Dia(2, obs: "FERIADO - FINADOS"), Corte, Traducoes)
+            .ShouldBe(new ClassificacaoDia(SituacaoDiaPonto.Ocorrencia, TipoTraducaoPonto.Feriado));
+        ClassificacaoDiaPonto.ClassificarComTipo(Dia(2, obs: "Lanç. Operacional - FOLGA TSE"), Corte, Traducoes)
+            .ShouldBe(new ClassificacaoDia(SituacaoDiaPonto.Ocorrencia, TipoTraducaoPonto.Folga));
+        ClassificacaoDiaPonto.ClassificarComTipo(Dia(2, cargaTexto: "Carga Atestado Ficticia"), Corte, Traducoes)
+            .ShouldBe(new ClassificacaoDia(SituacaoDiaPonto.Ocorrencia, TipoTraducaoPonto.Atestado));
+
+        // A observação vence a Carga.
+        ClassificacaoDiaPonto.ClassificarComTipo(Dia(2, cargaTexto: "Carga Atestado Ficticia", obs: "FALTA"), Corte, Traducoes)
+            .ShouldBe(new ClassificacaoDia(SituacaoDiaPonto.Ocorrencia, TipoTraducaoPonto.Falta));
+
+        // Fora de Ocorrencia, sem tipo (inclusive a Folga Escala, que é tradução Folga, e o Ignorar).
+        ClassificacaoDiaPonto.ClassificarComTipo(Dia(2, cargaTexto: "Folga Escala"), Corte, Traducoes)
+            .ShouldBe(new ClassificacaoDia(SituacaoDiaPonto.Folga, null));
+        ClassificacaoDiaPonto.ClassificarComTipo(Dia(2, obs: "Texto Ignorado"), Corte, Traducoes)
+            .ShouldBe(new ClassificacaoDia(SituacaoDiaPonto.SemBatida, null));
+        ClassificacaoDiaPonto.ClassificarComTipo(Dia(2, obs: "Sem Traducao"), Corte, Traducoes)
+            .ShouldBe(new ClassificacaoDia(SituacaoDiaPonto.OcorrenciaNaoReconhecida, null));
+        ClassificacaoDiaPonto.ClassificarComTipo(Quatro(2), Corte, Traducoes)
+            .ShouldBe(new ClassificacaoDia(SituacaoDiaPonto.Trabalhado, null));
+    }
+
+    [Fact]
+    public void Dia_grava_o_tipo_so_com_ocorrencia()
+    {
+        var dia = new DiaPontoExcel(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Dia(2), SituacaoDiaPonto.Ocorrencia, TipoTraducaoPonto.Falta);
+        dia.OcorrenciaTipo.ShouldBe(TipoTraducaoPonto.Falta);
+
+        dia.DefinirClassificacao(new ClassificacaoDia(SituacaoDiaPonto.SemBatida, TipoTraducaoPonto.Falta));
+        (dia.Situacao, dia.OcorrenciaTipo).ShouldBe((SituacaoDiaPonto.SemBatida, (TipoTraducaoPonto?)null));
+    }
+
     // ---- Textos sem tradução e Ignorar ----
 
     [Fact]

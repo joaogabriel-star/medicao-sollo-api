@@ -315,6 +315,14 @@ public sealed class RegistrosAusenciaController(
             return conflito;
         }
 
+        // 4-E: editar volta o registro a Registrado e apaga as decisões da conferência dos dias dele (do período antigo e
+        // do novo).
+        var (inicioAntigo, fimAntigo) = (registro.DataInicio, registro.DataFim);
+        var decisoesApagadas = await db.DecisoesConferencia
+            .Where(d => d.ColaboradorId == registro.ColaboradorId
+                        && ((d.Data >= inicioAntigo && d.Data <= fimAntigo) || (d.Data >= dados.DataInicio && d.Data <= dados.DataFim)))
+            .ExecuteDeleteAsync(ct);
+
         var agora = tempo.GetUtcNow();
         registro.Atualizar(dados, UsuarioId, agora);
 
@@ -354,7 +362,80 @@ public sealed class RegistrosAusenciaController(
             dispensaNova = analisados.Any(a => a.Papel == PapelArquivo.Dispensa),
             pontoCoberturaNovo = analisados.Any(a => a.Papel == PapelArquivo.PontoCobertura),
             substitutoExterno = registro.SubstitutoNome is not null, // só o fato, nunca o nome
+            decisoesApagadas,
         });
+        return Ok((await ParaDtosAsync([registro], ct)).Single());
+    }
+
+    /// <summary>
+    /// docs/04 4-E (M3-b): a fiscalização confirma o registro (Registrado ou Devolvido → Confirmado). Confirmado não se
+    /// edita nem se exclui. Ordem: 404 → 409 <c>STATUS_INVALIDO</c>.
+    /// </summary>
+    [HttpPost("api/v1/registros-ausencia/{registroId:guid}/confirmar")]
+    [Authorize(Policy = Politicas.PapelAdminOuFiscalizacao)]
+    [Auditar("RegistroAusencia", ParametroId = "registroId")]
+    [ProducesResponseType<RegistroAusenciaDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<RegistroAusenciaDto>> Confirmar(Guid registroId, CancellationToken ct)
+    {
+        var registro = await CarregarAsync(registroId, ct);
+        if (registro is null)
+        {
+            return NaoEncontrado("Registro de ausência");
+        }
+
+        if (!RegrasRegistroAusencia.PodeConfirmar(registro.Status))
+        {
+            return Conflito($"O registro está {registro.Status} e não pode ser confirmado.", CodigoStatusInvalido);
+        }
+
+        var anterior = registro.Status;
+        registro.Confirmar(UsuarioId, tempo.GetUtcNow());
+        await db.SaveChangesAsync(ct);
+        AuditarDetalhes(new { acao = "confirmar", statusAnterior = anterior.ToString() });
+        return Ok((await ParaDtosAsync([registro], ct)).Single());
+    }
+
+    /// <summary>
+    /// docs/04 4-E (M3-b): a fiscalização devolve o registro à preposta (Registrado → Devolvido), com o motivo; a correção
+    /// (PUT) o volta a Registrado. Ordem: 404 → 409 <c>STATUS_INVALIDO</c> → 400 (motivo vazio ou longo demais). O motivo
+    /// nunca vai para o log (só o tamanho).
+    /// </summary>
+    [HttpPost("api/v1/registros-ausencia/{registroId:guid}/devolver")]
+    [Authorize(Policy = Politicas.PapelAdminOuFiscalizacao)]
+    [Auditar("RegistroAusencia", ParametroId = "registroId")]
+    [ProducesResponseType<RegistroAusenciaDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<RegistroAusenciaDto>> Devolver(Guid registroId, [FromBody] DevolverRegistroRequest? corpo, CancellationToken ct)
+    {
+        var registro = await CarregarAsync(registroId, ct);
+        if (registro is null)
+        {
+            return NaoEncontrado("Registro de ausência");
+        }
+
+        if (!RegrasRegistroAusencia.PodeDevolver(registro.Status))
+        {
+            return Conflito($"O registro está {registro.Status} e não pode ser devolvido.", CodigoStatusInvalido);
+        }
+
+        var motivo = corpo?.Motivo?.Trim();
+        if (string.IsNullOrEmpty(motivo))
+        {
+            return ErroDeValidacao([("motivo", "Informe o motivo da devolução.")]);
+        }
+
+        if (motivo.Length > RegrasRegistroAusencia.TamanhoMaximoMotivoDevolucao)
+        {
+            return ErroDeValidacao([("motivo", $"O motivo pode ter até {RegrasRegistroAusencia.TamanhoMaximoMotivoDevolucao} caracteres.")]);
+        }
+
+        registro.Devolver(motivo, UsuarioId, tempo.GetUtcNow());
+        await db.SaveChangesAsync(ct);
+        AuditarDetalhes(new { acao = "devolver", tamanhoMotivo = motivo.Length });
         return Ok((await ParaDtosAsync([registro], ct)).Single());
     }
 
