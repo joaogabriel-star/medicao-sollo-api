@@ -24,8 +24,8 @@ public sealed class VtsColaboradoresMes : List<VtColaboradorMes>
 
 /// <summary>
 /// docs/04 4-F (M4): parâmetros do mês da medição gerada, um por contrato e mês. <see cref="Va"/> = valor do VA por dia
-/// (R); <see cref="VtPorColaborador"/> = VT GO (V) dos optantes. Sem linha gravada, vale o padrão: VA 0 e nenhum VT
-/// ("vazios por padrão"). Dinheiro sempre decimal.
+/// (R), null = sem VA no mês (decisão de 15/12: <c>va: null</c>); <see cref="VtPorColaborador"/> = VT GO (V) dos
+/// optantes. Sem linha gravada, vale o padrão: VA null e nenhum VT ("vazios por padrão"). Dinheiro sempre decimal.
 /// </summary>
 public sealed class ParametrosMedicaoMes : EntidadeBase
 {
@@ -45,13 +45,13 @@ public sealed class ParametrosMedicaoMes : EntidadeBase
     /// <summary>Dia 1 do mês.</summary>
     public DateOnly Mes { get; private set; }
 
-    public decimal Va { get; private set; }
+    public decimal? Va { get; private set; }
     public VtsColaboradoresMes VtPorColaborador { get; private set; } = new();
     public Guid AtualizadoPorId { get; private set; }
     public DateTimeOffset AtualizadoEm { get; private set; }
 
     /// <summary>Substitui tudo. A validação (valores e colaboradores) é feita antes, na rota.</summary>
-    public void Definir(decimal va, IEnumerable<VtColaboradorMes> vts, Guid usuarioId, DateTimeOffset em)
+    public void Definir(decimal? va, IEnumerable<VtColaboradorMes> vts, Guid usuarioId, DateTimeOffset em)
     {
         if (va < 0)
         {
@@ -73,10 +73,15 @@ public sealed class ParametrosMedicaoMes : EntidadeBase
 
 /// <summary>
 /// docs/04 4-F: cada planilha de medição gerada fica registrada (quem, quando, hash do arquivo entregue). <see cref="Forcada"/>
-/// = gerada pelo Admin com dias pendentes na conferência (<see cref="Pendentes"/> = quantos).
+/// = gerada pelo Admin com dias pendentes na conferência (<see cref="Pendentes"/> = quantos) ou sem ponto, com o
+/// <see cref="Motivo"/> que ele escreveu (<c>?forcar=true&amp;motivo=</c>).
 /// </summary>
 public sealed class GeracaoMedicao : EntidadeBase
 {
+    /// <summary>Tamanho mínimo e máximo do motivo de uma geração forçada (depois do trim).</summary>
+    public const int MotivoMinimo = 10;
+    public const int MotivoMaximo = 1000;
+
     private GeracaoMedicao()
     {
         // Usado pelo EF Core.
@@ -84,8 +89,9 @@ public sealed class GeracaoMedicao : EntidadeBase
 
     public GeracaoMedicao(
         Guid contratoId, MesCompetencia mes, string sha256, int linhas, decimal totalPostos, int pendentes, bool forcada,
-        Guid geradoPorId, DateTimeOffset geradoEm)
+        Guid geradoPorId, DateTimeOffset geradoEm, string? motivo = null)
     {
+        Motivo = forcada ? motivo : null;
         ContratoId = contratoId;
         Mes = mes.PrimeiroDia;
         Sha256 = sha256;
@@ -107,6 +113,10 @@ public sealed class GeracaoMedicao : EntidadeBase
 
     public int Pendentes { get; private set; }
     public bool Forcada { get; private set; }
+
+    /// <summary>Só na geração forçada. Texto livre do Admin: nunca vai para o log (o log leva só o tamanho).</summary>
+    public string? Motivo { get; private set; }
+
     public Guid GeradoPorId { get; private set; }
     public DateTimeOffset GeradoEm { get; private set; }
 }

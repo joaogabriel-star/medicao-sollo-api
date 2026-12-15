@@ -23,6 +23,7 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     total_postos = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: false),
                     pendentes = table.Column<int>(type: "integer", nullable: false),
                     forcada = table.Column<bool>(type: "boolean", nullable: false),
+                    motivo = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: true),
                     gerado_por_id = table.Column<Guid>(type: "uuid", nullable: false),
                     gerado_em = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
                 },
@@ -50,7 +51,7 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     id = table.Column<Guid>(type: "uuid", nullable: false),
                     contrato_id = table.Column<Guid>(type: "uuid", nullable: false),
                     mes = table.Column<DateOnly>(type: "date", nullable: false),
-                    va = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: false),
+                    va = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: true),
                     vt_por_colaborador = table.Column<string>(type: "jsonb", nullable: false),
                     atualizado_por_id = table.Column<Guid>(type: "uuid", nullable: false),
                     atualizado_em = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)

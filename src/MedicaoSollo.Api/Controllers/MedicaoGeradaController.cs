@@ -43,7 +43,7 @@ public sealed class MedicaoGeradaController(
 
     // ------------------------------------------------------------------ parâmetros do mês
 
-    /// <summary>Os parâmetros gravados, ou o padrão (VA 0, nenhum VT).</summary>
+    /// <summary>Os parâmetros gravados, ou o padrão (VA null, nenhum VT).</summary>
     [HttpGet("api/v1/medicao/parametros")]
     [Authorize(Policy = Politicas.PapelAdminFiscalizacaoOuPreposta)]
     [ProducesResponseType<ParametrosMedicaoDto>(StatusCodes.Status200OK)]
@@ -64,12 +64,13 @@ public sealed class MedicaoGeradaController(
     }
 
     /// <summary>
-    /// Substitui os parâmetros do mês. Ordem: 400 (mês, <c>va</c> ausente ou negativo, item sem colaborador, VT ausente ou
-    /// negativo, colaborador repetido) → 422 (mais de um contrato; colaborador fora do contrato) → 409 (gravação
-    /// simultânea). 204. Log só com o mês, o VA e a QUANTIDADE de VTs (nunca o valor de cada pessoa).
+    /// Substitui os parâmetros do mês (A F P: a preposta informa VA e VT, decisão de 15/12). <c>va</c> null = sem VA.
+    /// Ordem: 400 (mês, <c>va</c> negativo, item sem colaborador, VT ausente ou negativo, colaborador repetido) → 422
+    /// (mais de um contrato; colaborador fora do contrato) → 409 (gravação simultânea). 204. Log só com o mês, o VA e a
+    /// QUANTIDADE de VTs (nunca o valor de cada pessoa).
     /// </summary>
     [HttpPut("api/v1/medicao/parametros")]
-    [Authorize(Policy = Politicas.PapelAdminOuFiscalizacao)]
+    [Authorize(Policy = Politicas.PapelAdminFiscalizacaoOuPreposta)]
     [Auditar("ParametrosMedicaoMes")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -83,12 +84,8 @@ public sealed class MedicaoGeradaController(
             erros.Add(("mes", MensagemMes));
         }
 
-        if (corpo?.Va is not { } va)
-        {
-            erros.Add(("va", "Informe o VA por dia (0 para deixar vazio)."));
-            va = 0;
-        }
-        else if (va < 0)
+        var va = corpo?.Va;
+        if (va < 0)
         {
             erros.Add(("va", "O VA não pode ser negativo."));
         }
@@ -191,27 +188,28 @@ public sealed class MedicaoGeradaController(
         AuditarDetalhes(new { mes = m.ToString(), linhas = medicao.Postos, avisos = medicao.Avisos.Count, pendentes = medicao.Pendentes });
         return Ok(new MedicaoPreviaDto(
             m.ToString(),
+            medicao.Pendentes,
+            medicao.Avisos.Select(a => new AvisoMedicaoDto(a.Codigo, a.Mensagem, a.ColaboradorId)).ToList(),
+            medicao.Linhas.Select(l => new PostoPreviaDto(
+                new ColaboradorPostoDto(l.Colaborador.Id, l.Colaborador.Nome, l.Colaborador.Matricula, l.Colaborador.Cargo),
+                l.DiasFaturados, l.FaltaDias, l.FaltaHoras, l.FaltaMinutos, l.CoberturaDias, l.Valores?.TotalPosto)).ToList(),
+            new TotaisPreviaDto(
+                medicao.DiasFaturados, medicao.FaltaDias, medicao.FaltaHoras, medicao.FaltaMinutos, medicao.CoberturaDias,
+                medicao.TotalPostosOuNulo),
             m.DiasNoMes,
             medicao.SemPonto,
-            medicao.Pendentes,
-            PodeGerar(medicao),
-            medicao.Linhas.Select(l => new LinhaMedicaoPreviaDto(
-                l.Colaborador.Id, l.Colaborador.Nome, l.Colaborador.Matricula, l.Colaborador.Cargo, l.Colaborador.Admissao,
-                l.Colaborador.Demissao, l.Colaborador.ValorPosto, l.DiasFaturados, l.FaltaDias, l.FaltaHoras, l.FaltaMinutos,
-                l.CoberturaDias, l.Valores?.TotalPosto, l.VaDia, l.VaDias, l.VaTotal, l.VtGo)).ToList(),
-            new TotaisMedicaoGeradaDto(
-                medicao.Postos, medicao.ValorCheio, medicao.TotalPostos, medicao.Glosa, medicao.FaltaDias, medicao.CoberturaDias,
-                medicao.TotalVa, medicao.TotalVt),
-            medicao.Avisos.Select(a => new AvisoMedicaoDto(a.Codigo, a.ColaboradorId, a.Mensagem)).ToList()));
+            PodeGerar(medicao)));
     }
 
     // ------------------------------------------------------------------ Excel
 
     /// <summary>
-    /// O Excel no layout D18. Ordem: 400 → 422 (mais de um contrato) → 403 (<c>forcar=true</c> sem ser Admin, só quando há
-    /// bloqueio) → 409 <c>SEM_PONTO</c> (nenhum dia do ponto no mês) ou <c>CONFERENCIA_PENDENTE</c> (+ <c>pendentes</c>).
-    /// O Admin gera mesmo assim com <c>forcar=true</c>: a geração fica registrada como forçada. Cada geração grava quem,
-    /// quando e o SHA-256 do arquivo entregue (<see cref="GeracaoMedicao"/>), e o log leva só contagens e o hash.
+    /// O Excel no layout D18. Ordem: 400 (mês) → 422 (mais de um contrato) → 403 (<c>forcar=true</c> sem ser Admin, só
+    /// quando há bloqueio) → 400 <c>motivo</c> (forçando: 10 a 1.000 caracteres) → 409 <c>SEM_PONTO</c> (nenhum dia do
+    /// ponto no mês) ou <c>CONFERENCIA_PENDENTE</c> (+ <c>pendentes</c>). O Admin gera mesmo assim com
+    /// <c>?forcar=true&amp;motivo=</c>: a geração fica registrada como forçada, com o motivo. Cada geração grava quem,
+    /// quando e o SHA-256 do arquivo entregue (<see cref="GeracaoMedicao"/>); o log leva só contagens, o hash e o
+    /// TAMANHO do motivo.
     /// </summary>
     [HttpGet("api/v1/medicao/planilha.xlsx")]
     [Authorize(Policy = Politicas.PapelAdminOuFiscalizacao)]
@@ -221,7 +219,8 @@ public sealed class MedicaoGeradaController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<IActionResult> Planilha([FromQuery] string? mes, [FromQuery] bool? forcar, CancellationToken ct)
+    public async Task<IActionResult> Planilha(
+        [FromQuery] string? mes, [FromQuery] bool? forcar, [FromQuery] string? motivo, CancellationToken ct)
     {
         if (!MesCompetencia.TryParse(mes, out var m))
         {
@@ -241,25 +240,37 @@ public sealed class MedicaoGeradaController(
             return Proibido("Só o Admin pode gerar a planilha com a conferência incompleta.");
         }
 
+        var motivoLimpo = motivo?.Trim() ?? string.Empty;
+        if (forcada && motivoLimpo.Length is < GeracaoMedicao.MotivoMinimo or > GeracaoMedicao.MotivoMaximo)
+        {
+            return ErroDeValidacao([("motivo",
+                $"Informe o motivo de gerar com a conferência incompleta, com {GeracaoMedicao.MotivoMinimo} a {GeracaoMedicao.MotivoMaximo} caracteres.")]);
+        }
+
         if (bloqueada && !forcada)
         {
             return medicao.SemPonto
                 ? Conflito($"Não há ponto importado em {m.Mes:D2}/{m.Ano:D4}: as faltas não foram apuradas. "
-                           + "O Admin pode gerar mesmo assim (forcar=true); a geração fica registrada como forçada.", CodigoSemPonto)
+                           + "O Admin pode gerar mesmo assim (forcar=true, com motivo); a geração fica registrada como forçada.", CodigoSemPonto)
                 : Conflito($"Há {medicao.Pendentes} dia(s) sem decisão na conferência de {m.Mes:D2}/{m.Ano:D4}. "
-                           + "Decida todos antes de gerar; o Admin pode gerar mesmo assim (forcar=true), e a geração fica registrada como forçada.",
+                           + "Decida todos antes de gerar; o Admin pode gerar mesmo assim (forcar=true, com motivo), e a geração fica registrada como forçada.",
                     CodigoConferenciaPendente, ("pendentes", medicao.Pendentes));
         }
 
         var conteudo = PlanilhaMedicaoExcel.Gerar(medicao);
         var hash = Convert.ToHexStringLower(SHA256.HashData(conteudo));
         var geracao = new GeracaoMedicao(
-            contratoId, m, hash, medicao.Postos, medicao.TotalPostos, medicao.Pendentes, forcada, UsuarioId, tempo.GetUtcNow());
+            contratoId, m, hash, medicao.Postos, medicao.TotalPostos, medicao.Pendentes, forcada, UsuarioId, tempo.GetUtcNow(),
+            forcada ? motivoLimpo : null);
         db.GeracoesMedicao.Add(geracao);
         await db.SaveChangesAsync(ct);
 
         AuditarEntidadeCriada(geracao.Id);
-        AuditarDetalhes(new { mes = m.ToString(), linhas = medicao.Postos, pendentes = medicao.Pendentes, semPonto = medicao.SemPonto, forcada, sha256 = hash });
+        AuditarDetalhes(new
+        {
+            mes = m.ToString(), linhas = medicao.Postos, pendentes = medicao.Pendentes, semPonto = medicao.SemPonto, forcada,
+            motivoTamanho = forcada ? motivoLimpo.Length : 0, sha256 = hash,
+        });
         SemCache();
         return File(conteudo, PacoteDia28Controller.TipoXlsx, $"medicao-{m}.xlsx");
     }

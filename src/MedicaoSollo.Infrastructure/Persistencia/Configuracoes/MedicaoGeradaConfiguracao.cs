@@ -32,6 +32,7 @@ internal sealed class GeracaoMedicaoConfiguracao : IEntityTypeConfiguration<Gera
         b.HasOne<Contrato>().WithMany().HasForeignKey(x => x.ContratoId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.GeradoPorId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.Sha256).HasMaxLength(64).IsFixedLength().IsRequired();
+        b.Property(x => x.Motivo).HasMaxLength(GeracaoMedicao.MotivoMaximo);
         b.HasIndex(x => new { x.ContratoId, x.Mes });
     }
 }

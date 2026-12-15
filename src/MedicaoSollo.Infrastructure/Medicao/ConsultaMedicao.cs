@@ -2,6 +2,7 @@ using System.Data;
 using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Domain.Contratos;
 using MedicaoSollo.Domain.Medicao;
+using MedicaoSollo.Domain.PontoExcel;
 using MedicaoSollo.Infrastructure.Importacao.PontoExcel;
 using MedicaoSollo.Infrastructure.Persistencia;
 using MedicaoSollo.Infrastructure.Seed;
@@ -30,15 +31,21 @@ public sealed record MedicaoMes(
     /// <summary>O que as faltas descontam: Σ E + Σ V − Σ P (só linhas com valor).</summary>
     public decimal Glosa => Linhas.Where(l => l.Valores is not null).Sum(l => l.Colaborador.ValorPosto!.Value + (l.VtGo ?? 0) - l.Valores!.TotalPosto);
 
+    public decimal DiasFaturados => Linhas.Sum(l => l.DiasFaturados);
     public decimal FaltaDias => Linhas.Sum(l => l.FaltaDias);
+    public decimal FaltaHoras => Linhas.Sum(l => l.FaltaHoras);
+    public decimal FaltaMinutos => Linhas.Sum(l => l.FaltaMinutos);
     public decimal CoberturaDias => Linhas.Sum(l => l.CoberturaDias);
+
+    /// <summary>Σ P das linhas com valor; null quando nenhuma linha tem valor (decisão de 15/12: <c>p: null</c>).</summary>
+    public decimal? TotalPostosOuNulo => Linhas.Any(l => l.Valores is not null) ? TotalPostos : null;
 }
 
 /// <summary>docs/04 4-F: lê do banco o que o cálculo precisa e chama <see cref="CalculoMedicaoMes"/>.</summary>
 public static class ConsultaMedicao
 {
-    /// <summary>Parâmetros do mês gravados, ou o padrão (VA 0, nenhum VT).</summary>
-    public static async Task<(decimal Va, IReadOnlyList<VtColaboradorMes> Vts, bool Gravados)> ParametrosDoMesAsync(
+    /// <summary>Parâmetros do mês gravados, ou o padrão (VA null, nenhum VT).</summary>
+    public static async Task<(decimal? Va, IReadOnlyList<VtColaboradorMes> Vts, bool Gravados)> ParametrosDoMesAsync(
         MedicaoSolloDbContext db, Guid contratoId, MesCompetencia mes, CancellationToken ct)
     {
         var dia1 = mes.PrimeiroDia;
@@ -46,7 +53,7 @@ public static class ConsultaMedicao
             .SingleOrDefaultAsync(p => p.ContratoId == contratoId && p.Mes == dia1, ct);
         if (gravados is null)
         {
-            return (0m, Array.Empty<VtColaboradorMes>(), false);
+            return (null, Array.Empty<VtColaboradorMes>(), false);
         }
 
         return (gravados.Va, gravados.VtPorColaborador, true);
@@ -86,13 +93,22 @@ public static class ConsultaMedicao
                 .ToListAsync(ct))
             .ToHashSet();
 
+        // M e N (decisão de 15/12, a): só os dias trabalhados com saldo negativo; o resto do filtro é do cálculo.
+        var saldos = (await db.DiasPontoExcel.AsNoTracking()
+                .Where(d => d.ContratoId == contratoId && d.Data >= inicio && d.Data <= fim
+                            && d.Situacao == SituacaoDiaPonto.Trabalhado && d.SaldoMinutos < 0)
+                .Select(d => new { d.ColaboradorId, d.Data, Saldo = d.SaldoMinutos!.Value })
+                .ToListAsync(ct))
+            .Select(d => new SaldoNegativoDia(d.ColaboradorId, d.Data, -d.Saldo))
+            .ToList();
+
         var conferencia = await ConsultaConferencia.CarregarAsync(db, [contratoId], mes, null, ct);
         var parametros = new ParametrosCalculoMedicao(
-            va,
+            va ?? 0,
             vts.ToDictionary(v => v.ColaboradorId, v => v.VtGo),
             parametrosContrato.DivisorHoraDia,
             parametrosContrato.Percentuais);
-        var (linhas, avisos) = CalculoMedicaoMes.Calcular(mes, colaboradores, conferencia, comPonto, parametros);
+        var (linhas, avisos) = CalculoMedicaoMes.Calcular(mes, colaboradores, conferencia, comPonto, parametros, saldos);
         return new MedicaoMes(mes, conferencia.SemPonto, conferencia.Dias.Count(d => d.Pendente), linhas, avisos, parametros);
     }
 

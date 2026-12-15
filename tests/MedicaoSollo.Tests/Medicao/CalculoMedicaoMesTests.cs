@@ -296,7 +296,7 @@ public sealed class CalculoMedicaoMesTests
         linhas.Select(l => l.Colaborador.Id).ShouldBe([ana.Id, bia.Id, caio.Id]);
         avisos.Select(a => (a.Codigo, a.ColaboradorId)).ShouldBe(
         [
-            (CalculoMedicaoMes.AvisoDiaPendente, (Guid?)ana.Id),
+            (CalculoMedicaoMes.AvisoDiasPendentes, (Guid?)null),
             (CalculoMedicaoMes.AvisoDiaDevolvido, ana.Id),
             (CalculoMedicaoMes.AvisoPontoCoberturaPendente, ana.Id),
             (CalculoMedicaoMes.AvisoSemMatricula, bia.Id),
@@ -305,6 +305,85 @@ public sealed class CalculoMedicaoMesTests
         ]);
         avisos.ShouldAllBe(a => !a.Mensagem.Contains("Ficticia") && !a.Mensagem.Contains("Ficticio"));
         avisos.Single(a => a.Codigo == CalculoMedicaoMes.AvisoPontoCoberturaPendente).Mensagem.ShouldContain("03/11/2081");
+        avisos[0].Mensagem.ShouldStartWith("Falta 1 dia para decidir");
+    }
+
+    [Fact]
+    public void Dias_pendentes_viram_um_aviso_so_com_o_total_do_mes()
+    {
+        var ana = Colaborador(nome: "Ana Ficticia M4");
+        var bia = Colaborador(nome: "Bia Ficticia M4");
+        var conferencia = new ConferenciaMes(false,
+        [
+            Dia(ana, N(3), SemBatida, [], status: null),
+            Dia(ana, N(4), SemBatida, [], status: StatusConferencia.Pendente),
+            Dia(bia, N(5), SemBatida, [], status: null),
+        ]);
+
+        var (_, avisos) = CalculoMedicaoMes.Calcular(
+            Novembro, [ana, bia], conferencia, new HashSet<Guid> { ana.Id, bia.Id }, Parametros());
+
+        avisos.Select(a => (a.Codigo, a.ColaboradorId)).ShouldBe([(CalculoMedicaoMes.AvisoDiasPendentes, (Guid?)null)]);
+        avisos[0].Mensagem.ShouldStartWith("Faltam 3 dias para decidir");
+    }
+
+    // ------------------------------------------------------------------ M e N (decisão de 15/12, a)
+
+    private static SaldoNegativoDia Saldo(ColaboradorMedicao c, DateOnly data, int minutos) => new(c.Id, data, minutos);
+
+    [Fact]
+    public void Saldos_negativos_somam_em_M_horas_e_N_minutos()
+    {
+        var c = Colaborador();
+        // −0:25 e −0:50 = 75 min = 1 h 15 min.
+        var linha = CalculoMedicaoMes.Linha(c, Novembro, [], Parametros(), [Saldo(c, N(3), 25), Saldo(c, N(4), 50)]);
+
+        (linha.FaltaHoras, linha.FaltaMinutos, linha.FaltaDias).ShouldBe((1m, 15m, 0m));
+        // P = 3.000 − 1 × (100/8,8) − 15 × (100/8,8/60) = 3.000 − 14,2045... = 2.985,7954... → 2.985,80.
+        linha.Valores!.TotalPosto.ShouldBe(2985.80m);
+        linha.Valores.SalarioBruto.ShouldBe(1500m); // Y só desconta L
+    }
+
+    [Fact]
+    public void Dia_com_registro_confirmado_fica_fora_de_M_e_N_e_o_nao_confirmado_conta()
+    {
+        var c = Colaborador();
+        var trabalhado = new PontoDiaConferencia(SituacaoDiaPonto.Trabalhado, null);
+        var naoConfirmado = new RegistroDiaConferencia(
+            Guid.NewGuid(), TipoDocumentoAusencia.Comparecimento, 0.5m, StatusRegistroAusencia.Registrado, false, false, false);
+        var dias = new[]
+        {
+            Dia(c, N(3), trabalhado, [Registro(TipoDocumentoAusencia.Comparecimento, 0.5m)]),
+            Dia(c, N(5), trabalhado, [naoConfirmado]),
+        };
+
+        var linha = CalculoMedicaoMes.Linha(c, Novembro, dias, Parametros(),
+            [Saldo(c, N(3), 120), Saldo(c, N(4), 30), Saldo(c, N(5), 10)]);
+
+        (linha.FaltaHoras, linha.FaltaMinutos).ShouldBe((0m, 40m)); // 30 + 10; o dia 3 (−2:00) tem registro confirmado
+    }
+
+    [Fact]
+    public void M_e_N_ignoram_saldo_fora_do_vinculo_e_de_outro_colaborador()
+    {
+        var c = Colaborador(demissao: N(20));
+        var outro = Colaborador();
+
+        var minutos = CalculoMedicaoMes.MinutosDeFalta(c, [Saldo(c, N(10), 60), Saldo(c, N(25), 60), Saldo(outro, N(10), 60)], []);
+
+        minutos.ShouldBe(60);
+    }
+
+    [Fact]
+    public void Calcular_leva_os_saldos_a_linha_de_cada_um()
+    {
+        var ana = Colaborador(nome: "Ana Ficticia M4");
+        var bia = Colaborador(nome: "Bia Ficticia M4");
+
+        var (linhas, _) = CalculoMedicaoMes.Calcular(Novembro, [ana, bia], new ConferenciaMes(false, []),
+            new HashSet<Guid> { ana.Id, bia.Id }, Parametros(), [Saldo(ana, N(3), 130), Saldo(bia, N(3), 5)]);
+
+        linhas.Select(l => (l.FaltaHoras, l.FaltaMinutos)).ShouldBe([(2m, 10m), (0m, 5m)]);
     }
 
     [Fact]

@@ -59,6 +59,12 @@ public sealed record AvisoMedicao(string Codigo, Guid? ColaboradorId, string Men
 public sealed record ContribuicaoDia(decimal Falta, decimal Cobertura);
 
 /// <summary>
+/// Um dia TRABALHADO do ponto com saldo negativo (atraso ou saída antecipada). <see cref="Minutos"/> = o tamanho do
+/// saldo (positivo: 25 = saldo de −0:25).
+/// </summary>
+public sealed record SaldoNegativoDia(Guid ColaboradorId, DateOnly Data, int Minutos);
+
+/// <summary>
 /// docs/04 4-F (M4), regra pura do cálculo por colaborador (fórmula da Q42, jornada 8,8 h):
 /// <list type="bullet">
 /// <item><b>K</b> = D (dias do mês), sempre cheio.</item>
@@ -67,7 +73,9 @@ public sealed record ContribuicaoDia(decimal Falta, decimal Cobertura);
 /// demissão e, provisório, antes da admissão).</item>
 /// <item><b>O</b> = a parte dessa falta que a cobertura confirmada apaga. Assim <c>L − O</c> é exatamente a glosa da
 /// conferência (4-E): cobertura parcial glosa a diferença; dispensa conta como sem cobertura (O vazio).</item>
-/// <item><b>M</b> e <b>N</b> = 0 até a coordenação decidir a origem (pergunta da M4).</item>
+/// <item><b>M</b> e <b>N</b> (decisão de 15/12, a) = soma, no mês, só dos saldos negativos dos dias <c>Trabalhado</c>
+/// do ponto dentro do vínculo, sem compensar com extras, sem tolerância e sem os dias com registro de ausência
+/// <c>Confirmado</c> (<see cref="MinutosDeFalta"/>); M = horas inteiras, N = os minutos que sobram (0 a 59).</item>
 /// <item><b>R</b> = VA do mês; <b>S</b> (provisório) = dias úteis (segunda a sexta) do mês dentro do vínculo;
 /// <b>V</b> = VT GO do optante. U e W vazios (Q42).</item>
 /// <item><b>P</b>, <b>Y</b> e provisões pela <see cref="CalculadoraMedicao"/> (C01, C04, C05).</item>
@@ -87,7 +95,25 @@ public static class CalculoMedicaoMes
     public const string AvisoMesSemPonto = "MES_SEM_PONTO";
     public const string AvisoPontoCoberturaPendente = "PONTO_COBERTURA_PENDENTE";
     public const string AvisoDiaDevolvido = "DIA_DEVOLVIDO";
-    public const string AvisoDiaPendente = "DIA_PENDENTE";
+
+    /// <summary>Um aviso só, no começo da lista, com o total de dias sem decisão (nome que o front supôs, 15/12).</summary>
+    public const string AvisoDiasPendentes = "DIAS_PENDENTES";
+
+    /// <summary>
+    /// M e N em minutos: soma dos saldos negativos dos dias trabalhados do colaborador dentro do vínculo, menos os dias
+    /// com registro de ausência <c>Confirmado</c> (na conferência daquele dia).
+    /// </summary>
+    public static int MinutosDeFalta(
+        ColaboradorMedicao c, IEnumerable<SaldoNegativoDia> saldos, IEnumerable<DiaConferencia> dias)
+    {
+        var comRegistroConfirmado = dias
+            .Where(d => d.Registros.Any(r => r.Status == StatusRegistroAusencia.Confirmado))
+            .Select(d => d.Data)
+            .ToHashSet();
+        return saldos
+            .Where(s => s.ColaboradorId == c.Id && s.Minutos > 0 && Ativo(c, s.Data) && !comRegistroConfirmado.Contains(s.Data))
+            .Sum(s => s.Minutos);
+    }
 
     /// <summary>
     /// Quem entra: o vínculo cruza o mês (admissão até o último dia, ou desconhecida; demissão a partir do dia 1, ou
@@ -170,18 +196,25 @@ public static class CalculoMedicaoMes
     /// <summary>
     /// A linha de um colaborador. <paramref name="dias"/> = os dias DELE na conferência (todos os status; só os
     /// confirmados contam). Dias fora do vínculo na conferência são ignorados (já entram inteiros em L).
+    /// <paramref name="saldos"/> = os saldos negativos do ponto (M e N; os de outros colaboradores são ignorados).
     /// </summary>
     public static LinhaMedicaoGerada Linha(
-        ColaboradorMedicao c, MesCompetencia mes, IEnumerable<DiaConferencia> dias, ParametrosCalculoMedicao parametros)
+        ColaboradorMedicao c, MesCompetencia mes, IEnumerable<DiaConferencia> dias, ParametrosCalculoMedicao parametros,
+        IEnumerable<SaldoNegativoDia>? saldos = null)
     {
+        var doColaborador = dias.ToList();
         decimal falta = DiasForaDoVinculo(c, mes);
         decimal cobertura = 0;
-        foreach (var dia in dias.Where(d => Ativo(c, d.Data)))
+        foreach (var dia in doColaborador.Where(d => Ativo(c, d.Data)))
         {
             var contribuicao = Contribuicao(dia);
             falta += contribuicao.Falta;
             cobertura += contribuicao.Cobertura;
         }
+
+        var minutos = MinutosDeFalta(c, saldos ?? [], doColaborador);
+        decimal horas = minutos / 60;
+        decimal minutosRestantes = minutos % 60;
 
         var d = mes.DiasNoMes;
         decimal k = d;
@@ -193,26 +226,29 @@ public static class CalculoMedicaoMes
         if (c.ValorPosto is { } e && c.Remuneracao is { } f)
         {
             valores = CalculadoraMedicao.Calcular(
-                new EntradaCalculo(d, e, f, k, falta, 0, 0, cobertura, vt ?? 0, vaDia ?? 0, vaDias ?? 0),
+                new EntradaCalculo(d, e, f, k, falta, horas, minutosRestantes, cobertura, vt ?? 0, vaDia ?? 0, vaDias ?? 0),
                 parametros.DivisorHoraDia,
                 parametros.Percentuais);
         }
 
-        return new LinhaMedicaoGerada(c, d, k, falta, 0, 0, cobertura, vt, vaDia, vaDias, valores);
+        return new LinhaMedicaoGerada(c, d, k, falta, horas, minutosRestantes, cobertura, vt, vaDia, vaDias, valores);
     }
 
     /// <summary>
     /// As linhas do mês (por nome sem acento) e os avisos. <paramref name="conferencia"/> é a do mês inteiro;
-    /// <paramref name="comPonto"/> = colaboradores com algum dia do ponto no mês.
+    /// <paramref name="comPonto"/> = colaboradores com algum dia do ponto no mês; <paramref name="saldos"/> = os saldos
+    /// negativos dos dias trabalhados do mês (M e N).
     /// </summary>
     public static (IReadOnlyList<LinhaMedicaoGerada> Linhas, IReadOnlyList<AvisoMedicao> Avisos) Calcular(
         MesCompetencia mes,
         IEnumerable<ColaboradorMedicao> colaboradores,
         ConferenciaMes conferencia,
         IReadOnlySet<Guid> comPonto,
-        ParametrosCalculoMedicao parametros)
+        ParametrosCalculoMedicao parametros,
+        IReadOnlyList<SaldoNegativoDia>? saldos = null)
     {
         var diasPorColaborador = conferencia.Dias.ToLookup(d => d.ColaboradorId);
+        var saldosPorColaborador = (saldos ?? []).ToLookup(s => s.ColaboradorId);
         var linhas = new List<LinhaMedicaoGerada>();
         var avisos = new List<AvisoMedicao>();
         if (conferencia.SemPonto)
@@ -221,12 +257,20 @@ public static class CalculoMedicaoMes
                 $"Não há ponto importado em {mes.Mes:D2}/{mes.Ano:D4}: as faltas não foram apuradas."));
         }
 
+        var pendentes = conferencia.Dias.Count(d => d.Pendente);
+        if (pendentes > 0)
+        {
+            avisos.Add(new AvisoMedicao(AvisoDiasPendentes, null, pendentes == 1
+                ? "Falta 1 dia para decidir na conferência do ponto: ele não entra na falta."
+                : $"Faltam {pendentes} dias para decidir na conferência do ponto: eles não entram na falta."));
+        }
+
         foreach (var c in colaboradores.Where(c => Entra(c, mes))
                      .OrderBy(c => TextoNormalizado.Normalizar(c.Nome), StringComparer.Ordinal)
                      .ThenBy(c => c.Id))
         {
             var dias = diasPorColaborador[c.Id].ToList();
-            linhas.Add(Linha(c, mes, dias, parametros));
+            linhas.Add(Linha(c, mes, dias, parametros, saldosPorColaborador[c.Id]));
             avisos.AddRange(AvisosDe(c, mes, dias, comPonto, conferencia.SemPonto));
         }
 
@@ -258,13 +302,6 @@ public static class CalculoMedicaoMes
         }
 
         var noVinculo = dias.Where(d => Ativo(c, d.Data)).ToList();
-        var pendentes = noVinculo.Count(d => d.Pendente);
-        if (pendentes > 0)
-        {
-            yield return new AvisoMedicao(AvisoDiaPendente, c.Id,
-                $"{pendentes} dia(s) sem decisão na conferência: não entram na falta.");
-        }
-
         var devolvidos = noVinculo.Count(d => d.StatusDecisao == StatusConferencia.Devolvido);
         if (devolvidos > 0)
         {

@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
 {
     [DbContext(typeof(MedicaoSolloDbContext))]
-    [Migration("20261215155446_AdicionaMedicaoGerada")]
+    [Migration("20261215161612_AdicionaMedicaoGerada")]
     partial class AdicionaMedicaoGerada
     {
         /// <inheritdoc />
@@ -1486,6 +1486,11 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("date")
                         .HasColumnName("mes");
 
+                    b.Property<string>("Motivo")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("motivo");
+
                     b.Property<int>("Pendentes")
                         .HasColumnType("integer")
                         .HasColumnName("pendentes");
@@ -1852,7 +1857,7 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("date")
                         .HasColumnName("mes");
 
-                    b.Property<decimal>("Va")
+                    b.Property<decimal?>("Va")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("va");

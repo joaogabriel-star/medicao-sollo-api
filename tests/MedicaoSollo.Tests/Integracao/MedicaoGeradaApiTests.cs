@@ -83,14 +83,14 @@ public sealed class MedicaoGeradaApiTests(ApiFixture fixture)
         (await fiscal.GetAsync($"{Rota}/previa?mes=2081-3")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await fiscal.GetAsync($"{Rota}/planilha.xlsx")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
-        // ---- Parâmetros: padrão vazio; a preposta lê, só A F gravam ----
+        // ---- Parâmetros: padrão vazio (va null); A F P leem e gravam (decisão de 15/12) ----
         var padrao = (await preposta.GetFromJsonAsync<ParametrosMedicaoDto>($"{Rota}/parametros?mes={Mes}", ApiFixture.Json))!;
-        (padrao.Va, padrao.VtPorColaborador.Count).ShouldBe((0m, 0));
-        (await preposta.PutAsJsonAsync($"{Rota}/parametros?mes={Mes}", new { va = 46.38m, vtPorColaborador = Array.Empty<object>() }))
-            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (padrao.Va, padrao.VtPorColaborador.Count).ShouldBe(((decimal?)null, 0));
+        (await leitura.PutAsJsonAsync($"{Rota}/parametros?mes={Mes}", new { va = 46.38m })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await preposta.PutAsJsonAsync($"{Rota}/parametros?mes={Mes}", new { va = (decimal?)null, vtPorColaborador = Array.Empty<object>() }))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await preposta.GetFromJsonAsync<ParametrosMedicaoDto>($"{Rota}/parametros?mes={Mes}", ApiFixture.Json))!.Va.ShouldBeNull();
         (await fiscal.PutAsJsonAsync($"{Rota}/parametros?mes={Mes}", new { va = -1m })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await fiscal.PutAsJsonAsync($"{Rota}/parametros?mes={Mes}", new { vtPorColaborador = Array.Empty<object>() }))
-            .StatusCode.ShouldBe(HttpStatusCode.BadRequest); // va ausente
         (await fiscal.PutAsJsonAsync($"{Rota}/parametros?mes={Mes}", new
         {
             va = 46.38m, vtPorColaborador = new[] { new { colaboradorId = anaId, vtGo = 1m }, new { colaboradorId = anaId, vtGo = 2m } },
@@ -99,7 +99,7 @@ public sealed class MedicaoGeradaApiTests(ApiFixture fixture)
         {
             va = 46.38m, vtPorColaborador = new[] { new { colaboradorId = Guid.NewGuid(), vtGo = 1m } },
         })).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        var gravado = await fiscal.PutAsJsonAsync($"{Rota}/parametros?mes={Mes}", new
+        var gravado = await preposta.PutAsJsonAsync($"{Rota}/parametros?mes={Mes}", new
         {
             va = 46.38m, vtPorColaborador = new[] { new { colaboradorId = anaId, vtGo = 150m } },
         });
@@ -117,12 +117,14 @@ public sealed class MedicaoGeradaApiTests(ApiFixture fixture)
         (await CodigoAsync(bloqueada)).ShouldBe(MedicaoGeradaController.CodigoSemPonto);
         (await fiscal.GetAsync($"{Rota}/planilha.xlsx?mes={Mes}&forcar=true")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        // ---- Ponto: Ana falta no dia 3; Bia trabalha. Registro da Bia no dia 5, com cobertura e o ponto de quem cobriu ----
+        // ---- Ponto: Ana falta no dia 3; Bia trabalha e sai 1h10 mais cedo (saldo −01:10 = M 1, N 10). Registro da Bia
+        // no dia 5, com cobertura e o ponto de quem cobriu ----
         (await preposta.PostAsync("/api/v1/ponto/importar", FormPonto(PlanilhaPonto.Gerar(
         [
             PlanilhaPonto.Dia(ana, "M4-0101", "03/03/2081"),
             PlanilhaPonto.Trabalhado(ana, "M4-0101", new DateOnly(2081, 3, 4)),
-            PlanilhaPonto.Trabalhado(bia, "M4-0102", new DateOnly(2081, 3, 3)),
+            PlanilhaPonto.Dia(bia, "M4-0102", "03/03/2081", e1: "08:00", s1: "12:00", e2: "13:00", s2: "15:50",
+                carga: "08:00", normais: "06:50", saldo: "-01:10", totalExtra: "00:00"),
         ])))).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         var pontoCobertura = new ByteArrayContent(ArquivosFicticios.Pdf("PONTO FICTICIO M4"));
@@ -144,11 +146,18 @@ public sealed class MedicaoGeradaApiTests(ApiFixture fixture)
         // ---- Dois dias pendentes: só o Admin gera, forçando ----
         var pendente = await PreviaAsync(fiscal);
         (pendente.SemPonto, pendente.Pendentes, pendente.PodeGerar).ShouldBe((false, 2, false));
+        pendente.Avisos[0].Codigo.ShouldBe(CalculoMedicaoMes.AvisoDiasPendentes);
+        pendente.Avisos[0].Mensagem.ShouldStartWith("Faltam 2 dias para decidir");
         var comPendentes = await fiscal.GetAsync($"{Rota}/planilha.xlsx?mes={Mes}");
         comPendentes.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await CodigoAsync(comPendentes)).ShouldBe(MedicaoGeradaController.CodigoConferenciaPendente);
-        (await fiscal.GetAsync($"{Rota}/planilha.xlsx?mes={Mes}&forcar=true")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        var forcada = await gestor.GetAsync($"{Rota}/planilha.xlsx?mes={Mes}&forcar=true");
+        (await comPendentes.Content.ReadAsStringAsync()).Replace(" ", string.Empty).ShouldContain("\"pendentes\":2");
+        const string motivo = "Motivo ficticio de teste M4";
+        (await fiscal.GetAsync($"{Rota}/planilha.xlsx?mes={Mes}&forcar=true&motivo={Uri.EscapeDataString(motivo)}"))
+            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await gestor.GetAsync($"{Rota}/planilha.xlsx?mes={Mes}&forcar=true")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await gestor.GetAsync($"{Rota}/planilha.xlsx?mes={Mes}&forcar=true&motivo=curto")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var forcada = await gestor.GetAsync($"{Rota}/planilha.xlsx?mes={Mes}&forcar=true&motivo={Uri.EscapeDataString(motivo)}");
         forcada.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // ---- A fiscalização confirma os dois dias ----
@@ -160,21 +169,28 @@ public sealed class MedicaoGeradaApiTests(ApiFixture fixture)
 
         var previa = await PreviaAsync(fiscal);
         (previa.Pendentes, previa.PodeGerar).ShouldBe((0, true));
-        var linhaAna = previa.Linhas.Single(l => l.ColaboradorId == anaId);
-        var linhaBia = previa.Linhas.Single(l => l.ColaboradorId == biaId);
-        // Ana: 1 falta (100) e VT 150; VA 46,38 × 21 úteis (março de 2081 começa num sábado).
-        (linhaAna.K, linhaAna.L, linhaAna.M, linhaAna.N, linhaAna.O, linhaAna.P).ShouldBe((31m, 1m, 0m, 0m, 0m, (decimal?)3150m));
-        (linhaAna.VaDia, linhaAna.VaDias, linhaAna.VaTotal, linhaAna.VtGo).ShouldBe(((decimal?)46.38m, (decimal?)21m, (decimal?)973.98m, (decimal?)150m));
-        (linhaAna.Nome, linhaAna.Matricula, linhaAna.Cargo, linhaAna.ValorPosto).ShouldBe((ana, "M4-0101", cargo.Nome, (decimal?)3100m));
-        // Bia: atestado coberto = falta e cobertura no mesmo dia, sem glosa.
-        (linhaBia.L, linhaBia.O, linhaBia.P, linhaBia.VtGo).ShouldBe((1m, 1m, (decimal?)3100m, (decimal?)null));
+        var postoAna = previa.Postos.Single(l => l.Colaborador.Id == anaId);
+        var postoBia = previa.Postos.Single(l => l.Colaborador.Id == biaId);
+        // Ana: 1 falta (100) e VT 150 somado uma vez.
+        (postoAna.K, postoAna.L, postoAna.M, postoAna.N, postoAna.O, postoAna.P).ShouldBe((31m, 1m, 0m, 0m, 0m, (decimal?)3150m));
+        postoAna.Colaborador.ShouldBe(new ColaboradorPostoDto(anaId, ana, "M4-0101", cargo.Nome));
+        // Bia: atestado coberto = falta e cobertura no mesmo dia, sem glosa; M 1 e N 10 do saldo −01:10:
+        // 3.100 − (1 + 10/60) × (3.100/31/8,8) = 3.100 − 13,2575... = 3.086,74.
+        (postoBia.L, postoBia.M, postoBia.N, postoBia.O, postoBia.P).ShouldBe((1m, 1m, 10m, 1m, (decimal?)3086.74m));
+        previa.Totais.P.ShouldNotBeNull();
+        previa.Totais.M.ShouldBeGreaterThanOrEqualTo(1m);
         previa.Avisos.ShouldNotContain(a => a.ColaboradorId == anaId || a.ColaboradorId == biaId);
+        previa.Avisos.ShouldNotContain(a => a.Codigo == CalculoMedicaoMes.AvisoDiasPendentes);
         previa.Avisos.ShouldAllBe(a => !a.Mensagem.Contains(ana) && !a.Mensagem.Contains(bia));
 
         var json = await (await fiscal.GetAsync($"{Rota}/previa?mes={Mes}")).Content.ReadAsStringAsync();
+        json.ShouldContain("\"postos\":[");
         json.ShouldContain("\"k\":31");
         json.ShouldContain("\"podeGerar\":true");
-        json.ShouldNotContain("remuneracao", Case.Insensitive); // só valores do cargo; nada de salário na prévia
+        json.ShouldNotContain("remuneracao", Case.Insensitive); // nada de salário na prévia
+        json.ShouldNotContain("valorPosto", Case.Insensitive); // nem o valor do posto (E)
+
+        // VA e VT: só no Excel (VA 46,38 × 21 úteis; março de 2081 começa num sábado).
 
         // ---- Planilha liberada (fiscalização) ----
         var planilha = await fiscal.GetAsync($"{Rota}/planilha.xlsx?mes={Mes}");
@@ -188,13 +204,18 @@ public sealed class MedicaoGeradaApiTests(ApiFixture fixture)
         var anaNaPlanilha = lida.Linhas.Single(l => l.Nome == ana);
         (anaNaPlanilha.FaltaDias, anaNaPlanilha.Calculados.TotalPosto, anaNaPlanilha.Calculados.ValorVtGo)
             .ShouldBe(((decimal?)1m, (decimal?)3150m, (decimal?)150m));
+        (anaNaPlanilha.Calculados.ValorVaDia, anaNaPlanilha.Calculados.DiasVa, anaNaPlanilha.Calculados.TotalVa)
+            .ShouldBe(((decimal?)46.38m, (decimal?)21m, (decimal?)973.98m));
+        var biaNaPlanilha = lida.Linhas.Single(l => l.Nome == bia);
+        (biaNaPlanilha.FaltaHoras, biaNaPlanilha.FaltaMinutos, biaNaPlanilha.Calculados.TotalPosto)
+            .ShouldBe(((decimal?)1m, (decimal?)10m, (decimal?)3086.74m));
 
-        // Cada geração fica registrada (quem, quando, hash); a forçada com os pendentes.
+        // Cada geração fica registrada (quem, quando, hash); a forçada com os pendentes e o motivo.
         var geracoes = await fixture.NoBancoAsync(db => db.GeracoesMedicao.AsNoTracking()
             .Where(g => g.Mes == new DateOnly(2081, 3, 1)).OrderByDescending(g => g.Forcada).ToListAsync());
-        geracoes.Select(g => (g.Forcada, g.Pendentes)).ShouldBe([(true, 2), (false, 0)]);
+        geracoes.Select(g => (g.Forcada, g.Pendentes, g.Motivo)).ShouldBe([(true, 2, motivo), (false, 0, (string?)null)]);
         geracoes[1].Sha256.ShouldBe(Convert.ToHexStringLower(SHA256.HashData(bytes)));
-        geracoes[1].Linhas.ShouldBe(previa.Linhas.Count);
+        geracoes[1].Linhas.ShouldBe(previa.Postos.Count);
 
         // ---- PDF final: só Confirmado; a Bia ainda está Registrado ----
         using (var vazio = PdfDocument.Open(await (await fiscal.GetAsync($"{Rota}/atestados.pdf?mes={Mes}")).Content.ReadAsByteArrayAsync()))
@@ -224,9 +245,11 @@ public sealed class MedicaoGeradaApiTests(ApiFixture fixture)
             log.ShouldNotContain("M4 Medicao");
             log.ShouldNotContain("M4-01");
             log.ShouldNotContain("Externa");
+            log.ShouldNotContain("Motivo ficticio");
         }
 
         logs.OfType<string>().ShouldContain(l => l.Replace(" ", string.Empty).Contains("\"forcada\":true"));
+        logs.OfType<string>().ShouldContain(l => l.Replace(" ", string.Empty).Contains($"\"motivoTamanho\":{motivo.Length}"));
         logs.OfType<string>().ShouldContain(l => l.Replace(" ", string.Empty).Contains("\"vts\":1"));
     }
 }
