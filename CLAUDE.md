@@ -493,6 +493,37 @@ tests/MedicaoSollo.Tests/
   Com `--launch-profile Producao`, lê o banco de produção (cofre do seed). Testes: `VerificacaoPontoTests` (puros),
   `VerificarPontoApiTests` (confere que nenhuma contagem do banco muda; CPF `820060001`).
 
+## M3-b (docs/04 seção 4-E): branch `feat/m3b`
+
+- Tipo da ocorrência (passo 1): `DiaPontoExcel.OcorrenciaTipo` (coluna `ocorrencia_tipo`) = o tipo da tradução que deu
+  `Ocorrencia` (o da observação ou, sem ela, o da Carga), null nas outras situações. `ClassificacaoDiaPonto.ClassificarComTipo`
+  devolve `ClassificacaoDia(Situacao, OcorrenciaTipo)`; gravado na importação e recalculado pelo `ReclassificacaoPonto`
+  (PUT das traduções e seed). `DiaPontoExcelDto.ocorrenciaTipo`.
+- Conferência (passo 2), regra pura em `Domain/PontoExcel/ConferenciaDiaPonto.cs`: ponto de falta (`SemBatida`, `Falta`),
+  de justificativa (`Atestado`, `Comparecimento`, `Abono`) e de descanso (situação `Folga`; `Folga`, `Feriado`,
+  `Compensacao`). Sem registro: falta → `FaltaSemRegistro`, justificativa → `OcorrenciaSemRegistro`, resto → `SemOcorrencia`.
+  Com registro: falta, justificativa ou descanso → `Justificada` (descanso: provisório, o atestado de vários dias cobre o fim de
+  semana); o resto (trabalhado, futuro, sem jornada, sem o dia no ponto…) → `RegistroSemOcorrenciaNoPonto`. Glosa (Q42):
+  `FALTA_SEM_JUSTIFICATIVA`; `ATESTADO_MEDICO` (registro sem cobertura, com ou sem dispensa); `DOIS_COMPARECIMENTOS` (dois
+  `Comparecimento`/`Declaracao` de 0,5 sem cobertura); nunca em descanso nem abono; ocorrência sem registro não glosa.
+- Montagem em `Infrastructure/Importacao/PontoExcel/ConsultaConferencia.cs` (rotas e comando): lê dias (sem batidas),
+  registros não excluídos que cruzam o mês (todos os status; dispensa e ponto da cobertura pelos arquivos) e decisões; cruza em
+  memória. Mês sem nenhum dia do ponto = `semPonto` e lista vazia. `GET /conferencia` (A F P, auditado com `{ mes,
+  colaboradores, dias }`) e `/conferencia/resumo` (A F P; `totalDias` = dias com resultado ≠ SemOcorrencia).
+- Decisão (passo 3): `DecisaoConferencia` (tabela `decisao_conferencia`, única por colaborador + data =
+  `IndicesUnicos.DecisaoConferencia`), guarda o `ResultadoNaDecisao`: resultado diferente na leitura = `Pendente`
+  (`StatusDecisao`), sem apagar. `PUT /conferencia/decisao` (A F): 400 → 404 (dia fora da conferência) → 409; log com ids,
+  status, resultado, `paraOficio` e só o TAMANHO da anotação. Editar um registro (PUT) apaga as decisões dos dias dele
+  (período antigo e novo) e o volta a `Registrado`.
+- `POST /registros-ausencia/{id}/confirmar` (A F; Registrado/Devolvido → Confirmado) e `/devolver` (A F; `{ motivo }` até
+  1.000; Registrado → Devolvido): 404 → 409 `STATUS_INVALIDO` → 400. `MotivoDevolucao`, `ConferidoPorId` e `ConferidoEm` no
+  registro (o motivo ainda não sai no DTO). Log só com a ação e o tamanho do motivo.
+- Passo 4: `-- verificar-conferencia AAAA-MM` (`Api/ComandosLocais/ComandoVerificarConferencia.cs`): só leitura (transação
+  `READ ONLY`), contrato do seed, só contagens e o tempo. Com `--launch-profile Producao`, o banco de produção.
+- Testes: `ConferenciaDiaPontoTests` (puros, um caso por teste; mês cheio), `ConferenciaApiTests` (2079-03 e 2079-11,
+  CPFs `821nn000k` e `8219nnnnn` para o mês cheio, colaboradores já desligados), `ClassificacaoDiaPontoTests`.
+- Migration `AdicionaConferenciaPonto`.
+
 ## Pendências (etapa 3a, passo 5)
 
 - Código em `Infrastructure/Conferencia/Regras/`: uma classe pequena por regra (ou grupo), que devolve `PendenciaGerada`;
