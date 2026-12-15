@@ -273,9 +273,9 @@ public sealed class ConferenciaApiTests(ApiFixture fixture, ITestOutputHelper sa
             .Select(l => l.Detalhes)
             .ToListAsync());
         logs.ShouldNotBeEmpty();
-        foreach (var log in logs.Where(l => l is not null))
+        foreach (var log in logs.OfType<string>())
         {
-            log!.ShouldNotContain("ficticia M3B");
+            log.ShouldNotContain("ficticia M3B");
             log.ShouldNotContain("ficticio M3B");
             log.ShouldNotContain("ATESTADO COMPARECIMENTO");
             log.ShouldNotContain(ana);
