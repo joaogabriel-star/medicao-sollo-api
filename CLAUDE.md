@@ -527,6 +527,36 @@ tests/MedicaoSollo.Tests/
   CPFs `821nn000k` e `8219nnnnn` para o mês cheio, colaboradores já desligados), `ClassificacaoDiaPontoTests`.
 - Migration `AdicionaConferenciaPonto`.
 
+## M4 (docs/04 seção 4-F): branch `feat/m4`
+
+- Parâmetros do mês (`Domain/Medicao/ParametrosMedicaoMes.cs`, tabela `parametros_medicao_mes`, única por contrato e mês =
+  `IndicesUnicos.ParametrosMedicaoMes`): `va` (R, por dia) e `vtPorColaborador` (jsonb, V do optante). Sem linha = VA 0 e
+  nenhum VT. `GET /medicao/parametros?mes=` (A F P) e `PUT` (A F, 204): 400 (mês, va, item, repetido) → 422 (mais de um
+  contrato; colaborador fora do contrato) → 409. Log só `{ mes, va, vts (quantidade), novo }`.
+- Cálculo puro em `Infrastructure/Medicao/CalculoMedicaoMes.cs` (testes `tests/.../Medicao/CalculoMedicaoMesTests.cs`, um caso
+  por teste): K = D; L = falta que o dia CONFIRMADO geraria sem a cobertura (`Contribuicao`, segue a glosa da 4-E; fração 0,5)
+  + dias fora do vínculo (depois da demissão e, provisório, antes da admissão); O = a parte que a cobertura apaga (L − O =
+  glosa da 4-E; dispensa = sem cobertura); M = N = 0 (pergunta aberta); S provisório = seg–sex no vínculo; U e W vazios.
+  P, Y e provisões pela `CalculadoraMedicao` (arredonda cada valor no fim, provisões sobre Y sem arredondar). Cargo sem
+  valor = linha sem valores + aviso `CARGO_SEM_VALOR`. Dias pendentes/devolvidos não contam. Uma linha por colaborador com
+  vínculo no mês, por nome sem acento. Avisos: `CARGO_SEM_VALOR`, `SEM_CARGO`, `SEM_MATRICULA`, `SEM_PONTO`, `MES_SEM_PONTO`,
+  `PONTO_COBERTURA_PENDENTE`, `DIA_DEVOLVIDO`, `DIA_PENDENTE` (mensagens sem nome).
+- `ConsultaMedicao` (banco → cálculo; `CarregarDoSeedAsync` em `READ ONLY` para o comando). `GET /medicao/previa?mes=` (A F,
+  auditada com contagens; DTO PROPOSTO, `MedicaoPreviaDto`, sem remuneração). `podeGerar` = há ponto e 0 pendentes.
+- `GET /medicao/planilha.xlsx?mes=&forcar=` (A F): 400 → 422 → 403 (forçar sem ser Admin, só com bloqueio) → 409
+  `SEM_PONTO` / `CONFERENCIA_PENDENTE` (+ `pendentes`). Admin força. Cada geração grava `GeracaoMedicao` (quem, quando,
+  SHA-256, linhas, total, pendentes, forçada). `PlanilhaMedicaoExcel`: aba única, A–AD, cabeçalho na linha 1, TOTAL no fim,
+  fórmulas vivas (P, T, Y, Z–AD, totais) com ROUND como a calculadora, valores gravados (`EvaluateFormulasBeforeSaving`); o
+  `LeitorPlanilha` lê o arquivo gerado. ⚠ Ordem/rótulos de A–D e G–J inferidos: conferir com o cabeçalho que o comparar imprime.
+- `-- comparar-medicao AAAA-MM <arquivo-sollo.xlsx>` (`ComandoCompararMedicao` + `ComparacaoMedicao`): só leitura; imprime o
+  cabeçalho da Sollo (letra: título), pareamento (matrícula, depois nome) e diferenças por coluna. Nunca nome ou matrícula.
+- `GET /medicao/atestados.pdf?mes=` (A F): `CargaPacote.CarregarAsync(..., medicaoFinal: true)` (só `Confirmado`, com a dispensa
+  e o ponto de quem cobriu como `ItemPacote.Complementos`, cada um com página separadora), mesmo gerador do dia 28 (título
+  "Medição"). 413 antes de começar (soma + 64 KB por registro > 300 MB). Para a Railway não derrubar, o PDF vai para a resposta
+  enquanto é gerado (`FluxoRepasse` + `AposDocumento`); estouro do teto depois de começar = conexão abortada.
+- Testes: `CalculoMedicaoMesTests`, `PlanilhaMedicaoExcelTests` (puros), `PacoteDia28Tests` (PDF final),
+  `MedicaoGeradaApiTests` (2081-03, CPFs `822nn0001`; valores fictícios no último cargo). Migration `AdicionaMedicaoGerada`.
+
 ## Pendências (etapa 3a, passo 5)
 
 - Código em `Infrastructure/Conferencia/Regras/`: uma classe pequena por regra (ou grupo), que devolve `PendenciaGerada`;
