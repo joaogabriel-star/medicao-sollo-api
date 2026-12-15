@@ -1453,6 +1453,64 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.ToTable("cobertura");
                 });
 
+            modelBuilder.Entity("MedicaoSollo.Domain.Medicao.GeracaoMedicao", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ContratoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contrato_id");
+
+                    b.Property<bool>("Forcada")
+                        .HasColumnType("boolean")
+                        .HasColumnName("forcada");
+
+                    b.Property<DateTimeOffset>("GeradoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("gerado_em");
+
+                    b.Property<Guid>("GeradoPorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("gerado_por_id");
+
+                    b.Property<int>("Linhas")
+                        .HasColumnType("integer")
+                        .HasColumnName("linhas");
+
+                    b.Property<DateOnly>("Mes")
+                        .HasColumnType("date")
+                        .HasColumnName("mes");
+
+                    b.Property<int>("Pendentes")
+                        .HasColumnType("integer")
+                        .HasColumnName("pendentes");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("sha256")
+                        .IsFixedLength();
+
+                    b.Property<decimal>("TotalPostos")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("total_postos");
+
+                    b.HasKey("Id")
+                        .HasName("pk_geracao_medicao");
+
+                    b.HasIndex("GeradoPorId")
+                        .HasDatabaseName("ix_geracao_medicao_gerado_por_id");
+
+                    b.HasIndex("ContratoId", "Mes")
+                        .HasDatabaseName("ix_geracao_medicao_contrato_id_mes");
+
+                    b.ToTable("geracao_medicao");
+                });
+
             modelBuilder.Entity("MedicaoSollo.Domain.Medicao.ItemImr", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1767,6 +1825,51 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasDatabaseName("ix_ocorrencia_competencia_id_colaborador_id_data_inicio");
 
                     b.ToTable("ocorrencia");
+                });
+
+            modelBuilder.Entity("MedicaoSollo.Domain.Medicao.ParametrosMedicaoMes", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("AtualizadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("atualizado_em");
+
+                    b.Property<Guid>("AtualizadoPorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("atualizado_por_id");
+
+                    b.Property<Guid>("ContratoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contrato_id");
+
+                    b.Property<DateOnly>("Mes")
+                        .HasColumnType("date")
+                        .HasColumnName("mes");
+
+                    b.Property<decimal>("Va")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("va");
+
+                    b.Property<string>("VtPorColaborador")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("vt_por_colaborador");
+
+                    b.HasKey("Id")
+                        .HasName("pk_parametros_medicao_mes");
+
+                    b.HasIndex("AtualizadoPorId")
+                        .HasDatabaseName("ix_parametros_medicao_mes_atualizado_por_id");
+
+                    b.HasIndex("ContratoId", "Mes")
+                        .IsUnique()
+                        .HasDatabaseName("ix_parametros_medicao_mes_contrato_id_mes");
+
+                    b.ToTable("parametros_medicao_mes");
                 });
 
             modelBuilder.Entity("MedicaoSollo.Domain.Pendencias.Pendencia", b =>
@@ -2718,6 +2821,23 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasConstraintName("fk_cobertura_colaborador_titular_id");
                 });
 
+            modelBuilder.Entity("MedicaoSollo.Domain.Medicao.GeracaoMedicao", b =>
+                {
+                    b.HasOne("MedicaoSollo.Domain.Contratos.Contrato", null)
+                        .WithMany()
+                        .HasForeignKey("ContratoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_geracao_medicao_contrato_contrato_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("GeradoPorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_geracao_medicao_usuario_gerado_por_id");
+                });
+
             modelBuilder.Entity("MedicaoSollo.Domain.Medicao.ItemImr", b =>
                 {
                     b.HasOne("MedicaoSollo.Domain.Competencias.Competencia", null)
@@ -2785,6 +2905,23 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasForeignKey("SubstitutoId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_ocorrencia_colaborador_substituto_id");
+                });
+
+            modelBuilder.Entity("MedicaoSollo.Domain.Medicao.ParametrosMedicaoMes", b =>
+                {
+                    b.HasOne("MedicaoSollo.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("AtualizadoPorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_parametros_medicao_mes_usuario_atualizado_por_id");
+
+                    b.HasOne("MedicaoSollo.Domain.Contratos.Contrato", null)
+                        .WithMany()
+                        .HasForeignKey("ContratoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_parametros_medicao_mes_contrato_contrato_id");
                 });
 
             modelBuilder.Entity("MedicaoSollo.Domain.Pendencias.Pendencia", b =>

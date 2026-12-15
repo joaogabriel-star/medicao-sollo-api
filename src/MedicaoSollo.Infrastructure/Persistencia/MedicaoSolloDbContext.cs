@@ -45,6 +45,8 @@ public sealed class MedicaoSolloDbContext(DbContextOptions<MedicaoSolloDbContext
     public DbSet<DiaPontoExcel> DiasPontoExcel => Set<DiaPontoExcel>();
     public DbSet<TraducaoOcorrenciaPonto> TraducoesOcorrenciaPonto => Set<TraducaoOcorrenciaPonto>();
     public DbSet<DecisaoConferencia> DecisoesConferencia => Set<DecisaoConferencia>();
+    public DbSet<ParametrosMedicaoMes> ParametrosMedicaoMes => Set<ParametrosMedicaoMes>();
+    public DbSet<GeracaoMedicao> GeracoesMedicao => Set<GeracaoMedicao>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

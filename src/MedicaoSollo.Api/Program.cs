@@ -33,8 +33,9 @@ var comandoExportar = args.Contains(ComandoCopiaDados.NomeExportar, StringCompar
 var comandoImportar = args.Contains(ComandoCopiaDados.NomeImportar, StringComparer.OrdinalIgnoreCase);
 var comandoVerificarPonto = args.Contains(ComandoVerificarPonto.Nome, StringComparer.OrdinalIgnoreCase);
 var comandoVerificarConferencia = args.Contains(ComandoVerificarConferencia.Nome, StringComparer.OrdinalIgnoreCase);
+var comandoCompararMedicao = args.Contains(ComandoCompararMedicao.Nome, StringComparer.OrdinalIgnoreCase);
 var comandoLocal = comandoSeed || comandoRedefinirSenha || comandoExportar || comandoImportar || comandoVerificarPonto
-    || comandoVerificarConferencia;
+    || comandoVerificarConferencia || comandoCompararMedicao;
 if (producao && comandoLocal)
 {
     AmbienteProducao.AdicionarSegredosDoSeed(builder.Configuration);
@@ -145,6 +146,14 @@ if (comandoVerificarPonto)
 if (comandoVerificarConferencia)
 {
     Environment.ExitCode = await ComandoVerificarConferencia.ExecutarAsync(app.Services, args, Console.Out, Console.Error);
+    return;
+}
+
+// ---- Modo "comparar-medicao" (4-F, M4, passo 3): medição gerada × planilha da Sollo, só leitura, só contagens ----
+// Producao (só leitura): dotnet run --project src/MedicaoSollo.Api --launch-profile Producao -- comparar-medicao AAAA-MM <arquivo.xlsx>
+if (comandoCompararMedicao)
+{
+    Environment.ExitCode = await ComandoCompararMedicao.ExecutarAsync(app.Services, args, Console.Out, Console.Error);
     return;
 }
 

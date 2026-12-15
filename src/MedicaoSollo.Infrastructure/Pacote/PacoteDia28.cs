@@ -13,8 +13,11 @@ public enum ContagemDiasPacote
     Uteis,
 }
 
-/// <summary>Um documento do registro que vai para o PDF do DP (o e-mail da chefia nunca entra).</summary>
-public sealed record DocumentoPacote(Guid ArquivoId, string CaminhoStorage, string Extensao, long TamanhoBytes);
+/// <summary>
+/// Um documento do registro que vai para o PDF. No pacote do dia 28, o e-mail da chefia nunca entra. <see cref="Rotulo"/>:
+/// só nos complementos do PDF final da medição (M4), o título da página que antecede o documento.
+/// </summary>
+public sealed record DocumentoPacote(Guid ArquivoId, string CaminhoStorage, string Extensao, long TamanhoBytes, string? Rotulo = null);
 
 /// <summary>
 /// Uma linha do pacote, com tudo o que a prévia, o Excel e o PDF precisam. Os nomes só vão para os arquivos do DP; a
@@ -36,9 +39,13 @@ public sealed record ItemPacote(
     string? NomeSubstituto,
     string? MatriculaSubstituto,
     IReadOnlyList<DocumentoPacote> Documentos,
-    bool PontoCoberturaPendente = false)
+    bool PontoCoberturaPendente = false,
+    IReadOnlyList<DocumentoPacote>? Complementos = null)
 {
     public bool TemDocumento => Documentos.Count > 0;
+
+    /// <summary>M4 (PDF final): e-mail de dispensa e ponto de quem cobriu, depois dos documentos. Vazio no dia 28.</summary>
+    public IReadOnlyList<DocumentoPacote> ComplementosOuVazio => Complementos ?? [];
 }
 
 /// <summary>
@@ -98,7 +105,8 @@ public static class PacoteDia28
         IReadOnlyDictionary<Guid, Colaborador> colaboradores,
         IReadOnlyDictionary<Guid, Cargo> cargos,
         ILookup<Guid, DocumentoPacote> documentos,
-        IReadOnlySet<Guid>? comPontoCobertura = null)
+        IReadOnlySet<Guid>? comPontoCobertura = null,
+        ILookup<Guid, DocumentoPacote>? complementos = null)
     {
         string? Matricula(Colaborador? c) => c?.Matriculas.FirstOrDefault();
 
@@ -127,7 +135,8 @@ public static class PacoteDia28
                     r.HouveCobertura ? Matricula(substituto) : null,
                     documentos[r.Id].OrderBy(d => d.ArquivoId).ToList(),
                     // 4-C: cobertura sem o ponto de quem cobriu.
-                    r.HouveCobertura && comPontoCobertura?.Contains(r.Id) != true);
+                    r.HouveCobertura && comPontoCobertura?.Contains(r.Id) != true,
+                    complementos?[r.Id].ToList());
             })
             .OrderBy(i => TextoNormalizado.Normalizar(i.NomeColaborador), StringComparer.Ordinal)
             .ThenBy(i => i.DataInicio)

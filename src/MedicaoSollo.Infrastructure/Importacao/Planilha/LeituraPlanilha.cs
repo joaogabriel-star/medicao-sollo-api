@@ -7,12 +7,15 @@ namespace MedicaoSollo.Infrastructure.Importacao.Planilha;
 /// Resultado da leitura da planilha atual da Sollo (docs/01 seção 5.1, D18).
 /// <see cref="Erros"/> são de ESTRUTURA e bloqueiam o processamento; <see cref="Avisos"/> são de uma linha só.
 /// </summary>
+/// <param name="Cabecalho">M4 (<c>comparar-medicao</c>): os títulos normalizados da linha de cabeçalho, com o número da
+/// coluna. Só estrutura, nunca conteúdo de linha.</param>
 public sealed record ResultadoLeituraPlanilha(
     string? Aba,
     int? LinhaCabecalho,
     IReadOnlyList<LinhaPlanilhaLida> Linhas,
     IReadOnlyList<AvisoPlanilha> Erros,
-    IReadOnlyList<AvisoPlanilha> Avisos)
+    IReadOnlyList<AvisoPlanilha> Avisos,
+    IReadOnlyList<(int Coluna, string Titulo)>? Cabecalho = null)
 {
     public bool Sucesso => Erros.Count == 0;
 }

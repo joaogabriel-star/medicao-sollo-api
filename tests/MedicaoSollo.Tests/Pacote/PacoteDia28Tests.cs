@@ -251,6 +251,57 @@ public class PacoteDia28Tests
         textos[5].ShouldContain("semdocumentoanexado");
     }
 
+    /// <summary>
+    /// M4 (docs/04 4-F): o PDF final da medição traz a dispensa e o ponto de quem cobriu depois dos documentos, cada um
+    /// com uma página que diz o que é, e repassa os bytes aos poucos (a cada documento), para a conexão não ficar parada.
+    /// </summary>
+    [Fact]
+    public async Task Pdf_final_da_medicao_com_complementos_repassado_aos_poucos()
+    {
+        var atestado = Doc(".pdf");
+        var dispensa = Doc(".pdf") with { Rotulo = CargaPacote.RotuloDispensa };
+        var ponto = Doc(".png") with { Rotulo = CargaPacote.RotuloPontoCobertura };
+        var conteudos = new Dictionary<Guid, byte[]>
+        {
+            [atestado.ArquivoId] = ArquivosFicticios.Pdf("ATESTADO FICTICIO M4"),
+            [dispensa.ArquivoId] = ArquivosFicticios.Pdf("EMAIL FICTICIO M4"),
+            [ponto.ArquivoId] = ArquivosFicticios.Png(40, 20),
+        };
+        var itens = new[]
+        {
+            Item("Ana Medicao Ficticia", D(9, 10), D(9, 10), documentos: [atestado]) with { Complementos = [dispensa] },
+            Item("Bia Medicao Ficticia", D(9, 11), D(9, 11), cobertura: true) with { Complementos = [ponto] },
+        };
+
+        using var destino = new MemoryStream();
+        await using var repasse = new FluxoRepasse();
+        var tamanhos = new List<long>();
+        var paginas = await PdfAtestadosPacote.GerarAsync(
+            repasse, Setembro, itens, Abrir(conteudos), long.MaxValue, CancellationToken.None, "Medição",
+            async ct =>
+            {
+                await repasse.RepassarAsync(destino, ct);
+                tamanhos.Add(destino.Length);
+            });
+
+        // Ana: rosto, atestado, separador, e-mail; Bia: rosto, separador, ponto.
+        paginas.ShouldBe(7);
+        tamanhos.Count.ShouldBe(4); // um por documento copiado e um no fim
+        tamanhos[0].ShouldBeGreaterThan(0); // já saiu algo antes do fim
+        tamanhos[^1].ShouldBe(destino.Length);
+        repasse.Repassados.ShouldBe(destino.Length);
+
+        var textos = ArquivosFicticios.TextosDasPaginas(destino.ToArray());
+        textos.Count.ShouldBe(7);
+        (textos[0].Contains("Medição-mês") || textos[0].Contains("Medicao-mes")).ShouldBeTrue(textos[0]);
+        textos[0].ShouldContain("E-maildedispensadacobertura");
+        textos[1].ShouldContain("ATESTADOFICTICIOM4");
+        textos[2].ShouldContain("E-maildedispensadacobertura");
+        textos[3].ShouldContain("EMAILFICTICIOM4");
+        textos[4].ShouldContain("Pontodequemcobriu");
+        textos[5].ShouldContain("Pontodequemcobriu");
+    }
+
     [Fact]
     public async Task Pdf_com_documento_ausente_ou_ilegivel_vira_pagina_de_aviso()
     {

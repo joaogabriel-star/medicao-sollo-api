@@ -3,15 +3,12 @@ using MedicaoSollo.Api.Auditoria;
 using MedicaoSollo.Api.Autenticacao;
 using MedicaoSollo.Api.Comum;
 using MedicaoSollo.Api.Dtos;
-using MedicaoSollo.Domain.Ausencias;
 using MedicaoSollo.Domain.Comum;
-using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Infrastructure.Armazenamento;
 using MedicaoSollo.Infrastructure.Pacote;
 using MedicaoSollo.Infrastructure.Persistencia;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace MedicaoSollo.Api.Controllers;
 
@@ -135,42 +132,8 @@ public sealed class PacoteDia28Controller(
     }
 
     /// <summary>Registros do mês nos contratos do usuário, com titulares, substitutos, cargos e documentos (sem a dispensa).</summary>
-    private async Task<IReadOnlyList<ItemPacote>> CarregarAsync(MesCompetencia mes, CancellationToken ct)
-    {
-        var contratos = ContratoIdsUsuario.ToList();
-        var inicio = mes.PrimeiroDia;
-        var fim = mes.UltimoDia;
-        var registros = await db.RegistrosAusencia.AsNoTracking()
-            .Where(r => contratos.Contains(r.ContratoId) && !r.Excluido
-                        && (r.Status == StatusRegistroAusencia.Registrado || r.Status == StatusRegistroAusencia.Confirmado)
-                        && r.DataInicio <= fim && r.DataFim >= inicio)
-            .ToListAsync(ct);
-
-        var idsColaboradores = registros.Select(r => r.ColaboradorId)
-            .Concat(registros.Where(r => r.SubstitutoId is not null).Select(r => r.SubstitutoId!.Value))
-            .Distinct()
-            .ToList();
-        var colaboradores = await db.Colaboradores.AsNoTracking()
-            .Where(c => idsColaboradores.Contains(c.Id))
-            .ToDictionaryAsync(c => c.Id, ct);
-
-        var idsCargos = colaboradores.Values.Where(c => c.CargoAtualId is not null).Select(c => c.CargoAtualId!.Value).Distinct().ToList();
-        var cargos = await db.Cargos.AsNoTracking().Where(c => idsCargos.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
-
-        var idsRegistros = registros.Select(r => r.Id).ToList();
-        var arquivos = await db.ArquivosImportados.AsNoTracking()
-            .Where(a => a.RegistroAusenciaId != null && idsRegistros.Contains(a.RegistroAusenciaId.Value) && !a.Excluido
-                        && a.TipoAnexo != TipoAnexo.EmailDispensa)
-            .Select(a => new { RegistroId = a.RegistroAusenciaId!.Value, a.Id, a.CaminhoStorage, a.TamanhoBytes, a.PontoCobertura })
-            .ToListAsync(ct);
-        // 4-C: o ponto da cobertura não é documento da ausência (nem vai para o PDF); só marca o que falta.
-        var documentos = arquivos.Where(a => !a.PontoCobertura).ToLookup(
-            a => a.RegistroId,
-            a => new DocumentoPacote(a.Id, a.CaminhoStorage, Path.GetExtension(a.CaminhoStorage), a.TamanhoBytes));
-        var comPonto = arquivos.Where(a => a.PontoCobertura).Select(a => a.RegistroId).ToHashSet();
-
-        return PacoteDia28.Montar(mes, registros, colaboradores, cargos, documentos, comPonto);
-    }
+    private Task<IReadOnlyList<ItemPacote>> CarregarAsync(MesCompetencia mes, CancellationToken ct) =>
+        CargaPacote.CarregarAsync(db, ContratoIdsUsuario, mes, medicaoFinal: false, ct);
 
     private static bool LerMes(string? mes, out MesCompetencia m) => MesCompetencia.TryParse(mes, out m);
 

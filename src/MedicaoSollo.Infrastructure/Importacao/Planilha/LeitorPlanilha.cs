@@ -61,7 +61,8 @@ public static partial class LeitorPlanilha
 
     private static ResultadoLeituraPlanilha LerAba(IXLWorksheet aba, int linhaCabecalho, MesCompetencia competencia)
     {
-        var mapa = ColunasPlanilha.Mapear(TitulosDaLinha(aba, linhaCabecalho));
+        var cabecalho = TitulosDaLinha(aba, linhaCabecalho);
+        var mapa = ColunasPlanilha.Mapear(cabecalho);
 
         var erros = ColunasPlanilha.Todas
             .Where(d => d.Obrigatoria && !mapa.ContainsKey(d.Campo))
@@ -72,7 +73,7 @@ public static partial class LeitorPlanilha
 
         if (erros.Count > 0)
         {
-            return new ResultadoLeituraPlanilha(aba.Name, linhaCabecalho, [], erros, []);
+            return new ResultadoLeituraPlanilha(aba.Name, linhaCabecalho, [], erros, [], cabecalho);
         }
 
         var avisos = new List<AvisoPlanilha>();
@@ -126,7 +127,7 @@ public static partial class LeitorPlanilha
 
         avisos.AddRange(NomesDuplicados(linhas));
         avisos.AddRange(DatasForaDaCompetencia(linhas, competencia));
-        return new ResultadoLeituraPlanilha(aba.Name, linhaCabecalho, linhas, [], avisos);
+        return new ResultadoLeituraPlanilha(aba.Name, linhaCabecalho, linhas, [], avisos, cabecalho);
     }
 
     private static IEnumerable<AvisoPlanilha> NomesDuplicados(List<LinhaPlanilhaLida> linhas) =>
