@@ -89,6 +89,11 @@ Free/Trial e 5 GB no Hobby (as versões antigas do ponto ficam guardadas).
      `TravaMigrations` (incidente de 11/12: o merge da M1 subiu antes do seed e o login deu 500): em Producao, a API servindo
      se recusa a subir com migration do código ainda não aplicada no banco. Banco à frente do código sobe (Redeploy da
      versão anterior). Os comandos locais não passam por ela (a cópia roda justamente com migration pendente).
+  8. **Migration aplicada em produção nunca é removida nem refeita** (incidente de 15/12: a `20261215161612_AdicionaMedicaoGerada`
+     foi removida e gerada de novo como `164953`; o `migrations remove` só olha o banco de DEV). Mudança depois de publicar =
+     migration NOVA e incremental. `MigrationsPublicadasTests` guarda a lista do `__EFMigrationsHistory` de produção (só
+     cresce): acrescente o id no mesmo passo do seed de produção. Antes de qualquer `migrations remove`, confira a
+     "Migration" do `resumo.json` da última cópia (`exportar-dados`): se for a que você vai remover, NÃO remova.
 - Segurança para a internet (`Api/Seguranca/`): `ForwardedHeaders` em Producao (X-Forwarded-For e Proto, `ForwardLimit` 1,
   listas de proxies limpas; nos testes, `ForwardedHeaders:Habilitar`); CORS = `Cors__Origins` + o preview de branch do
   front (D33, `Ambientes/OrigemPreviewVercel`: `https://medicao-sollo-web-git-<branch>-joaogabriel-stars-projects.vercel.app`,
