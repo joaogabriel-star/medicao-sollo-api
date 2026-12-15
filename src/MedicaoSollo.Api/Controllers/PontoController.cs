@@ -371,7 +371,8 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
             d.SaldoMinutos ?? 0,
             d.TotalExtraMinutos ?? 0,
             d.Observacao,
-            d.Situacao)).ToList());
+            d.Situacao,
+            d.BatidaEditada)).ToList());
     }
 
     /// <summary>

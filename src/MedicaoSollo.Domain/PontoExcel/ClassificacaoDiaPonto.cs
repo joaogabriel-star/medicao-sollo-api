@@ -80,7 +80,8 @@ public static class ClassificacaoDiaPonto
 
     /// <summary>Cada par (entrada, saída) tem as duas batidas ou nenhuma.</summary>
     public static bool BatidasCompletas(DadosDiaPontoExcel dia) =>
-        (dia.Entrada1 is null) == (dia.Saida1 is null) && (dia.Entrada2 is null) == (dia.Saida2 is null);
+        (dia.Entrada1 is null) == (dia.Saida1 is null) && (dia.Entrada2 is null) == (dia.Saida2 is null)
+        && (dia.Entrada3 is null) == (dia.Saida3 is null);
 
     /// <summary>A chave de comparação do texto: sem acento, maiúsculas, espaços colapsados.</summary>
     public static string ChaveTexto(string? texto) => TextoNormalizado.Normalizar(texto);

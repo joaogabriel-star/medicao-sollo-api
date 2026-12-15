@@ -155,6 +155,48 @@ public sealed class PontoImportacaoApiTests(ApiFixture fixture)
     }
 
     [FactSkipSemBanco]
+    public async Task Formas_do_arquivo_real_27_colunas_asterisco_vazios_e_matricula_curta()
+    {
+        using var preposta = await fixture.CriarClienteAutenticadoAsync("preposta@teste.local");
+        var lia = await ColaboradorAsync(preposta, "Lia M3A Bis Teste", 5, 1, "1");
+        var mel = await ColaboradorAsync(preposta, "Mel M3A Bis Teste", 5, 2, "8205002000");
+
+        var xlsx = PlanilhaPonto.Gerar(
+        [
+            PlanilhaPonto.Dia("Lia M3A Bis Teste", 1, "02/11/2078", e1: "08:00*", s1: "12:00", e2: "13:00", s2: "17:00",
+                e3: "''", s3: "''", origem: "Editado", jornada: "MCID - COMPENSAÇÃO"),
+            PlanilhaPonto.Dia("Lia M3A Bis Teste", 1, "03/11/2078", e1: "''", s1: "''", e2: "''", s2: "''", e3: "''", s3: "''",
+                carga: "''", normais: "''", saldo: "''", totalExtra: "''", obs: "''"),
+            PlanilhaPonto.Dia("Desconhecido M3A Bis", 1, "02/11/2078"),          // "1" não vincula sozinho
+            PlanilhaPonto.Dia("Mel M3A Bis Teste", 8205002000L, "02/11/2078",
+                e1: "08:00", s1: "12:00", e2: "13:00", s2: "17:00", e3: "18:00", s3: "19:00"),
+        ]);
+
+        var resposta = await preposta.PostAsync(Rota, Form(xlsx, "2078-11"));
+
+        resposta.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var dto = (await resposta.Content.ReadFromJsonAsync<ImportacaoPontoResultadoDto>(ApiFixture.Json))!;
+        (dto.Colaboradores, dto.Dias).ShouldBe((2, 3));
+        dto.Rejeitadas.ShouldBeEmpty();
+        dto.NaoVinculados.ShouldBe([new NaoVinculadoPontoDto("1", "Desconhecido M3A Bis")]);
+
+        var dias = await fixture.NoBancoAsync(db => db.DiasPontoExcel.AsNoTracking()
+            .Where(d => d.ColaboradorId == lia || d.ColaboradorId == mel)
+            .OrderBy(d => d.ColaboradorId == mel).ThenBy(d => d.Data).ToListAsync());
+        var (editado, vazio, comTerceiroPar) = (dias[0], dias[1], dias[2]);
+        (editado.ColaboradorId, editado.Entrada1, editado.BatidaEditada).ShouldBe((lia, (int?)480, true));
+        editado.Jornada.ShouldBe("MCID - COMPENSAÇÃO");
+        (vazio.Entrada1, vazio.CargaMinutos, vazio.CargaTexto, vazio.Observacao, vazio.BatidaEditada)
+            .ShouldBe(((int?)null, (int?)null, (string?)null, (string?)null, false));
+        vazio.Jornada.ShouldBe(PlanilhaPonto.JornadaPadrao);
+        (comTerceiroPar.ColaboradorId, comTerceiroPar.Entrada3, comTerceiroPar.Saida3).ShouldBe((mel, (int?)1080, (int?)1140));
+
+        // O dia sai com a marca de batida editada.
+        var dto2 = (await preposta.GetFromJsonAsync<List<DiaPontoExcelDto>>($"/api/v1/ponto?mes=2078-11&colaboradorId={lia}", ApiFixture.Json))!;
+        dto2.Select(d => d.BatidaEditada).ShouldBe([true, false]);
+    }
+
+    [FactSkipSemBanco]
     public async Task Erros_400_e_quem_pode_importar()
     {
         using var preposta = await fixture.CriarClienteAutenticadoAsync("preposta@teste.local");

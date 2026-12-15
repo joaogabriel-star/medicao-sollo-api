@@ -255,6 +255,32 @@ Auditoria: só `{ mes, colaboradores, dias }`; **nunca nome, matrícula ou obser
 ### Telas da M3-a
 Tela **"Ponto do mês"** (menu para Admin, Fiscalização e Preposta): seletor de mês, botão "Importar Excel do ponto" (Admin e Preposta) com o resumo do resultado (não vinculados e ocorrências não reconhecidas em destaque), tabela **por colaborador** (busca por nome ou matrícula) e, ao abrir um colaborador, os **dias** com a situação em cores. Seção "Traduções de ocorrência" (Admin edita; Fiscalização só vê).
 
+### 4-D bis. Ajustes após o arquivo real de novembro (14/12)
+
+Lido o relatório real (267 colaboradores × 30 dias = 8.010 linhas, `Planilha1`, **27 colunas**). **Esta subseção substitui o que divergir da 4-D acima.**
+
+**O que o arquivo real mostra:**
+- **27 colunas:** as 25 da Q37 **mais `Entrada3` e `Saída3`**, entre `Saída2` e `Carga` (`Entrada3` tem 1 valor em 8.010 linhas; `Saída3` é vazia). `Extra 1/2/3`, `% Extra` e `Adicional` são **100% vazias**; só `Total Extra` é usada (sempre igual a `Saldo` quando preenchido). Mapear **sempre por nome**.
+- **Células vazias vêm como texto vazio `''`**, não nulas.
+- **Matrícula** é inteiro; 263 têm 5 dígitos, 2 têm 10 dígitos e 2 são `0` e `1`. A ordem das linhas não é crescente nem alfabética estrita (1 inversão).
+- **`Carga` só tem 3 formas:** `hh:mm`, `Folga Escala` e vazio (25 linhas, 2 pessoas). **Ocorrências NÃO aparecem em `Carga`: aparecem em `Observações`**, com a `Carga` em horas e, em geral, sem batidas. Valores distintos de `Observações` (todos sem dado pessoal): `Lanç. Operacional - MCID - ATESTADO COMPARECIMENTO`, `Lanç. Operacional - MCID - ATEST ACOMP`, `Lanç. Operacional - MCID - DECLARAÇÃO COMP.`, `Lanç. Operacional - MCID - ABONO`, `Lanç. Operacional - MCID - COMPENSAÇÃO`, `Lanç. Operacional - FOLGA TSE`, `FERIADO - FINADOS`, `FERIADO - PROCLAMAÇÃO DA REPÚBLICA`, `FERIADO - DIA DA CONSCIÊNCIA NEGRA`, `FALTA`.
+- **Horas** são texto `hh:mm`, `-hh:mm` (só em `Saldo` e `Total Extra`) e **`hh:mm*`** (o `*` marca batida **editada**; sempre com `Origem` = `Editado`); 4 células têm só `*`.
+- **`Folga Escala` com 4 batidas** em 255 linhas (30/11, compensação trabalhada). **Dia sem batida com `Carga` em horas e sem observação** em 231 linhas: são as **faltas puras** (candidatas), sem marca nenhuma.
+- `Jornada` varia dentro da mesma pessoa (ex.: "MCID - COMPENSAÇÃO" em 02/11 e 30/11). Nenhuma jornada passa da meia-noite.
+
+**Regras novas (valem no lugar das da 4-D):**
+1. **Colunas:** ler `Entrada3` e `Saída3` (opcionais, guardadas); colunas extras ignoradas; `''` é vazio.
+2. **Asterisco:** `hh:mm*` vale como `hh:mm` e marca o dia como `batidaEditada = true`; `*` sozinho vale vazio e também marca `batidaEditada`. Nunca `HORA_INVALIDA` por causa de `*`.
+3. **Tabela de traduções vale para `Carga` E para `Observações`** (texto normalizado, igualdade exata). A ocorrência vem da **observação traduzida**.
+4. **Tipos de tradução** passam a ser: `Folga | Falta | Atestado | Comparecimento | Abono | Feriado | Compensacao | Outro | Ignorar`.
+5. **Seed inicial** (além de `Folga Escala → Folga`): `...ATESTADO COMPARECIMENTO`, `...ATEST ACOMP` → `Atestado`; `...DECLARAÇÃO COMP.` → `Comparecimento`; `...ABONO` → `Abono`; `...COMPENSAÇÃO` → `Compensacao`; `Lanç. Operacional - FOLGA TSE` → `Folga`; os três `FERIADO - ...` → `Feriado`; `FALTA` → `Falta` (todos com o texto exato acima, normalizado).
+6. **Ordem da `situacao`:** (a) observação traduzida → `Ocorrencia` (com o tipo; vale **mesmo com batidas**, ex.: comparecimento parcial); (b) observação sem tradução ou `Carga` em texto sem tradução → `OcorrenciaNaoReconhecida`; (c) **tem batidas → `Trabalhado`** (completas) ou `BatidaIncompleta` (só até `dataCorte`); **`Folga Escala` com batidas é `Trabalhado`** (com `cargaTexto` guardado), **não** `Folga`; (d) sem batidas: `Carga` = `Folga Escala` (traduzida) → `Folga`; **`Carga` em horas = 0:00 → `Folga`**; **`Carga` vazia → `SemJornada`**; `Carga` em horas > 0 e sem observação → `SemBatida` (candidata a falta, **não vira falta sozinha**) se ≤ `dataCorte`, senão `Futuro`.
+7. **Batidas parciais** (ex.: só entrada1 e saída2, sem intervalo) são `Trabalhado`, não incompletas: só é `BatidaIncompleta` quando há **entrada sem a saída correspondente** (número ímpar de batidas, ou o último par aberto) até a `dataCorte`.
+8. **Vínculo:** matrícula exata; mas **matrícula com menos de 3 dígitos (`0`, `1`) não vincula**: usa só o nome normalizado. Matrículas de 10 dígitos são aceitas.
+9. **`Saldo` e `Total Extra` vêm do arquivo** (não derivar). Nova coluna no dia: `batidaEditada`; novas situações no DTO: `SemJornada`.
+10. A chave do dia continua (colaborador, data); a `Jornada` é guardada **por dia**.
+11. **Códigos de `rejeitadas[].motivo` do ponto** (fixados em 14/12, na ordem de verificação): `DATA_INVALIDA` (Competência vazia ou ilegível), `DATA_FORA_DO_MES`, `HORA_INVALIDA` (hora ilegível; nunca por causa de `*`), `DIA_REPETIDO`.
+
 ## 5. Servidor do prédio (pedir à TI quando quase tudo estiver pronto)
 
 - VM Linux com Docker e Docker Compose; 2 vCPU, 4 GB de RAM, 50 GB de disco para os arquivos.

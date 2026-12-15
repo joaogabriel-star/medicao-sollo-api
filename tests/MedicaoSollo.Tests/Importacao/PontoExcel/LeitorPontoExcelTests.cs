@@ -124,6 +124,90 @@ public class LeitorPontoExcelTests
         leitura.Linhas.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void Arquivo_real_27_colunas_terceiro_par_e_vazio_em_texto()
+    {
+        var leitura = Ler(PlanilhaPonto.Gerar(
+        [
+            PlanilhaPonto.Dia("Ana Ponto Teste", 12345, "06/03/2078", e1: "08:00", s1: "''", e2: "", s2: "''",
+                e3: "18:00", s3: "''", carga: "''", normais: "''", saldo: "", totalExtra: "''", obs: "''"),
+        ]));
+
+        var l = leitura.Linhas.ShouldHaveSingleItem();
+        (l.Entrada1, l.Saida1, l.Entrada2, l.Saida2, l.Entrada3, l.Saida3).ShouldBe(((int?)480, (int?)null, (int?)null, (int?)null, (int?)1080, (int?)null));
+        l.CargaMinutos.ShouldBeNull();
+        l.CargaTexto.ShouldBeNull(); // Carga vazia (2 pessoas no arquivo real)
+        (l.NormaisMinutos, l.SaldoMinutos, l.TotalExtraMinutos).ShouldBe(((int?)null, (int?)null, (int?)null));
+        l.Observacao.ShouldBeNull();
+        l.HoraIlegivel.ShouldBeFalse();
+        l.BatidaEditada.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Layout_da_q37_sem_o_terceiro_par_continua_lido()
+    {
+        var leitura = Ler(PlanilhaPonto.Gerar([PlanilhaPonto.Trabalhado("Ana Ponto Teste", 12345, Dia)], PlanilhaPonto.SemTerceiroPar));
+
+        leitura.ColunasFaltando.ShouldBeEmpty();
+        var l = leitura.Linhas.ShouldHaveSingleItem();
+        (l.Entrada1, l.Saida2, l.Entrada3, l.Saida3).ShouldBe(((int?)480, (int?)1020, (int?)null, (int?)null));
+    }
+
+    [Fact]
+    public void Linha_so_com_vazios_em_texto_e_pulada()
+    {
+        var vazia = PlanilhaPonto.Titulos.Select(_ => (object?)"''").ToArray();
+
+        var leitura = Ler(PlanilhaPonto.Gerar([vazia, PlanilhaPonto.Trabalhado("Ana Ponto Teste", 12345, Dia)]));
+
+        leitura.Linhas.ShouldHaveSingleItem().Linha.ShouldBe(3);
+    }
+
+    [Fact]
+    public void Asterisco_marca_batida_editada_e_nunca_torna_a_hora_ilegivel()
+    {
+        var leitura = Ler(PlanilhaPonto.Gerar(
+        [
+            PlanilhaPonto.Dia("Ana Ponto Teste", 12345, "06/03/2078", e1: "08:00*", s1: "12:00", e2: "13:00", s2: "17:00*",
+                origem: "Editado"),
+            PlanilhaPonto.Dia("Ana Ponto Teste", 12345, "07/03/2078", e1: "08:00", s1: "*", origem: "Editado"),
+            PlanilhaPonto.Dia("Ana Ponto Teste", 12345, "08/03/2078", e1: "08:00", s1: "17:00"),
+            PlanilhaPonto.Dia("Ana Ponto Teste", 12345, "09/03/2078", e1: "oito*"),
+        ]));
+
+        var (editada, soAsterisco, normal, ilegivel) = (leitura.Linhas[0], leitura.Linhas[1], leitura.Linhas[2], leitura.Linhas[3]);
+        (editada.Entrada1, editada.Saida2, editada.BatidaEditada, editada.HoraIlegivel).ShouldBe(((int?)480, (int?)1020, true, false));
+        editada.Origem.ShouldBe("Editado");
+        (soAsterisco.Entrada1, soAsterisco.Saida1, soAsterisco.BatidaEditada, soAsterisco.HoraIlegivel).ShouldBe(((int?)480, (int?)null, true, false));
+        (normal.BatidaEditada, normal.HoraIlegivel).ShouldBe((false, false));
+        ilegivel.HoraIlegivel.ShouldBeTrue(); // o * não salva o que não é hora
+    }
+
+    [Fact]
+    public void Jornada_por_dia_e_matriculas_curtas_e_longas()
+    {
+        var leitura = Ler(PlanilhaPonto.Gerar(
+        [
+            PlanilhaPonto.Dia("Ana Ponto Teste", 0, "02/03/2078", jornada: "MCID - COMPENSAÇÃO"),
+            PlanilhaPonto.Dia("Ana Ponto Teste", 1, "03/03/2078"),
+            PlanilhaPonto.Dia("Ana Ponto Teste", 1234567890L, "04/03/2078"),
+        ]));
+
+        leitura.Linhas.Select(l => l.Jornada).ShouldBe(["MCID - COMPENSAÇÃO", PlanilhaPonto.JornadaPadrao, PlanilhaPonto.JornadaPadrao]);
+        leitura.Linhas.Select(l => l.Matricula).ShouldBe(["0", "1", "1234567890"]);
+    }
+
+    [Theory]
+    [InlineData("08:00*", "08:00", true)]
+    [InlineData(" 07:59 * ", "07:59", true)]
+    [InlineData("*", "", true)]
+    [InlineData("08:00", "08:00", false)]
+    [InlineData("-01:30", "-01:30", false)]
+    public void Separa_a_marca_de_batida_editada(string celula, string texto, bool editada)
+    {
+        LeitorPontoExcel.SepararMarcaEditada(celula).ShouldBe((texto, editada));
+    }
+
     [Theory]
     [InlineData("08:00", 480)]
     [InlineData("8:05", 485)]

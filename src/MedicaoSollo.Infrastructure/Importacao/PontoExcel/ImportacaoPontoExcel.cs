@@ -42,7 +42,8 @@ public sealed record ResultadoImportacaoPonto(
 /// docs/04 4-D: regra pura da importação. Por linha, na ordem do arquivo:
 /// <list type="number">
 /// <item>Vínculo: pela matrícula (atual ou antiga; só dígitos comparam sem os zeros à esquerda, porque a célula numérica
-/// os perde); sem resultado único, pelo nome normalizado (<see cref="Colaborador.TemNome"/>). Sem ninguém, ou com mais
+/// os perde; com menos de <see cref="TamanhoMinimoMatricula"/> caracteres, como "0" e "1", não vale); sem resultado
+/// único, pelo nome normalizado (<see cref="Colaborador.TemNome"/>). Sem ninguém, ou com mais
 /// de um candidato: <c>naoVinculados</c> (uma vez por matrícula + nome), e a linha não é gravada. Nunca cria colaborador.</item>
 /// <item><c>DATA_INVALIDA</c> → <c>DATA_FORA_DO_MES</c> → <c>HORA_INVALIDA</c> → <c>DIA_REPETIDO</c> (vale a primeira).</item>
 /// </list>
@@ -62,7 +63,7 @@ public static class ImportacaoPontoExcel
         traducoes ??= new Dictionary<string, TipoTraducaoPonto>();
         var porMatricula = colaboradores
             .SelectMany(c => c.Matriculas.Select(m => (Chave: ChaveMatricula(m), Colaborador: c)))
-            .Where(x => x.Chave.Length > 0)
+            .Where(x => VinculaPelaMatricula(x.Chave))
             .GroupBy(x => x.Chave)
             .ToDictionary(g => g.Key, g => g.Select(x => x.Colaborador).Distinct().ToList());
         var cache = new Dictionary<(string?, string?), Colaborador?>();
@@ -77,7 +78,8 @@ public static class ImportacaoPontoExcel
 
             achado = null;
             if (linha.Matricula is { } matricula
-                && porMatricula.TryGetValue(ChaveMatricula(matricula), out var candidatos) && candidatos.Count == 1)
+                && ChaveMatricula(matricula) is var chaveMatricula && VinculaPelaMatricula(chaveMatricula)
+                && porMatricula.TryGetValue(chaveMatricula, out var candidatos) && candidatos.Count == 1)
             {
                 achado = candidatos[0];
             }
@@ -163,6 +165,12 @@ public static class ImportacaoPontoExcel
         .OrderByDescending(t => t.Quantidade)
         .ThenBy(t => t.Texto, StringComparer.Ordinal)
         .ToList();
+
+    /// <summary>Matrícula mais curta que isto não vincula (4-D bis, regra 8: o arquivo real tem "0" e "1").</summary>
+    public const int TamanhoMinimoMatricula = 3;
+
+    /// <summary>A chave da matrícula serve para vincular: tem pelo menos <see cref="TamanhoMinimoMatricula"/> caracteres.</summary>
+    public static bool VinculaPelaMatricula(string chave) => chave.Length >= TamanhoMinimoMatricula;
 
     /// <summary>"0123" e "123" são a mesma matrícula (a célula numérica perde o zero); texto compara sem caixa nem espaços.</summary>
     public static string ChaveMatricula(string? matricula)

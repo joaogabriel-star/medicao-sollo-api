@@ -464,6 +464,13 @@ tests/MedicaoSollo.Tests/
   `diaSemana` calculado pela data, DOM a SAB; em C# `DiaPontoExcelDto`, porque `DiaPontoDto` é o do cartão em PDF). Resumo e dias: `[Auditar("Colaborador", RegistrarLeitura = true)]` com
   só `{ mes, colaboradores, dias }` (dias leva o id do colaborador). Testes: `ConsultaPontoExcelTests`,
   `PontoConsultasApiTests` (2078-08 e 2078-10, CPFs `8204n000k`).
+- **4-D bis (arquivo real de novembro, branch `feat/m3a-bis`)** substitui o que divergir acima. Passo 1 (leitura):
+  27 colunas (`Entrada3`/`Saída3` opcionais e guardadas; `PlanilhaPonto` gera as 27, `SemTerceiroPar` = Q37); texto
+  vazio e o texto `''` = célula vazia (`LeitorPontoExcel.TextoDe`); `hh:mm*` vale a hora e `*` sozinho vale vazio, os
+  dois ligam `DiaPontoExcel.BatidaEditada` (nunca `HORA_INVALIDA` por causa do `*`; `SepararMarcaEditada`); matrícula
+  com menos de 3 caracteres (`0`, `1`) não vincula, só o nome (`ImportacaoPontoExcel.VinculaPelaMatricula`); `Jornada`
+  por dia. `DiaPontoExcelDto.batidaEditada` (regra 9); o terceiro par não sai no DTO. Teste de integração em 2078-11
+  (CPFs `82005000k`).
 
 ## Pendências (etapa 3a, passo 5)
 

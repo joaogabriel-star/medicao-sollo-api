@@ -1940,6 +1940,10 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("BatidaEditada")
+                        .HasColumnType("boolean")
+                        .HasColumnName("batida_editada");
+
                     b.Property<int?>("CargaMinutos")
                         .HasColumnType("integer")
                         .HasColumnName("carga_minutos");
@@ -1968,6 +1972,10 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("entrada2");
 
+                    b.Property<int?>("Entrada3")
+                        .HasColumnType("integer")
+                        .HasColumnName("entrada3");
+
                     b.Property<Guid>("ImportacaoId")
                         .HasColumnType("uuid")
                         .HasColumnName("importacao_id");
@@ -1995,6 +2003,10 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.Property<int?>("Saida2")
                         .HasColumnType("integer")
                         .HasColumnName("saida2");
+
+                    b.Property<int?>("Saida3")
+                        .HasColumnType("integer")
+                        .HasColumnName("saida3");
 
                     b.Property<int?>("SaldoMinutos")
                         .HasColumnType("integer")

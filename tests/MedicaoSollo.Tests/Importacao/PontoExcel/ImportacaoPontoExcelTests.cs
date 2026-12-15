@@ -54,6 +54,24 @@ public class ImportacaoPontoExcelTests
     }
 
     [Fact]
+    public void Matricula_com_menos_de_3_digitos_vincula_so_pelo_nome()
+    {
+        var zeca = Pessoa("Zeca Ponto Teste", "1", 6);
+        var lia = Pessoa("Lia Ponto Teste", "1234567890", 7);
+
+        var r = ImportacaoPontoExcel.Aplicar(
+        [
+            L(2, "1", "Zeca Ponto Teste", D(2)),      // "1" não vale: achado pelo nome
+            L(3, "1", "Nome Desconhecido", D(2)),     // antes iria para o Zeca pela matrícula; agora ninguém
+            L(4, "0", "Ana Ponto Teste", D(2)),       // "0" não vale: achado pelo nome
+            L(5, "1234567890", "Outro Nome", D(2)),   // 10 dígitos: vale a matrícula
+        ], [.. Todos, zeca, lia], Marco);
+
+        r.Dias.Select(d => d.ColaboradorId).ShouldBe([zeca.Id, Ana.Id, lia.Id]);
+        r.NaoVinculados.ShouldBe([new NaoVinculadoPonto("1", "Nome Desconhecido")]);
+    }
+
+    [Fact]
     public void Nao_vinculado_aparece_uma_vez_e_nao_e_gravado()
     {
         var r = ImportacaoPontoExcel.Aplicar(

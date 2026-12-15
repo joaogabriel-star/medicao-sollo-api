@@ -34,6 +34,9 @@ public sealed class DiaPontoExcel : EntidadeBase
         SaldoMinutos = dados.SaldoMinutos;
         TotalExtraMinutos = dados.TotalExtraMinutos;
         Observacao = dados.Observacao;
+        Entrada3 = dados.Entrada3;
+        Saida3 = dados.Saida3;
+        BatidaEditada = dados.BatidaEditada;
     }
 
     public Guid ContratoId { get; private set; }
@@ -56,6 +59,14 @@ public sealed class DiaPontoExcel : EntidadeBase
     public int? TotalExtraMinutos { get; private set; }
     public string? Observacao { get; private set; }
 
+    /// <summary>4-D bis, regra 1: o terceiro par (opcional no arquivo; quase sempre vazio).</summary>
+    public int? Entrada3 { get; private set; }
+
+    public int? Saida3 { get; private set; }
+
+    /// <summary>4-D bis, regra 2: alguma hora do dia veio com <c>*</c> (batida editada; "*" sozinho também conta).</summary>
+    public bool BatidaEditada { get; private set; }
+
     /// <summary>
     /// <see cref="ClassificacaoDiaPonto"/> com a <c>dataCorte</c> da importação que gravou o dia e as traduções do
     /// contrato. Recalculada quando a tabela de traduções muda.
@@ -67,10 +78,13 @@ public sealed class DiaPontoExcel : EntidadeBase
     /// <summary>O que veio do Excel, para reclassificar.</summary>
     public DadosDiaPontoExcel ParaDados() => new(
         Data, Jornada, Origem, Entrada1, Saida1, Entrada2, Saida2, CargaMinutos, CargaTexto, NormaisMinutos, SaldoMinutos,
-        TotalExtraMinutos, Observacao);
+        TotalExtraMinutos, Observacao, Entrada3, Saida3, BatidaEditada);
 }
 
-/// <summary>O que o Excel traz para um dia (já convertido; batidas e durações em minutos).</summary>
+/// <summary>
+/// O que o Excel traz para um dia (já convertido; batidas e durações em minutos). O terceiro par e a marca de batida
+/// editada (4-D bis) vêm no fim, com padrão, porque o layout da Q37 (25 colunas) não os tem.
+/// </summary>
 public sealed record DadosDiaPontoExcel(
     DateOnly Data,
     string? Jornada,
@@ -84,8 +98,14 @@ public sealed record DadosDiaPontoExcel(
     int? NormaisMinutos,
     int? SaldoMinutos,
     int? TotalExtraMinutos,
-    string? Observacao)
+    string? Observacao,
+    int? Entrada3 = null,
+    int? Saida3 = null,
+    bool BatidaEditada = false)
 {
-    /// <summary>Alguma das quatro batidas preenchida.</summary>
-    public bool TemBatida => Entrada1 is not null || Saida1 is not null || Entrada2 is not null || Saida2 is not null;
+    /// <summary>Alguma das seis batidas preenchida.</summary>
+    public bool TemBatida => Batidas.Any(b => b is not null);
+
+    /// <summary>As seis batidas na ordem do dia (entrada1, saída1, …, saída3).</summary>
+    public IReadOnlyList<int?> Batidas => [Entrada1, Saida1, Entrada2, Saida2, Entrada3, Saida3];
 }
