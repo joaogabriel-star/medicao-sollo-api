@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
 {
     [DbContext(typeof(MedicaoSolloDbContext))]
-    [Migration("20261215161612_AdicionaMedicaoGerada")]
+    [Migration("20261215164953_AdicionaMedicaoGerada")]
     partial class AdicionaMedicaoGerada
     {
         /// <inheritdoc />
