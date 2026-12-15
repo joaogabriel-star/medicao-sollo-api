@@ -70,7 +70,8 @@ public sealed class PontoConsultasApiTests(ApiFixture fixture)
         item.Mes.ShouldBe(Mes);
         item.DataCorte.ShouldBe(D(6));
         item.ImportadoPor.ShouldBe("Preposta RH (teste)");
-        (item.Colaboradores, item.Dias, item.NaoVinculados, item.Rejeitadas, item.NaoReconhecidas).ShouldBe((2, 8, 0, 0, 1));
+        // Não reconhecidas: a Carga da Hana e a observação do dia 2 do Gil (4-D bis: a tabela vale para as duas).
+        (item.Colaboradores, item.Dias, item.NaoVinculados, item.Rejeitadas, item.NaoReconhecidas).ShouldBe((2, 8, 0, 0, 2));
         (await gestor.GetFromJsonAsync<List<ImportacaoPontoDto>>("/api/v1/ponto/importacoes?mes=2078-09", ApiFixture.Json))!
             .ShouldBeEmpty();
 
@@ -78,7 +79,7 @@ public sealed class PontoConsultasApiTests(ApiFixture fixture)
         var resumo = (await fiscal.GetFromJsonAsync<List<ResumoPontoColaboradorDto>>($"/api/v1/ponto/resumo?mes={Mes}", ApiFixture.Json))!;
         resumo.ShouldBe(
         [
-            new ResumoPontoColaboradorDto(gil, Gil, "M3A-0401", 2, 1, 0, 1, 1, 0, -90),
+            new ResumoPontoColaboradorDto(gil, Gil, "M3A-0401", 1, 1, 0, 1, 1, 1, -90),
             new ResumoPontoColaboradorDto(hana, Hana, "M3A-0402", 1, 0, 0, 0, 0, 1, 0),
         ]);
         (await fiscal.GetFromJsonAsync<List<ResumoPontoColaboradorDto>>("/api/v1/ponto/resumo?mes=2078-09", ApiFixture.Json))!
@@ -89,7 +90,8 @@ public sealed class PontoConsultasApiTests(ApiFixture fixture)
         dias.Select(d => d.Data).ShouldBe([D(1), D(2), D(3), D(5), D(6), D(7)]);
         dias.Select(d => d.Situacao).ShouldBe(
         [
-            SituacaoDiaPonto.Trabalhado, SituacaoDiaPonto.Trabalhado, SituacaoDiaPonto.Folga,
+            // Dia 2: observação sem tradução vale mesmo com batidas (4-D bis, regra 6 b).
+            SituacaoDiaPonto.Trabalhado, SituacaoDiaPonto.OcorrenciaNaoReconhecida, SituacaoDiaPonto.Folga,
             SituacaoDiaPonto.SemBatida, SituacaoDiaPonto.BatidaIncompleta, SituacaoDiaPonto.Futuro,
         ]);
         var dia2 = dias[1];

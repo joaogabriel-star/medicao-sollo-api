@@ -20,6 +20,7 @@ public class ConsultaPontoExcelTests
             (SituacaoDiaPonto.OcorrenciaNaoReconhecida, 0),
             (SituacaoDiaPonto.Futuro, null),
             (SituacaoDiaPonto.Futuro, 15),
+            (SituacaoDiaPonto.SemJornada, null), // 4-D bis: sem contador no resumo
         ]);
 
         contagem.ShouldBe(new ContagemSituacoesPonto(

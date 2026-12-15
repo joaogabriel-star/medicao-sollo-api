@@ -151,6 +151,82 @@ public sealed class PontoTraducoesApiTests(ApiFixture fixture)
         (await SituacoesAsync())[2].ShouldBe(SituacaoDiaPonto.OcorrenciaNaoReconhecida);
     }
 
+    /// <summary>
+    /// 4-D bis (passo 2), em 2078-12: o seed com os textos do arquivo real, as formas do arquivo real classificadas na
+    /// importação e o recálculo de um dia que só tem a observação.
+    /// </summary>
+    [FactSkipSemBanco]
+    public async Task Formas_do_arquivo_real_seed_e_recalculo_pela_observacao()
+    {
+        using var preposta = await fixture.CriarClienteAutenticadoAsync("preposta@teste.local");
+        using var gestor = await fixture.CriarClienteAutenticadoAsync("gestor@teste.local");
+        const string nome = "Gabi M3A Bis Teste";
+        const string obsNova = "Observacao Ficticia M3A Bis";
+        var gabi = await ColaboradorAsync(preposta, nome, 3, 2, "M3A-0302");
+        static string Data(int dia) => $"{dia:00}/12/2078";
+
+        var importacao = await preposta.PostAsync(RotaImportar, Form(PlanilhaPonto.Gerar(
+        [
+            PlanilhaPonto.Dia(nome, "M3A-0302", Data(1), e1: "08:00", s1: "10:00", e2: "11:00", s2: "17:00",
+                obs: "Lanç. Operacional - MCID - DECLARAÇÃO COMP."),                                    // comparecimento com 4 batidas
+            PlanilhaPonto.Dia(nome, "M3A-0302", Data(2), e1: "''", s1: "''", e2: "''", s2: "''", obs: "''"), // falta pura
+            PlanilhaPonto.Dia(nome, "M3A-0302", Data(3), e1: "08:00", s1: "12:00", e2: "13:00", s2: "17:00",
+                carga: "Folga Escala"),                                                                     // folga trabalhada
+            PlanilhaPonto.Dia(nome, "M3A-0302", Data(4), carga: "00:00"),                                  // carga 0:00
+            PlanilhaPonto.Dia(nome, "M3A-0302", Data(5), carga: "''"),                                     // carga vazia
+            PlanilhaPonto.Dia(nome, "M3A-0302", Data(6), e1: "08:00", s2: "17:00"),                        // parcial
+            PlanilhaPonto.Dia(nome, "M3A-0302", Data(7), obs: "FERIADO - FINADOS"),
+            PlanilhaPonto.Dia(nome, "M3A-0302", Data(8), obs: obsNova),                                    // sem tradução
+            PlanilhaPonto.Trabalhado(nome, "M3A-0302", new DateOnly(2078, 12, 9)),                         // corte
+            PlanilhaPonto.Dia(nome, "M3A-0302", Data(10)),                                                 // depois do corte
+        ]), "2078-12"));
+        importacao.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var dto = (await importacao.Content.ReadFromJsonAsync<ImportacaoPontoResultadoDto>(ApiFixture.Json))!;
+        dto.DataCorte.ShouldBe(new DateOnly(2078, 12, 9));
+        dto.Rejeitadas.ShouldBeEmpty();
+        dto.OcorrenciasNaoReconhecidas.ShouldBe([new TextoQuantidadeDto(obsNova, 1)]);
+
+        async Task<SituacaoDiaPonto[]> SituacoesAsync() =>
+            (await preposta.GetFromJsonAsync<List<DiaPontoExcelDto>>($"/api/v1/ponto?mes=2078-12&colaboradorId={gabi}", ApiFixture.Json))!
+                .Select(d => d.Situacao).ToArray();
+
+        (await SituacoesAsync()).ShouldBe(
+        [
+            SituacaoDiaPonto.Ocorrencia, SituacaoDiaPonto.SemBatida, SituacaoDiaPonto.Trabalhado, SituacaoDiaPonto.Folga,
+            SituacaoDiaPonto.SemJornada, SituacaoDiaPonto.Trabalhado, SituacaoDiaPonto.Ocorrencia,
+            SituacaoDiaPonto.OcorrenciaNaoReconhecida, SituacaoDiaPonto.Trabalhado, SituacaoDiaPonto.Futuro,
+        ]);
+        var folgaTrabalhada = await fixture.NoBancoAsync(db => db.DiasPontoExcel.AsNoTracking()
+            .SingleAsync(d => d.ColaboradorId == gabi && d.Data == new DateOnly(2078, 12, 3)));
+        folgaTrabalhada.CargaTexto.ShouldBe("Folga Escala");
+
+        // O seed traz os 11 textos da 4-D bis.
+        var antes = await TraducoesAsync(gestor, "2078-12");
+        foreach (var (texto, tipo) in TraducaoOcorrenciaPonto.Seed)
+        {
+            antes.Traducoes.ShouldContain(new TraducaoPontoDto(texto, tipo));
+        }
+
+        antes.NaoReconhecidas.ShouldBe([new TextoQuantidadeDto(obsNova, 1)]);
+
+        try
+        {
+            // Traduzir a observação recalcula o dia que só tem a observação (Carga em horas).
+            var resposta = await gestor.PutAsJsonAsync(RotaTraducoes,
+                antes.Traducoes.Append(new TraducaoPontoDto(obsNova, TipoTraducaoPonto.Falta)).ToList(), ApiFixture.Json);
+            resposta.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+            (await SituacoesAsync())[7].ShouldBe(SituacaoDiaPonto.Ocorrencia);
+            (await TraducoesAsync(gestor, "2078-12")).NaoReconhecidas.ShouldBeEmpty();
+        }
+        finally
+        {
+            await RestaurarAsync(gestor, antes.Traducoes);
+        }
+
+        (await SituacoesAsync())[7].ShouldBe(SituacaoDiaPonto.OcorrenciaNaoReconhecida);
+    }
+
     [FactSkipSemBanco]
     public async Task Put_invalido_nao_muda_nada_e_permissoes()
     {

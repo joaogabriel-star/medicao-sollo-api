@@ -84,7 +84,9 @@ public sealed class PontoImportacaoApiTests(ApiFixture fixture)
             new LinhaRejeitadaDto(9, MotivosRejeicaoPonto.DataForaDoMes),
             new LinhaRejeitadaDto(10, MotivosRejeicaoPonto.DiaRepetido),
         ]);
-        dto.OcorrenciasNaoReconhecidas.ShouldBe([new TextoQuantidadeDto("Ocorrencia Ficticia M3A", 1)]);
+        // 4-D bis: a observação sem tradução também é não reconhecida.
+        dto.OcorrenciasNaoReconhecidas.ShouldBe(
+            [new TextoQuantidadeDto("Ocorrencia Ficticia M3A", 1), new TextoQuantidadeDto("Texto ficticio da observacao M3A", 1)]);
 
         // Gravado como veio: horas em minutos, textos brutos.
         var dias = await fixture.NoBancoAsync(db => db.DiasPontoExcel.AsNoTracking()

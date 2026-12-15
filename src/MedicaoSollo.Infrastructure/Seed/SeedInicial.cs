@@ -138,9 +138,9 @@ public sealed class SeedInicial(
     }
 
     /// <summary>
-    /// docs/04 4-D: seed único da tabela de traduções do ponto ("Folga Escala" → Folga), só para contrato SEM nenhuma
-    /// tradução. Depois disso a lista é do Admin (PUT substitui tudo) e o seed não a toca; se o Admin esvaziar a lista
-    /// inteira, o próximo seed põe "Folga Escala" de volta.
+    /// docs/04 4-D bis, regra 5: seed da tabela de traduções do ponto (<see cref="TraducaoOcorrenciaPonto.Seed"/>), só
+    /// para contrato SEM nenhuma tradução. Depois disso a lista é do Admin (PUT substitui tudo) e o seed não a toca; se o
+    /// Admin esvaziar a lista inteira, o próximo seed põe o seed de volta.
     /// </summary>
     private async Task GarantirTraducoesPontoAsync(Contrato contrato, CancellationToken ct)
     {
@@ -149,8 +149,10 @@ public sealed class SeedInicial(
             return;
         }
 
-        db.TraducoesOcorrenciaPonto.Add(new TraducaoOcorrenciaPonto(contrato.Id, TraducaoOcorrenciaPonto.TextoSeed, TipoTraducaoPonto.Folga));
-        logger.LogInformation("Seed: tradução inicial do ponto do contrato {Numero} criada.", contrato.Numero);
+        db.TraducoesOcorrenciaPonto.AddRange(TraducaoOcorrenciaPonto.Seed
+            .Select(s => new TraducaoOcorrenciaPonto(contrato.Id, s.Texto, s.Tipo)));
+        logger.LogInformation("Seed: {Quantidade} traduções iniciais do ponto do contrato {Numero} criadas.",
+            TraducaoOcorrenciaPonto.Seed.Count, contrato.Numero);
     }
 
     private async Task GarantirUsuariosAsync(Contrato contrato, string senhaPadrao, CancellationToken ct)

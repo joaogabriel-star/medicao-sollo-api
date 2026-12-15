@@ -5,7 +5,7 @@ namespace MedicaoSollo.Domain.PontoExcel;
 /// <summary>
 /// docs/04 4-D: uma linha da tabela de traduções de ocorrência do contrato. O texto é comparado pela
 /// <see cref="Chave"/> (sem acento, maiúsculas, espaços colapsados), única por contrato. O <c>PUT</c> substitui a lista
-/// inteira (apaga e grava de novo). Seed único: "Folga Escala" → <see cref="TipoTraducaoPonto.Folga"/>.
+/// inteira (apaga e grava de novo). Seed: <see cref="Seed"/> (4-D bis).
 /// </summary>
 public sealed class TraducaoOcorrenciaPonto : EntidadeBase
 {
@@ -13,6 +13,25 @@ public sealed class TraducaoOcorrenciaPonto : EntidadeBase
     public const int TamanhoMaximoTexto = 200;
 
     public const string TextoSeed = "Folga Escala";
+
+    /// <summary>
+    /// docs/04 4-D bis, regra 5: o seed inicial, com os textos exatos do arquivo real (sem dado pessoal). Só entra em
+    /// contrato sem nenhuma tradução.
+    /// </summary>
+    public static readonly IReadOnlyList<(string Texto, TipoTraducaoPonto Tipo)> Seed =
+    [
+        (TextoSeed, TipoTraducaoPonto.Folga),
+        ("Lanç. Operacional - MCID - ATESTADO COMPARECIMENTO", TipoTraducaoPonto.Atestado),
+        ("Lanç. Operacional - MCID - ATEST ACOMP", TipoTraducaoPonto.Atestado),
+        ("Lanç. Operacional - MCID - DECLARAÇÃO COMP.", TipoTraducaoPonto.Comparecimento),
+        ("Lanç. Operacional - MCID - ABONO", TipoTraducaoPonto.Abono),
+        ("Lanç. Operacional - MCID - COMPENSAÇÃO", TipoTraducaoPonto.Compensacao),
+        ("Lanç. Operacional - FOLGA TSE", TipoTraducaoPonto.Folga),
+        ("FERIADO - FINADOS", TipoTraducaoPonto.Feriado),
+        ("FERIADO - PROCLAMAÇÃO DA REPÚBLICA", TipoTraducaoPonto.Feriado),
+        ("FERIADO - DIA DA CONSCIÊNCIA NEGRA", TipoTraducaoPonto.Feriado),
+        ("FALTA", TipoTraducaoPonto.Falta),
+    ];
 
     private TraducaoOcorrenciaPonto()
     {

@@ -26,10 +26,11 @@ public sealed record LinhaRejeitadaPonto(int Linha, string Motivo);
 
 public sealed record DiaImportadoPonto(Guid ColaboradorId, DadosDiaPontoExcel Dados, SituacaoDiaPonto Situacao);
 
-/// <summary>Texto da <c>Carga</c> (o primeiro visto, bruto) e em quantos dias ele aparece.</summary>
+/// <summary>Texto da <c>Carga</c> ou das <c>Observações</c> (o primeiro visto, bruto) e quantas vezes ele aparece.</summary>
 public sealed record TextoCargaContado(string Texto, int Quantidade);
 
-/// <param name="NaoReconhecidas">Textos da <c>Carga</c> dos dias <see cref="SituacaoDiaPonto.OcorrenciaNaoReconhecida"/>.</param>
+/// <param name="NaoReconhecidas">Textos da <c>Carga</c> e das <c>Observações</c> sem tradução nos dias aceitos
+/// (<see cref="ClassificacaoDiaPonto.TextosSemTraducao"/>, 4-D bis).</param>
 public sealed record ResultadoImportacaoPonto(
     IReadOnlyList<DiaImportadoPonto> Dias,
     IReadOnlyList<Guid> Colaboradores,
@@ -50,7 +51,7 @@ public sealed record ResultadoImportacaoPonto(
 /// <c>dataCorte</c> = a maior data aceita com alguma batida (null sem nenhuma). <see cref="ResultadoImportacaoPonto.Colaboradores"/>
 /// = vinculados com pelo menos um dia aceito: só os dias deles são substituídos na reimportação. Cada dia aceito sai
 /// com a <c>situacao</c> (<see cref="ClassificacaoDiaPonto"/>, com essa <c>dataCorte</c> e as <paramref name="traducoes"/>;
-/// sem traduções, todo texto da <c>Carga</c> é não reconhecido).
+/// sem traduções, todo texto da <c>Carga</c> e das <c>Observações</c> é não reconhecido).
 /// </summary>
 public static class ImportacaoPontoExcel
 {
@@ -151,7 +152,7 @@ public static class ImportacaoPontoExcel
             dataCorte,
             naoVinculados,
             rejeitadas,
-            ContarTextos(dias.Where(d => d.Situacao == SituacaoDiaPonto.OcorrenciaNaoReconhecida).Select(d => d.Dados.CargaTexto)));
+            ContarTextos(dias.SelectMany(d => ClassificacaoDiaPonto.TextosSemTraducao(d.Dados, traducoes))));
     }
 
     /// <summary>

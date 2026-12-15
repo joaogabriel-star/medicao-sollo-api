@@ -2,7 +2,10 @@ using MedicaoSollo.Domain.PontoExcel;
 
 namespace MedicaoSollo.Infrastructure.Importacao.PontoExcel;
 
-/// <summary>Os contadores de um colaborador no mês (<c>GET /ponto/resumo</c>). <see cref="SituacaoDiaPonto.Futuro"/> não tem contador.</summary>
+/// <summary>
+/// Os contadores de um colaborador no mês (<c>GET /ponto/resumo</c>). <see cref="SituacaoDiaPonto.Futuro"/> e
+/// <see cref="SituacaoDiaPonto.SemJornada"/> não têm contador.
+/// </summary>
 public sealed record ContagemSituacoesPonto(
     int Trabalhados,
     int Folgas,
@@ -45,6 +48,7 @@ public static class ConsultaPontoExcel
                     naoReconhecidas++;
                     break;
                 case SituacaoDiaPonto.Futuro:
+                case SituacaoDiaPonto.SemJornada: // 4-D bis: o resumo do contrato não tem contador para ela
                     break;
             }
         }

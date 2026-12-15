@@ -471,6 +471,17 @@ tests/MedicaoSollo.Tests/
   com menos de 3 caracteres (`0`, `1`) não vincula, só o nome (`ImportacaoPontoExcel.VinculaPelaMatricula`); `Jornada`
   por dia. `DiaPontoExcelDto.batidaEditada` (regra 9); o terceiro par não sai no DTO. Teste de integração em 2078-11
   (CPFs `82005000k`).
+  Passo 2 (situação, substitui a ordem do passo 2 da M3-a): a tabela vale para `Carga` E `Observações`; tipos novos
+  `Comparecimento` e `Compensacao`; situação nova `SemJornada` (sem contador no resumo). Ordem em
+  `ClassificacaoDiaPonto.Classificar`: observação traduzida (fora Ignorar) → `Ocorrencia`, mesmo com batidas e qualquer
+  tipo → observação ou Carga sem tradução → `OcorrenciaNaoReconhecida` → Carga em texto traduzida para tipo de
+  ocorrência → `Ocorrencia` → com batida `Trabalhado` ("Folga Escala" e parciais também), `BatidaIncompleta` só com
+  entrada aberta (`EntradaAberta`: ímpar ou a última preenchida é entrada) até a `dataCorte` → sem batida: Carga Folga
+  ou 0:00 → `Folga`; Carga vazia (ou Ignorar) → `SemJornada`; em horas → `SemBatida`/`Futuro`. Ignorar = célula vazia.
+  Não reconhecidas (importação e GET) = TODO texto de Carga ou Observações sem tradução (`TextosSemTraducao`), qualquer
+  que seja a situação. O PUT recalcula os dias com Carga em texto OU observação. Seed = `TraducaoOcorrenciaPonto.Seed`
+  (11 textos), só em contrato SEM nenhuma tradução: produção já tem "Folga Escala" e não recebe os novos pelo seed.
+  Testes: `ClassificacaoDiaPontoTests`, `PontoTraducoesApiTests` (2078-12, CPF `820030002`).
 
 ## Pendências (etapa 3a, passo 5)
 

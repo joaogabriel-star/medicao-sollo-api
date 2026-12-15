@@ -139,9 +139,9 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
     }
 
     /// <summary>
-    /// A tabela de traduções do contrato (ordenada pelo texto normalizado) e os textos da <c>Carga</c> dos dias que estão
-    /// como <c>OcorrenciaNaoReconhecida</c>: do mês, ou de todos os meses importados sem <c>mes</c> (docs/04 4-D,
-    /// formato de 14/12). Mês sem importação: <c>naoReconhecidas</c> vazia. Ordem: 400 (mes inválido) → 422 (mais de um
+    /// A tabela de traduções do contrato (ordenada pelo texto normalizado) e os textos da <c>Carga</c> e das
+    /// <c>Observações</c> que ela não traduz (4-D bis, regra 3): do mês, ou de todos os meses importados sem <c>mes</c>
+    /// (docs/04 4-D, formato de 14/12). Mês sem importação: <c>naoReconhecidas</c> vazia. Ordem: 400 (mes inválido) → 422 (mais de um
     /// contrato).
     /// </summary>
     [HttpGet("api/v1/ponto/traducoes")]
@@ -170,13 +170,15 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
         }
 
         var traducoes = await db.TraducoesOcorrenciaPonto.AsNoTracking().Where(t => t.ContratoId == contratoId).ToListAsync(ct);
-        var textos = await db.DiasPontoExcel.AsNoTracking()
+        var dias = await db.DiasPontoExcel.AsNoTracking()
             .Where(d => d.ContratoId == contratoId && d.Data >= inicio && d.Data <= fim
-                && d.Situacao == SituacaoDiaPonto.OcorrenciaNaoReconhecida)
+                && (d.CargaTexto != null || d.Observacao != null))
             .OrderBy(d => d.Data) // o texto mostrado é o primeiro visto: ordem estável
             .ThenBy(d => d.ColaboradorId)
-            .Select(d => d.CargaTexto)
+            .Select(d => new { d.CargaTexto, d.Observacao })
             .ToListAsync(ct);
+        var indice = ClassificacaoDiaPonto.Indice(traducoes);
+        var textos = dias.SelectMany(d => ClassificacaoDiaPonto.TextosSemTraducao(d.CargaTexto, d.Observacao, indice));
 
         return Ok(new TraducoesPontoDto(
             ParaDto(traducoes),
@@ -185,7 +187,7 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
 
     /// <summary>
     /// Substitui a lista inteira (corpo: array puro de <c>{ texto, tipo }</c>; vazio apaga tudo) e recalcula a
-    /// <c>situacao</c> dos dias já importados do contrato que têm <c>Carga</c> em texto (os outros não dependem da
+    /// <c>situacao</c> dos dias já importados do contrato que têm <c>Carga</c> em texto ou <c>Observações</c> (os outros não dependem da
     /// tabela). 204 (docs/04 4-D, formato de 14/12). Log só com contagens. Ordem: 400 (item nulo, texto vazio ou longo,
     /// tipo ausente ou inválido, texto repetido depois de normalizar, mais de <see cref="MaximoTraducoes"/> itens) → 422
     /// (mais de um contrato) → 409 (outro PUT ao mesmo tempo).
@@ -376,8 +378,8 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
     }
 
     /// <summary>
-    /// Reclassifica (sem gravar) os dias do contrato com <c>Carga</c> em texto, cada um com a <c>dataCorte</c> da
-    /// importação que o gravou. Devolve quantos mudaram.
+    /// Reclassifica (sem gravar) os dias do contrato com <c>Carga</c> em texto ou com <c>Observações</c> (os únicos que
+    /// dependem da tabela, 4-D bis regra 3), cada um com a <c>dataCorte</c> da importação que o gravou. Devolve quantos mudaram.
     /// </summary>
     private async Task<int> ReclassificarDiasAsync(
         Guid contratoId, IReadOnlyDictionary<string, TipoTraducaoPonto> indice, CancellationToken ct)
@@ -386,7 +388,9 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
             .Where(i => i.ContratoId == contratoId)
             .Select(i => new { i.Id, i.DataCorte })
             .ToDictionaryAsync(i => i.Id, i => i.DataCorte, ct);
-        var dias = await db.DiasPontoExcel.Where(d => d.ContratoId == contratoId && d.CargaTexto != null).ToListAsync(ct);
+        var dias = await db.DiasPontoExcel
+            .Where(d => d.ContratoId == contratoId && (d.CargaTexto != null || d.Observacao != null))
+            .ToListAsync(ct);
 
         var alterados = 0;
         foreach (var dia in dias)

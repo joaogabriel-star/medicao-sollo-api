@@ -166,6 +166,28 @@ public class ImportacaoPontoExcelTests
     }
 
     [Fact]
+    public void Nao_reconhecidas_incluem_as_observacoes_sem_traducao_qualquer_que_seja_a_situacao()
+    {
+        var traducoes = TraducaoOcorrenciaPonto.Seed.ToDictionary(s => ClassificacaoDiaPonto.ChaveTexto(s.Texto), s => s.Tipo);
+        LinhaPontoExcel[] linhas =
+        [
+            L(2, "0123", null, D(2)) with { Observacao = "FALTA" },                                  // traduzida
+            L(3, "0123", null, D(3)) with { Observacao = "Observacao Ficticia" },                    // sem tradução
+            L(4, "0123", null, D(4), null, null) with { Observacao = " observação  fictícia " },     // a mesma, normalizada
+            L(5, "0123", null, D(5), cargaTexto: "Carga Ficticia") with { Observacao = "FALTA" },    // Carga sem tradução
+        ];
+
+        var r = ImportacaoPontoExcel.Aplicar(linhas, Todos, Marco, traducoes);
+
+        r.NaoReconhecidas.ShouldBe([new TextoCargaContado("Observacao Ficticia", 2), new TextoCargaContado("Carga Ficticia", 1)]);
+        r.Dias.Select(d => d.Situacao).ShouldBe(
+        [
+            SituacaoDiaPonto.Ocorrencia, SituacaoDiaPonto.OcorrenciaNaoReconhecida,
+            SituacaoDiaPonto.OcorrenciaNaoReconhecida, SituacaoDiaPonto.Ocorrencia,
+        ]);
+    }
+
+    [Fact]
     public void Situacao_usa_a_data_corte_do_proprio_arquivo()
     {
         var r = ImportacaoPontoExcel.Aplicar(
