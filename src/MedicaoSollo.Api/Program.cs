@@ -31,7 +31,8 @@ var comandoSeed = args.Contains("seed", StringComparer.OrdinalIgnoreCase);
 var comandoRedefinirSenha = args.Contains(ComandoRedefinirSenha.Nome, StringComparer.OrdinalIgnoreCase);
 var comandoExportar = args.Contains(ComandoCopiaDados.NomeExportar, StringComparer.OrdinalIgnoreCase);
 var comandoImportar = args.Contains(ComandoCopiaDados.NomeImportar, StringComparer.OrdinalIgnoreCase);
-var comandoLocal = comandoSeed || comandoRedefinirSenha || comandoExportar || comandoImportar;
+var comandoVerificarPonto = args.Contains(ComandoVerificarPonto.Nome, StringComparer.OrdinalIgnoreCase);
+var comandoLocal = comandoSeed || comandoRedefinirSenha || comandoExportar || comandoImportar || comandoVerificarPonto;
 if (producao && comandoLocal)
 {
     AmbienteProducao.AdicionarSegredosDoSeed(builder.Configuration);
@@ -125,6 +126,15 @@ if (comandoImportar)
 {
     var pasta = ComandoCopiaDados.ArgumentoDepois(args, ComandoCopiaDados.NomeImportar);
     Environment.ExitCode = await ComandoCopiaDados.ImportarAsync(app.Services, pasta, producao) ? 0 : 1;
+    return;
+}
+
+// ---- Modo "verificar-ponto" (4-D bis, passo 3): conferência do Excel do ponto, só leitura, só contagens ----
+// Dev: dotnet run --project src/MedicaoSollo.Api -- verificar-ponto <arquivo.xlsx> [AAAA-MM] [--traducoes-padrao]
+// Producao (só leitura): dotnet run --project src/MedicaoSollo.Api --launch-profile Producao -- verificar-ponto <arquivo.xlsx>
+if (comandoVerificarPonto)
+{
+    Environment.ExitCode = await ComandoVerificarPonto.ExecutarAsync(app.Services, args, Console.Out, Console.Error);
     return;
 }
 

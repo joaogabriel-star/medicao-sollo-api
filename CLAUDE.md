@@ -482,6 +482,14 @@ tests/MedicaoSollo.Tests/
   que seja a situação. O PUT recalcula os dias com Carga em texto OU observação. Seed = `TraducaoOcorrenciaPonto.Seed`
   (11 textos), só em contrato SEM nenhuma tradução: produção já tem "Folga Escala" e não recebe os novos pelo seed.
   Testes: `ClassificacaoDiaPontoTests`, `PontoTraducoesApiTests` (2078-12, CPF `820030002`).
+  Passo 3: `-- verificar-ponto <arquivo.xlsx> [AAAA-MM] [--traducoes-padrao] [--mostrar-textos]`
+  (`Api/ComandosLocais/ComandoVerificarPonto.cs` + `Importacao/PontoExcel/VerificacaoPonto.cs`). SÓ LEITURA: mesmo leitor
+  e mesma regra da rota; colaboradores e traduções do contrato do seed lidos numa transação `READ ONLY` (o Postgres recusa
+  escrita); nada é gravado. Saída só com contagens (linhas, colaboradores, vinculados, não vinculados, situações,
+  rejeições, não reconhecidas como tamanho + quantidade; o texto só com `--mostrar-textos`). Sem mês, o mais frequente do
+  arquivo. `--traducoes-padrao` usa o seed no lugar da tabela. Caminho ABSOLUTO (o `dotnet run` roda na pasta do projeto).
+  Com `--launch-profile Producao`, lê o banco de produção (cofre do seed). Testes: `VerificacaoPontoTests` (puros),
+  `VerificarPontoApiTests` (confere que nenhuma contagem do banco muda; CPF `820060001`).
 
 ## Pendências (etapa 3a, passo 5)
 
