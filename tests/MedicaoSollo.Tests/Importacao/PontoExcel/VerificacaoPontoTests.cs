@@ -31,7 +31,7 @@ public class VerificacaoPontoTests
     private static object?[] Trabalhado(string nome, object matricula, string data) =>
         PlanilhaPonto.Dia(nome, matricula, data, e1: "08:00", s1: "12:00", e2: "13:00", s2: "17:00");
 
-    /// <summary>16 linhas: 13 da Zuleica (9 aceitas e uma de cada rejeição), 2 de quem não vincula e 1 do Xavier.</summary>
+    /// <summary>17 linhas: 14 da Zuleica (10 aceitas e uma de cada rejeição), 2 de quem não vincula e 1 do Xavier.</summary>
     private static IReadOnlyList<LinhaPontoExcel> Linhas()
     {
         var xlsx = PlanilhaPonto.Gerar(
@@ -44,6 +44,7 @@ public class VerificacaoPontoTests
             PlanilhaPonto.Dia(Zuleica, 12345, D(5), e1: "08:00*", s1: "12:00", e2: "13:00", s2: "17:00"),
             PlanilhaPonto.Dia(Zuleica, 12345, D(6), carga: "''"),                              // sem jornada
             PlanilhaPonto.Dia(Zuleica, 12345, D(7), carga: "Folga Escala"),
+            PlanilhaPonto.Dia(Zuleica, 12345, D(9), carga: "00:00"),                           // Folga por Carga 0:00
             Trabalhado(Zuleica, 12345, D(10)),                                                  // corte
             PlanilhaPonto.Dia(Zuleica, 12345, D(11)),                                           // futuro
             Trabalhado(Zuleica, 12345, D(1, 12)),                                               // DATA_FORA_DO_MES
@@ -70,11 +71,12 @@ public class VerificacaoPontoTests
         var r = Relatorio(Linhas());
 
         (r.Mes, r.LinhasLidas, r.Colaboradores, r.Vinculados, r.NaoVinculados, r.LinhasNaoVinculadas)
-            .ShouldBe(("2078-11", 16, 3, 2, 1, 2));
-        (r.DiasAceitos, r.DataCorte, r.DiasComBatidaEditada).ShouldBe((10, (DateOnly?)new DateOnly(2078, 11, 10), 1));
+            .ShouldBe(("2078-11", 17, 3, 2, 1, 2));
+        (r.DiasAceitos, r.DataCorte, r.DiasComBatidaEditada, r.FolgasPorCargaZero)
+            .ShouldBe((11, (DateOnly?)new DateOnly(2078, 11, 10), 1, 1));
         r.Situacoes.ShouldBe(
         [
-            (SituacaoDiaPonto.Trabalhado, 4), (SituacaoDiaPonto.BatidaIncompleta, 0), (SituacaoDiaPonto.Folga, 1),
+            (SituacaoDiaPonto.Trabalhado, 4), (SituacaoDiaPonto.BatidaIncompleta, 0), (SituacaoDiaPonto.Folga, 2),
             (SituacaoDiaPonto.Ocorrencia, 1), (SituacaoDiaPonto.OcorrenciaNaoReconhecida, 1), (SituacaoDiaPonto.SemBatida, 1),
             (SituacaoDiaPonto.Futuro, 1), (SituacaoDiaPonto.SemJornada, 1),
         ]);
@@ -92,7 +94,8 @@ public class VerificacaoPontoTests
         var r = Relatorio(Linhas());
 
         var semTextos = string.Join('\n', VerificacaoPonto.Linhas(r, "seed da 4-D bis", 11, mostrarTextos: false));
-        semTextos.ShouldContain("Linhas lidas: 16");
+        semTextos.ShouldContain("Linhas lidas: 17");
+        semTextos.ShouldContain("Folga por Carga 0:00 (sem batida, já contada em Folga): 1");
         semTextos.ShouldContain("Não vinculados: 1 (2 linhas)");
         semTextos.ShouldContain("  SemJornada: 1");
         semTextos.ShouldContain("  DIA_REPETIDO: 1");

@@ -220,7 +220,7 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
             await TravarContratoAsync(contratoId, ct);
             await db.TraducoesOcorrenciaPonto.Where(t => t.ContratoId == contratoId).ExecuteDeleteAsync(ct);
             db.TraducoesOcorrenciaPonto.AddRange(novas);
-            reclassificados = await ReclassificarDiasAsync(contratoId, ClassificacaoDiaPonto.Indice(novas), ct);
+            reclassificados = await ReclassificacaoPonto.ReclassificarAsync(db, contratoId, ClassificacaoDiaPonto.Indice(novas), ct);
             try
             {
                 await db.SaveChangesAsync(ct);
@@ -367,6 +367,8 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
             ConsultaPontoExcel.Hora(d.Saida1),
             ConsultaPontoExcel.Hora(d.Entrada2),
             ConsultaPontoExcel.Hora(d.Saida2),
+            ConsultaPontoExcel.Hora(d.Entrada3),
+            ConsultaPontoExcel.Hora(d.Saida3),
             d.CargaMinutos,
             d.CargaTexto,
             d.NormaisMinutos ?? 0,
@@ -375,35 +377,6 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
             d.Observacao,
             d.Situacao,
             d.BatidaEditada)).ToList());
-    }
-
-    /// <summary>
-    /// Reclassifica (sem gravar) os dias do contrato com <c>Carga</c> em texto ou com <c>Observações</c> (os únicos que
-    /// dependem da tabela, 4-D bis regra 3), cada um com a <c>dataCorte</c> da importação que o gravou. Devolve quantos mudaram.
-    /// </summary>
-    private async Task<int> ReclassificarDiasAsync(
-        Guid contratoId, IReadOnlyDictionary<string, TipoTraducaoPonto> indice, CancellationToken ct)
-    {
-        var cortes = await db.ImportacoesPonto.AsNoTracking()
-            .Where(i => i.ContratoId == contratoId)
-            .Select(i => new { i.Id, i.DataCorte })
-            .ToDictionaryAsync(i => i.Id, i => i.DataCorte, ct);
-        var dias = await db.DiasPontoExcel
-            .Where(d => d.ContratoId == contratoId && (d.CargaTexto != null || d.Observacao != null))
-            .ToListAsync(ct);
-
-        var alterados = 0;
-        foreach (var dia in dias)
-        {
-            var situacao = ClassificacaoDiaPonto.Classificar(dia.ParaDados(), cortes[dia.ImportacaoId], indice);
-            if (situacao != dia.Situacao)
-            {
-                dia.DefinirSituacao(situacao);
-                alterados++;
-            }
-        }
-
-        return alterados;
     }
 
     /// <summary>As mensagens citam só a posição do item, nunca o texto.</summary>

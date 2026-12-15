@@ -184,4 +184,25 @@ public class ClassificacaoDiaPontoTests
         seed.ShouldContain(("FALTA", TipoTraducaoPonto.Falta));
         seed.ShouldAllBe(s => s.Texto.Length <= TraducaoOcorrenciaPonto.TamanhoMaximoTexto);
     }
+
+    [Fact]
+    public void Seed_completa_so_a_lista_vazia_ou_exatamente_a_do_seed_antigo()
+    {
+        var contrato = Guid.NewGuid();
+        TraducaoOcorrenciaPonto T(string texto, TipoTraducaoPonto tipo) => new(contrato, texto, tipo);
+
+        TraducaoOcorrenciaPonto.FaltandoNoSeed([]).ShouldBe(TraducaoOcorrenciaPonto.Seed);
+
+        // Exatamente o seed antigo (escrito de outro jeito conta, pela chave): ganha os 10 que faltam.
+        var completar = TraducaoOcorrenciaPonto.FaltandoNoSeed([T("  folga  ESCALA ", TipoTraducaoPonto.Folga)]);
+        completar.Count.ShouldBe(10);
+        completar.ShouldNotContain(s => s.Texto == TraducaoOcorrenciaPonto.TextoSeed);
+        completar.ShouldContain(("FALTA", TipoTraducaoPonto.Falta));
+
+        // Qualquer outra lista é do Admin: nada.
+        TraducaoOcorrenciaPonto.FaltandoNoSeed([T("Folga Escala", TipoTraducaoPonto.Outro)]).ShouldBeEmpty();
+        TraducaoOcorrenciaPonto.FaltandoNoSeed([T("Outro Texto", TipoTraducaoPonto.Folga)]).ShouldBeEmpty();
+        TraducaoOcorrenciaPonto.FaltandoNoSeed([T("Folga Escala", TipoTraducaoPonto.Folga), T("FALTA", TipoTraducaoPonto.Falta)])
+            .ShouldBeEmpty();
+    }
 }

@@ -469,7 +469,7 @@ tests/MedicaoSollo.Tests/
   vazio e o texto `''` = célula vazia (`LeitorPontoExcel.TextoDe`); `hh:mm*` vale a hora e `*` sozinho vale vazio, os
   dois ligam `DiaPontoExcel.BatidaEditada` (nunca `HORA_INVALIDA` por causa do `*`; `SepararMarcaEditada`); matrícula
   com menos de 3 caracteres (`0`, `1`) não vincula, só o nome (`ImportacaoPontoExcel.VinculaPelaMatricula`); `Jornada`
-  por dia. `DiaPontoExcelDto.batidaEditada` (regra 9); o terceiro par não sai no DTO. Teste de integração em 2078-11
+  por dia. `DiaPontoExcelDto.batidaEditada` (regra 9); `entrada3`/`saida3` no DTO como "HH:mm" ou null (item 12, 15/12). Teste de integração em 2078-11
   (CPFs `82005000k`).
   Passo 2 (situação, substitui a ordem do passo 2 da M3-a): a tabela vale para `Carga` E `Observações`; tipos novos
   `Comparecimento` e `Compensacao`; situação nova `SemJornada` (sem contador no resumo). Ordem em
@@ -479,14 +479,16 @@ tests/MedicaoSollo.Tests/
   entrada aberta (`EntradaAberta`: ímpar ou a última preenchida é entrada) até a `dataCorte` → sem batida: Carga Folga
   ou 0:00 → `Folga`; Carga vazia (ou Ignorar) → `SemJornada`; em horas → `SemBatida`/`Futuro`. Ignorar = célula vazia.
   Não reconhecidas (importação e GET) = TODO texto de Carga ou Observações sem tradução (`TextosSemTraducao`), qualquer
-  que seja a situação. O PUT recalcula os dias com Carga em texto OU observação. Seed = `TraducaoOcorrenciaPonto.Seed`
-  (11 textos), só em contrato SEM nenhuma tradução: produção já tem "Folga Escala" e não recebe os novos pelo seed.
+  que seja a situação. O PUT recalcula os dias com Carga em texto OU observação (`ReclassificacaoPonto`, também usado pelo seed).
+  Seed = `TraducaoOcorrenciaPonto.Seed` (11 textos) via `FaltandoNoSeed` (15/12): lista vazia recebe tudo; lista
+  EXATAMENTE igual à do seed antigo (só "Folga Escala" → Folga, como a produção ficou na M3-a) recebe os 10 que faltam
+  e os dias são recalculados; qualquer outra lista é do Admin e não é tocada. O tipo da ocorrência fica para a M3-b.
   Testes: `ClassificacaoDiaPontoTests`, `PontoTraducoesApiTests` (2078-12, CPF `820030002`).
   Passo 3: `-- verificar-ponto <arquivo.xlsx> [AAAA-MM] [--traducoes-padrao] [--mostrar-textos]`
   (`Api/ComandosLocais/ComandoVerificarPonto.cs` + `Importacao/PontoExcel/VerificacaoPonto.cs`). SÓ LEITURA: mesmo leitor
   e mesma regra da rota; colaboradores e traduções do contrato do seed lidos numa transação `READ ONLY` (o Postgres recusa
   escrita); nada é gravado. Saída só com contagens (linhas, colaboradores, vinculados, não vinculados, situações,
-  rejeições, não reconhecidas como tamanho + quantidade; o texto só com `--mostrar-textos`). Sem mês, o mais frequente do
+  "Folga por Carga 0:00" (Carga 0:00 = Folga, mantida em 15/12), rejeições, não reconhecidas como tamanho + quantidade; o texto só com `--mostrar-textos`). Sem mês, o mais frequente do
   arquivo. `--traducoes-padrao` usa o seed no lugar da tabela. Caminho ABSOLUTO (o `dotnet run` roda na pasta do projeto).
   Com `--launch-profile Producao`, lê o banco de produção (cofre do seed). Testes: `VerificacaoPontoTests` (puros),
   `VerificarPontoApiTests` (confere que nenhuma contagem do banco muda; CPF `820060001`).

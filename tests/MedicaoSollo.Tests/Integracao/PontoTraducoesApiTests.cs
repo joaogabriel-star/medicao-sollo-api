@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using MedicaoSollo.Api.Dtos;
 using MedicaoSollo.Domain.PontoExcel;
+using MedicaoSollo.Infrastructure;
 using MedicaoSollo.Tests.Importacao.PontoExcel;
 using Microsoft.EntityFrameworkCore;
 
@@ -225,6 +226,56 @@ public sealed class PontoTraducoesApiTests(ApiFixture fixture)
         }
 
         (await SituacoesAsync())[7].ShouldBe(SituacaoDiaPonto.OcorrenciaNaoReconhecida);
+    }
+
+    /// <summary>
+    /// Seed que completa (aprovado em 15/12), em 2078-01: com a lista exatamente igual à do seed antigo (como a produção
+    /// ficou na M3-a), o seed grava os 10 textos que faltam e recalcula os dias já importados; com uma lista do Admin,
+    /// não toca em nada.
+    /// </summary>
+    [FactSkipSemBanco]
+    public async Task Seed_completa_a_lista_antiga_e_recalcula_os_dias_mas_nao_toca_lista_do_admin()
+    {
+        using var preposta = await fixture.CriarClienteAutenticadoAsync("preposta@teste.local");
+        using var gestor = await fixture.CriarClienteAutenticadoAsync("gestor@teste.local");
+        const string nome = "Hugo M3A Bis Teste";
+        var hugo = await ColaboradorAsync(preposta, nome, 3, 3, "M3A-0303");
+        var original = (await TraducoesAsync(gestor, "2078-01")).Traducoes;
+        var antiga = new List<TraducaoPontoDto> { new("Folga Escala", TipoTraducaoPonto.Folga) };
+
+        async Task<SituacaoDiaPonto> SituacaoAsync() => await fixture.NoBancoAsync(db => db.DiasPontoExcel.AsNoTracking()
+            .Where(d => d.ColaboradorId == hugo).Select(d => d.Situacao).SingleAsync());
+
+        try
+        {
+            (await gestor.PutAsJsonAsync(RotaTraducoes, antiga, ApiFixture.Json)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+            (await preposta.PostAsync(RotaImportar, Form(PlanilhaPonto.Gerar(
+            [
+                PlanilhaPonto.Dia(nome, "M3A-0303", "04/01/2078", obs: "FALTA"),
+            ]), "2078-01"))).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await SituacaoAsync()).ShouldBe(SituacaoDiaPonto.OcorrenciaNaoReconhecida);
+
+            await InicializacaoBanco.AplicarMigrationsESeedAsync(fixture.Fabrica.Services, ApiFixture.SenhaSeed);
+
+            var completada = (await TraducoesAsync(gestor, "2078-01")).Traducoes;
+            completada.Count.ShouldBe(TraducaoOcorrenciaPonto.Seed.Count);
+            foreach (var (texto, tipo) in TraducaoOcorrenciaPonto.Seed)
+            {
+                completada.ShouldContain(new TraducaoPontoDto(texto, tipo));
+            }
+
+            (await SituacaoAsync()).ShouldBe(SituacaoDiaPonto.Ocorrencia);
+
+            // Lista do Admin (não é a antiga): o seed não toca.
+            var doAdmin = new List<TraducaoPontoDto> { new("Folga Escala", TipoTraducaoPonto.Folga), new("Texto Do Admin M3A", TipoTraducaoPonto.Outro) };
+            (await gestor.PutAsJsonAsync(RotaTraducoes, doAdmin, ApiFixture.Json)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+            await InicializacaoBanco.AplicarMigrationsESeedAsync(fixture.Fabrica.Services, ApiFixture.SenhaSeed);
+            (await TraducoesAsync(gestor, "2078-01")).Traducoes.ShouldBe(doAdmin);
+        }
+        finally
+        {
+            await RestaurarAsync(gestor, original);
+        }
     }
 
     [FactSkipSemBanco]

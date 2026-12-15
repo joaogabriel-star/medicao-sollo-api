@@ -73,8 +73,8 @@ public sealed record ResumoPontoColaboradorDto(
 /// <c>saldoMinutos</c> e <c>totalExtraMinutos</c> são números no contrato: célula vazia sai 0. <c>cargaMinutos</c> fica
 /// null quando a <c>Carga</c> é texto (<c>cargaTexto</c>) ou vazia. <c>diaSemana</c> é calculado pela data (DOM a SAB).
 /// Em C# leva "Excel" no nome para não colidir com o <see cref="DiaPontoDto"/> do cartão em PDF (T06); no JSON não muda nada.
-/// <c>batidaEditada</c> (4-D bis, regra 9): alguma hora do dia veio com <c>*</c>. O terceiro par (<c>Entrada3</c>,
-/// <c>Saída3</c>) é guardado mas não sai no DTO (o contrato não o lista).
+/// <c>batidaEditada</c> (4-D bis, regra 9): alguma hora do dia veio com <c>*</c>. <c>entrada3</c> e <c>saida3</c>
+/// (4-D bis, item 12, 15/12): o terceiro par, "HH:mm" ou null, como os outros.
 /// </summary>
 public sealed record DiaPontoExcelDto(
     DateOnly Data,
@@ -85,6 +85,8 @@ public sealed record DiaPontoExcelDto(
     string? Saida1,
     string? Entrada2,
     string? Saida2,
+    string? Entrada3,
+    string? Saida3,
     int? CargaMinutos,
     string? CargaTexto,
     int NormaisMinutos,

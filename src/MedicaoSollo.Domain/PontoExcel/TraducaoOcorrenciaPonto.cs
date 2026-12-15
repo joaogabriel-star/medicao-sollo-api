@@ -15,8 +15,8 @@ public sealed class TraducaoOcorrenciaPonto : EntidadeBase
     public const string TextoSeed = "Folga Escala";
 
     /// <summary>
-    /// docs/04 4-D bis, regra 5: o seed inicial, com os textos exatos do arquivo real (sem dado pessoal). Só entra em
-    /// contrato sem nenhuma tradução.
+    /// docs/04 4-D bis, regra 5: o seed inicial, com os textos exatos do arquivo real (sem dado pessoal). Quando entra:
+    /// <see cref="FaltandoNoSeed"/>.
     /// </summary>
     public static readonly IReadOnlyList<(string Texto, TipoTraducaoPonto Tipo)> Seed =
     [
@@ -32,6 +32,27 @@ public sealed class TraducaoOcorrenciaPonto : EntidadeBase
         ("FERIADO - DIA DA CONSCIÊNCIA NEGRA", TipoTraducaoPonto.Feriado),
         ("FALTA", TipoTraducaoPonto.Falta),
     ];
+
+    /// <summary>
+    /// 4-D bis (aprovado em 15/12): o que o seed grava num contrato. Sem nenhuma tradução: o <see cref="Seed"/> inteiro.
+    /// Com a lista EXATAMENTE igual à do seed antigo (só "Folga Escala" → Folga, a da M3-a): os textos do seed que
+    /// faltam. Qualquer outra lista é do Admin e não é tocada (vazio).
+    /// </summary>
+    public static IReadOnlyList<(string Texto, TipoTraducaoPonto Tipo)> FaltandoNoSeed(IReadOnlyCollection<TraducaoOcorrenciaPonto> existentes)
+    {
+        if (existentes.Count == 0)
+        {
+            return Seed;
+        }
+
+        var chaveAntiga = ClassificacaoDiaPonto.ChaveTexto(TextoSeed);
+        if (existentes.Count != 1 || existentes.Single() is not { Tipo: TipoTraducaoPonto.Folga } unica || unica.Chave != chaveAntiga)
+        {
+            return [];
+        }
+
+        return Seed.Where(s => ClassificacaoDiaPonto.ChaveTexto(s.Texto) != chaveAntiga).ToList();
+    }
 
     private TraducaoOcorrenciaPonto()
     {

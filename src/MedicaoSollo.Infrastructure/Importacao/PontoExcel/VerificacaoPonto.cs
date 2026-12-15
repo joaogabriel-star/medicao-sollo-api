@@ -19,6 +19,7 @@ public sealed record RelatorioVerificacaoPonto(
     int DiasAceitos,
     DateOnly? DataCorte,
     int DiasComBatidaEditada,
+    int FolgasPorCargaZero,
     IReadOnlyList<(SituacaoDiaPonto Situacao, int Quantidade)> Situacoes,
     IReadOnlyList<(string Motivo, int Quantidade)> Rejeicoes,
     IReadOnlyList<TextoCargaContado> NaoReconhecidas);
@@ -103,6 +104,7 @@ public static class VerificacaoPonto
             resultado.Dias.Count,
             resultado.DataCorte,
             resultado.Dias.Count(d => d.Dados.BatidaEditada),
+            resultado.Dias.Count(d => d.Situacao == SituacaoDiaPonto.Folga && d.Dados.CargaMinutos == 0),
             Enum.GetValues<SituacaoDiaPonto>().Select(s => (s, porSituacao.GetValueOrDefault(s))).ToList(),
             Motivos.Select(m => (m, porMotivo.GetValueOrDefault(m)))
                 .Concat(porMotivo.Where(p => !Motivos.Contains(p.Key)).Select(p => (p.Key, p.Value)))
@@ -130,6 +132,7 @@ public static class VerificacaoPonto
             "Situação dos dias aceitos:",
         };
         saida.AddRange(r.Situacoes.Select(s => $"  {s.Situacao}: {s.Quantidade}"));
+        saida.Add($"Folga por Carga 0:00 (sem batida, já contada em Folga): {r.FolgasPorCargaZero}");
         saida.Add($"Rejeições ({r.Rejeicoes.Sum(x => x.Quantidade)}):");
         saida.AddRange(r.Rejeicoes.Select(x => $"  {x.Motivo}: {x.Quantidade}"));
         saida.Add($"Ocorrências não reconhecidas: {r.NaoReconhecidas.Count} textos distintos, {r.NaoReconhecidas.Sum(t => t.Quantidade)} ocorrências");

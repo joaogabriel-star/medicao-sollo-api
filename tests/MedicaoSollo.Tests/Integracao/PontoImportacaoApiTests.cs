@@ -196,6 +196,11 @@ public sealed class PontoImportacaoApiTests(ApiFixture fixture)
         // O dia sai com a marca de batida editada.
         var dto2 = (await preposta.GetFromJsonAsync<List<DiaPontoExcelDto>>($"/api/v1/ponto?mes=2078-11&colaboradorId={lia}", ApiFixture.Json))!;
         dto2.Select(d => d.BatidaEditada).ShouldBe([true, false]);
+        dto2.ShouldAllBe(d => d.Entrada3 == null && d.Saida3 == null); // '' = vazio
+
+        // O terceiro par sai como "HH:mm" (4-D bis, item 12).
+        var daMel = (await preposta.GetFromJsonAsync<List<DiaPontoExcelDto>>($"/api/v1/ponto?mes=2078-11&colaboradorId={mel}", ApiFixture.Json))!;
+        (daMel.ShouldHaveSingleItem().Entrada3, daMel[0].Saida3).ShouldBe(("18:00", "19:00"));
     }
 
     [FactSkipSemBanco]

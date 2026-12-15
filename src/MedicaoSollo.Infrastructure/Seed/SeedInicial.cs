@@ -2,6 +2,7 @@ using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Contratos;
 using MedicaoSollo.Domain.PontoExcel;
 using MedicaoSollo.Domain.Usuarios;
+using MedicaoSollo.Infrastructure.Importacao.PontoExcel;
 using MedicaoSollo.Infrastructure.Persistencia;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -138,21 +139,28 @@ public sealed class SeedInicial(
     }
 
     /// <summary>
-    /// docs/04 4-D bis, regra 5: seed da tabela de traduções do ponto (<see cref="TraducaoOcorrenciaPonto.Seed"/>), só
-    /// para contrato SEM nenhuma tradução. Depois disso a lista é do Admin (PUT substitui tudo) e o seed não a toca; se o
-    /// Admin esvaziar a lista inteira, o próximo seed põe o seed de volta.
+    /// docs/04 4-D bis, regra 5 (completar aprovado em 15/12): seed da tabela de traduções do ponto
+    /// (<see cref="TraducaoOcorrenciaPonto.FaltandoNoSeed"/>). Contrato sem nenhuma tradução recebe o seed inteiro; com a
+    /// lista exatamente igual à do seed antigo (só "Folga Escala" → Folga, como a produção ficou na M3-a), recebe os
+    /// textos que faltam. Qualquer outra lista é do Admin (PUT substitui tudo) e o seed não a toca. Quando grava algo,
+    /// recalcula a situação dos dias já importados (o SaveChanges do seed grava tudo junto). O log leva só contagens.
     /// </summary>
     private async Task GarantirTraducoesPontoAsync(Contrato contrato, CancellationToken ct)
     {
-        if (await db.TraducoesOcorrenciaPonto.AnyAsync(t => t.ContratoId == contrato.Id, ct))
+        var existentes = await db.TraducoesOcorrenciaPonto.Where(t => t.ContratoId == contrato.Id).ToListAsync(ct);
+        var faltando = TraducaoOcorrenciaPonto.FaltandoNoSeed(existentes);
+        if (faltando.Count == 0)
         {
             return;
         }
 
-        db.TraducoesOcorrenciaPonto.AddRange(TraducaoOcorrenciaPonto.Seed
-            .Select(s => new TraducaoOcorrenciaPonto(contrato.Id, s.Texto, s.Tipo)));
-        logger.LogInformation("Seed: {Quantidade} traduções iniciais do ponto do contrato {Numero} criadas.",
-            TraducaoOcorrenciaPonto.Seed.Count, contrato.Numero);
+        var novas = faltando.Select(s => new TraducaoOcorrenciaPonto(contrato.Id, s.Texto, s.Tipo)).ToList();
+        db.TraducoesOcorrenciaPonto.AddRange(novas);
+        var reclassificados = await ReclassificacaoPonto.ReclassificarAsync(
+            db, contrato.Id, ClassificacaoDiaPonto.Indice(existentes.Concat(novas)), ct);
+        logger.LogInformation(
+            "Seed: {Quantidade} traduções do ponto do contrato {Numero} criadas ({Existentes} já existiam); {Dias} dias reclassificados.",
+            novas.Count, contrato.Numero, existentes.Count, reclassificados);
     }
 
     private async Task GarantirUsuariosAsync(Contrato contrato, string senhaPadrao, CancellationToken ct)
