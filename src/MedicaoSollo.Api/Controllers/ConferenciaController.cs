@@ -85,16 +85,16 @@ public sealed class ConferenciaController(MedicaoSolloDbContext db, TimeProvider
     /// <summary>
     /// Grava (ou substitui) a decisão do dia, com o <c>resultado</c> do momento. Ordem: 400 (colaboradorId, data, status,
     /// anotação longa, <c>Devolvido</c> sem anotação) → 404 (o dia não aparece na conferência, ou é de outro contrato) →
-    /// 409 (outra decisão do mesmo dia gravada ao mesmo tempo). Devolve o dia atualizado.
+    /// 409 (outra decisão do mesmo dia gravada ao mesmo tempo). 204 (4-E, decisão (h) de 15/12).
     /// </summary>
     [HttpPut("api/v1/conferencia/decisao")]
     [Authorize(Policy = Politicas.PapelAdminOuFiscalizacao)]
     [Auditar("DecisaoConferencia")]
-    [ProducesResponseType<DiaConferenciaDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<DiaConferenciaDto>> Decidir([FromBody] DecisaoConferenciaRequest? corpo, CancellationToken ct)
+    public async Task<IActionResult> Decidir([FromBody] DecisaoConferenciaRequest? corpo, CancellationToken ct)
     {
         var erros = new List<(string, string)>();
         if (corpo?.ColaboradorId is null)
@@ -172,7 +172,7 @@ public sealed class ConferenciaController(MedicaoSolloDbContext db, TimeProvider
             tamanhoAnotacao = anotacao?.Length ?? 0, // só o tamanho, nunca o texto
             nova,
         });
-        return Ok((await ParaDtosAsync([dia with { Decisao = decisao, StatusDecisao = status }], ct)).Single());
+        return NoContent();
     }
 
     private async Task<List<DiaConferenciaDto>> ParaDtosAsync(IReadOnlyList<DiaConferencia> dias, CancellationToken ct)

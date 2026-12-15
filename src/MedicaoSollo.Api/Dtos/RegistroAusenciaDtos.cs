@@ -9,6 +9,9 @@ namespace MedicaoSollo.Api.Dtos;
 /// <param name="Fracao">1 ou 0.5.</param>
 /// <param name="Arquivos">Os documentos (sem o e-mail de dispensa, que vem em <c>cobertura.dispensa</c>).</param>
 /// <param name="RegistradoPor">Nome de quem registrou (como o <c>enviadoPor</c> do ArquivoDto).</param>
+/// <param name="MotivoDevolucao">
+/// 4-E, decisão (f) de 15/12: o motivo da fiscalização enquanto o registro está <c>Devolvido</c>; null nos outros status.
+/// </param>
 public sealed record RegistroAusenciaDto(
     Guid Id,
     ColaboradorRegistroDto Colaborador,
@@ -22,7 +25,8 @@ public sealed record RegistroAusenciaDto(
     StatusRegistroAusencia Status,
     IReadOnlyList<AcaoRegistroAusencia> AcoesPermitidas,
     string RegistradoPor,
-    DateTimeOffset RegistradoEm);
+    DateTimeOffset RegistradoEm,
+    string? MotivoDevolucao);
 
 /// <param name="Matricula">A atual; null se não houver.</param>
 /// <param name="Cargo">O cargo atual do cadastro; null se não houver.</param>

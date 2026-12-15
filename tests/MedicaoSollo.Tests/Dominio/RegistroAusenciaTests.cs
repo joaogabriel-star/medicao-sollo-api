@@ -169,13 +169,26 @@ public class RegistroAusenciaTests
     }
 
     [Theory]
-    [InlineData(StatusRegistroAusencia.Registrado, true, new[] { AcaoRegistroAusencia.Editar, AcaoRegistroAusencia.Excluir })]
-    [InlineData(StatusRegistroAusencia.Devolvido, true, new[] { AcaoRegistroAusencia.Editar })]
-    [InlineData(StatusRegistroAusencia.Confirmado, true, new AcaoRegistroAusencia[0])]
-    [InlineData(StatusRegistroAusencia.Registrado, false, new AcaoRegistroAusencia[0])] // fiscalização só lê
-    public void Acoes_permitidas(StatusRegistroAusencia status, bool podeRegistrar, AcaoRegistroAusencia[] esperadas)
+    // Preposta: registra, não confere.
+    [InlineData(StatusRegistroAusencia.Registrado, true, false, new[] { AcaoRegistroAusencia.Editar, AcaoRegistroAusencia.Excluir })]
+    [InlineData(StatusRegistroAusencia.Devolvido, true, false, new[] { AcaoRegistroAusencia.Editar })]
+    [InlineData(StatusRegistroAusencia.Confirmado, true, false, new AcaoRegistroAusencia[0])]
+    // Fiscalização (4-E, decisão (g)): confere, não registra.
+    [InlineData(StatusRegistroAusencia.Registrado, false, true, new[] { AcaoRegistroAusencia.Confirmar, AcaoRegistroAusencia.Devolver })]
+    [InlineData(StatusRegistroAusencia.Devolvido, false, true, new[] { AcaoRegistroAusencia.Confirmar })]
+    [InlineData(StatusRegistroAusencia.Confirmado, false, true, new AcaoRegistroAusencia[0])]
+    // Admin: as duas coisas.
+    [InlineData(StatusRegistroAusencia.Registrado, true, true, new[]
     {
-        RegrasRegistroAusencia.AcoesPermitidas(status, podeRegistrar).ShouldBe(esperadas);
+        AcaoRegistroAusencia.Editar, AcaoRegistroAusencia.Excluir, AcaoRegistroAusencia.Confirmar, AcaoRegistroAusencia.Devolver,
+    })]
+    [InlineData(StatusRegistroAusencia.Devolvido, true, true, new[] { AcaoRegistroAusencia.Editar, AcaoRegistroAusencia.Confirmar })]
+    [InlineData(StatusRegistroAusencia.Confirmado, true, true, new AcaoRegistroAusencia[0])]
+    // Leitura e Sollo (fora das rotas, mas a regra não dá nada).
+    [InlineData(StatusRegistroAusencia.Registrado, false, false, new AcaoRegistroAusencia[0])]
+    public void Acoes_permitidas(StatusRegistroAusencia status, bool podeRegistrar, bool podeConferir, AcaoRegistroAusencia[] esperadas)
+    {
+        RegrasRegistroAusencia.AcoesPermitidas(status, podeRegistrar, podeConferir).ShouldBe(esperadas);
     }
 
     [Fact]

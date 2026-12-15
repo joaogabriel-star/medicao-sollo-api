@@ -13,7 +13,7 @@ public enum TipoDocumentoAusencia
     Outro,
 }
 
-/// <summary>docs/04 (M1). Na M1 todo registro nasce e fica <see cref="Registrado"/>; confirmar e devolver chegam depois.</summary>
+/// <summary>docs/04 (M1). Nasce <see cref="Registrado"/>; a fiscalização confirma ou devolve (4-E, M3-b).</summary>
 public enum StatusRegistroAusencia
 {
     Registrado,
@@ -21,11 +21,16 @@ public enum StatusRegistroAusencia
     Devolvido,
 }
 
-/// <summary>Códigos do <c>acoesPermitidas</c> do <c>RegistroAusenciaDto</c>.</summary>
+/// <summary>
+/// Códigos do <c>acoesPermitidas</c> do <c>RegistroAusenciaDto</c>. <c>Confirmar</c> e <c>Devolver</c>: 4-E, decisão (g)
+/// de 15/12 (M3-b), para quem confere (Admin e Fiscalização).
+/// </summary>
 public enum AcaoRegistroAusencia
 {
     Editar,
     Excluir,
+    Confirmar,
+    Devolver,
 }
 
 /// <summary>
@@ -323,25 +328,31 @@ public static class RegrasRegistroAusencia
     public static bool PodeExcluir(StatusRegistroAusencia status) => status == StatusRegistroAusencia.Registrado;
 
     /// <summary>
-    /// <c>acoesPermitidas</c>: só quem registra (Admin e Preposta) edita e exclui; a Fiscalização só lê.
-    /// <paramref name="podeRegistrar"/> vem do papel (o domínio não conhece o papel do usuário logado).
+    /// <c>acoesPermitidas</c>, por status e papel: quem registra (Admin e Preposta) edita e exclui; quem confere (Admin e
+    /// Fiscalização, 4-E) confirma e devolve. Os dois flags vêm do papel (o domínio não conhece o usuário logado). Ordem:
+    /// Editar, Excluir, Confirmar, Devolver.
     /// </summary>
-    public static IReadOnlyList<AcaoRegistroAusencia> AcoesPermitidas(StatusRegistroAusencia status, bool podeRegistrar)
+    public static IReadOnlyList<AcaoRegistroAusencia> AcoesPermitidas(StatusRegistroAusencia status, bool podeRegistrar, bool podeConferir = false)
     {
-        if (!podeRegistrar)
-        {
-            return [];
-        }
-
         var acoes = new List<AcaoRegistroAusencia>();
-        if (PodeEditar(status))
+        if (podeRegistrar && PodeEditar(status))
         {
             acoes.Add(AcaoRegistroAusencia.Editar);
         }
 
-        if (PodeExcluir(status))
+        if (podeRegistrar && PodeExcluir(status))
         {
             acoes.Add(AcaoRegistroAusencia.Excluir);
+        }
+
+        if (podeConferir && PodeConfirmar(status))
+        {
+            acoes.Add(AcaoRegistroAusencia.Confirmar);
+        }
+
+        if (podeConferir && PodeDevolver(status))
+        {
+            acoes.Add(AcaoRegistroAusencia.Devolver);
         }
 
         return acoes;

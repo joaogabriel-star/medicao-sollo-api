@@ -369,15 +369,15 @@ public sealed class RegistrosAusenciaController(
 
     /// <summary>
     /// docs/04 4-E (M3-b): a fiscalização confirma o registro (Registrado ou Devolvido → Confirmado). Confirmado não se
-    /// edita nem se exclui. Ordem: 404 → 409 <c>STATUS_INVALIDO</c>.
+    /// edita nem se exclui. Ordem: 404 → 409 <c>STATUS_INVALIDO</c>. 204 (4-E, decisão (h) de 15/12).
     /// </summary>
     [HttpPost("api/v1/registros-ausencia/{registroId:guid}/confirmar")]
     [Authorize(Policy = Politicas.PapelAdminOuFiscalizacao)]
     [Auditar("RegistroAusencia", ParametroId = "registroId")]
-    [ProducesResponseType<RegistroAusenciaDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<RegistroAusenciaDto>> Confirmar(Guid registroId, CancellationToken ct)
+    public async Task<IActionResult> Confirmar(Guid registroId, CancellationToken ct)
     {
         var registro = await CarregarAsync(registroId, ct);
         if (registro is null)
@@ -394,22 +394,22 @@ public sealed class RegistrosAusenciaController(
         registro.Confirmar(UsuarioId, tempo.GetUtcNow());
         await db.SaveChangesAsync(ct);
         AuditarDetalhes(new { acao = "confirmar", statusAnterior = anterior.ToString() });
-        return Ok((await ParaDtosAsync([registro], ct)).Single());
+        return NoContent();
     }
 
     /// <summary>
     /// docs/04 4-E (M3-b): a fiscalização devolve o registro à preposta (Registrado → Devolvido), com o motivo; a correção
     /// (PUT) o volta a Registrado. Ordem: 404 → 409 <c>STATUS_INVALIDO</c> → 400 (motivo vazio ou longo demais). O motivo
-    /// nunca vai para o log (só o tamanho).
+    /// nunca vai para o log (só o tamanho). 204 (4-E, decisão (h) de 15/12); o motivo sai no <c>motivoDevolucao</c>.
     /// </summary>
     [HttpPost("api/v1/registros-ausencia/{registroId:guid}/devolver")]
     [Authorize(Policy = Politicas.PapelAdminOuFiscalizacao)]
     [Auditar("RegistroAusencia", ParametroId = "registroId")]
-    [ProducesResponseType<RegistroAusenciaDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<RegistroAusenciaDto>> Devolver(Guid registroId, [FromBody] DevolverRegistroRequest? corpo, CancellationToken ct)
+    public async Task<IActionResult> Devolver(Guid registroId, [FromBody] DevolverRegistroRequest? corpo, CancellationToken ct)
     {
         var registro = await CarregarAsync(registroId, ct);
         if (registro is null)
@@ -436,7 +436,7 @@ public sealed class RegistrosAusenciaController(
         registro.Devolver(motivo, UsuarioId, tempo.GetUtcNow());
         await db.SaveChangesAsync(ct);
         AuditarDetalhes(new { acao = "devolver", tamanhoMotivo = motivo.Length });
-        return Ok((await ParaDtosAsync([registro], ct)).Single());
+        return NoContent();
     }
 
     /// <summary>Exclusão lógica, só com status Registrado (senão 409 <c>STATUS_INVALIDO</c>). Os arquivos saem junto.</summary>
@@ -775,7 +775,9 @@ public sealed class RegistrosAusenciaController(
             .ToLookup(a => a.RegistroAusenciaId!.Value);
         var usuarioIds = registros.Select(r => r.RegistradoPorId).Distinct().ToList();
         var usuarios = await db.Usuarios.AsNoTracking().Where(u => usuarioIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Nome, ct);
-        var podeRegistrar = Papeis.De(PerfilUsuario) is Papel.Admin or Papel.Preposta;
+        var papel = Papeis.De(PerfilUsuario);
+        var podeRegistrar = papel is Papel.Admin or Papel.Preposta;
+        var podeConferir = papel is Papel.Admin or Papel.Fiscalizacao;
 
         return registros.Select(r =>
         {
@@ -803,9 +805,10 @@ public sealed class RegistrosAusenciaController(
                 cobertura,
                 r.Observacao,
                 r.Status,
-                RegrasRegistroAusencia.AcoesPermitidas(r.Status, podeRegistrar),
+                RegrasRegistroAusencia.AcoesPermitidas(r.Status, podeRegistrar, podeConferir),
                 usuarios.GetValueOrDefault(r.RegistradoPorId, "(usuário removido)"),
-                r.RegistradoEm);
+                r.RegistradoEm,
+                r.Status == StatusRegistroAusencia.Devolvido ? r.MotivoDevolucao : null);
         }).ToList();
     }
 

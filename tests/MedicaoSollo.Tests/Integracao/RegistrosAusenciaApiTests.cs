@@ -113,15 +113,17 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
         dto.Status.ShouldBe(StatusRegistroAusencia.Registrado);
         dto.AcoesPermitidas.ShouldBe([AcaoRegistroAusencia.Editar, AcaoRegistroAusencia.Excluir]);
         dto.RegistradoPor.ShouldBe("Preposta RH (teste)");
+        dto.MotivoDevolucao.ShouldBeNull();
+        json.ShouldContain("\"motivoDevolucao\":null");
 
-        // A lista do mês traz o registro; a fiscalização vê, mas sem ações.
+        // A lista do mês traz o registro; a fiscalização não edita nem exclui, mas confirma e devolve (4-E).
         (await preposta.GetFromJsonAsync<List<RegistroAusenciaDto>>($"{Rota}?mes=2075-01&colaboradorId={colaboradorId}", ApiFixture.Json))!
             .Single().Id.ShouldBe(dto.Id);
         (await preposta.GetFromJsonAsync<List<RegistroAusenciaDto>>($"{Rota}?mes=2075-02&colaboradorId={colaboradorId}", ApiFixture.Json))!
             .ShouldBeEmpty();
         using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
         (await fiscal.GetFromJsonAsync<List<RegistroAusenciaDto>>($"{Rota}?mes=2075-01&colaboradorId={colaboradorId}", ApiFixture.Json))!
-            .Single().AcoesPermitidas.ShouldBeEmpty();
+            .Single().AcoesPermitidas.ShouldBe([AcaoRegistroAusencia.Confirmar, AcaoRegistroAusencia.Devolver]);
 
         // Download: preposta e fiscalização baixam; Leitura e Sollo não.
         var documento = dto.Arquivos[0].Id;

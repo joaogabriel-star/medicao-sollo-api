@@ -176,22 +176,24 @@ public sealed class ConferenciaApiTests(ApiFixture fixture, ITestOutputHelper sa
             .StatusCode.ShouldBe(HttpStatusCode.NotFound); // feriado: SemOcorrencia, fora da conferência
 
         const string anotacaoFicticia = "Anotacao ficticia M3B da fiscalizacao";
+        // 204 (4-E, decisão (h)); o dia decidido se lê na lista.
         var confirmado = await fiscal.PutAsJsonAsync(RotaDecisao, new { colaboradorId = anaId, data = Iso(2), status = "Confirmado", paraOficio = true });
-        confirmado.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var dia2 = (await confirmado.Content.ReadFromJsonAsync<DiaConferenciaDto>(ApiFixture.Json))!;
+        confirmado.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await confirmado.Content.ReadAsStringAsync()).ShouldBeEmpty();
+        var dia2 = (await ConferenciaAsync(fiscal, $"mes=2079-03&colaboradorId={anaId}")).Single(d => d.Data.Day == 2);
         dia2.Decisao.ShouldNotBeNull();
         (dia2.Decisao.Status, dia2.Decisao.ParaOficio, dia2.Decisao.Anotacao).ShouldBe((StatusConferencia.Confirmado, true, (string?)null));
         dia2.Decisao.DecididoPor.ShouldNotBeNullOrWhiteSpace();
         dia2.Decisao.DecididoEm.ShouldNotBeNull();
 
         var devolvido = await fiscal.PutAsJsonAsync(RotaDecisao, new { colaboradorId = anaId, data = Iso(5), status = "Devolvido", anotacao = anotacaoFicticia });
-        devolvido.StatusCode.ShouldBe(HttpStatusCode.OK);
+        devolvido.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
         // Decidir de novo substitui (uma decisão por dia).
         (await fiscal.PutAsJsonAsync(RotaDecisao, new { colaboradorId = anaId, data = Iso(7), status = "Devolvido", anotacao = anotacaoFicticia }))
-            .StatusCode.ShouldBe(HttpStatusCode.OK);
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await fiscal.PutAsJsonAsync(RotaDecisao, new { colaboradorId = anaId, data = Iso(7), status = "Confirmado" }))
-            .StatusCode.ShouldBe(HttpStatusCode.OK);
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await fixture.NoBancoAsync(db => db.DecisoesConferencia.CountAsync(d => d.ColaboradorId == anaId && d.Data == new DateOnly(2079, 3, 7))))
             .ShouldBe(1);
 
@@ -232,12 +234,21 @@ public sealed class ConferenciaApiTests(ApiFixture fixture, ITestOutputHelper sa
         // ---- Confirmar o registro ----
         (await preposta.PostAsync($"{RotaRegistros}/{r5.Id}/confirmar", null)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await fiscal.PostAsync($"{RotaRegistros}/{Guid.NewGuid()}/confirmar", null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        // Antes: a fiscalização vê Confirmar e Devolver; a preposta, Editar e Excluir; o gestor, tudo (4-E, decisão (g)).
+        (await RegistroAsync(fiscal, anaId, r5.Id)).AcoesPermitidas.ShouldBe([AcaoRegistroAusencia.Confirmar, AcaoRegistroAusencia.Devolver]);
+        (await RegistroAsync(preposta, anaId, r5.Id)).AcoesPermitidas.ShouldBe([AcaoRegistroAusencia.Editar, AcaoRegistroAusencia.Excluir]);
+        using (var gestor = await fixture.CriarClienteAutenticadoAsync("gestor@teste.local"))
+        {
+            (await RegistroAsync(gestor, anaId, r5.Id)).AcoesPermitidas.ShouldBe(
+                [AcaoRegistroAusencia.Editar, AcaoRegistroAusencia.Excluir, AcaoRegistroAusencia.Confirmar, AcaoRegistroAusencia.Devolver]);
+        }
+
         var confirmacao = await fiscal.PostAsync($"{RotaRegistros}/{r5.Id}/confirmar", null);
-        confirmacao.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await confirmacao.Content.ReadFromJsonAsync<RegistroAusenciaDto>(ApiFixture.Json))!.Status.ShouldBe(StatusRegistroAusencia.Confirmado);
+        confirmacao.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
         var r5Preposta = await RegistroAsync(preposta, anaId, r5.Id);
         (r5Preposta.Status, r5Preposta.AcoesPermitidas.Count).ShouldBe((StatusRegistroAusencia.Confirmado, 0)); // sem Editar nem Excluir
+        (await RegistroAsync(fiscal, anaId, r5.Id)).AcoesPermitidas.ShouldBeEmpty(); // nem Confirmar nem Devolver
         (await preposta.PutAsync($"{RotaRegistros}/{r5.Id}", FormRegistro(anaId, Iso(5), "Declaracao"))).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await preposta.DeleteAsync($"{RotaRegistros}/{r5.Id}")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await fiscal.PostAsync($"{RotaRegistros}/{r5.Id}/confirmar", null)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
@@ -249,23 +260,29 @@ public sealed class ConferenciaApiTests(ApiFixture fixture, ITestOutputHelper sa
         (await fiscal.PostAsJsonAsync($"{RotaRegistros}/{r1.Id}/devolver", new { motivo = "  " })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await fiscal.PostAsJsonAsync($"{RotaRegistros}/{r1.Id}/devolver", new { motivo = new string('m', 1001) })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var devolucao = await fiscal.PostAsJsonAsync($"{RotaRegistros}/{r1.Id}/devolver", new { motivo = motivoFicticio });
-        devolucao.StatusCode.ShouldBe(HttpStatusCode.OK);
+        devolucao.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await fiscal.PostAsJsonAsync($"{RotaRegistros}/{r1.Id}/devolver", new { motivo = motivoFicticio })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
+        // A preposta vê o motivo (4-E, decisão (f)) e pode corrigir; a fiscalização ainda pode confirmar.
         var r1Devolvido = await RegistroAsync(preposta, anaId, r1.Id);
         r1Devolvido.Status.ShouldBe(StatusRegistroAusencia.Devolvido);
+        r1Devolvido.MotivoDevolucao.ShouldBe(motivoFicticio);
         r1Devolvido.AcoesPermitidas.ShouldBe([AcaoRegistroAusencia.Editar]);
+        (await RegistroAsync(fiscal, anaId, r1.Id)).AcoesPermitidas.ShouldBe([AcaoRegistroAusencia.Confirmar]);
         (await ConferenciaAsync(fiscal, $"mes=2079-03&colaboradorId={anaId}")).First().Registros.Single().Status.ShouldBe(StatusRegistroAusencia.Devolvido);
         (await fixture.NoBancoAsync(db => db.RegistrosAusencia.AsNoTracking().Where(r => r.Id == r1.Id).Select(r => r.MotivoDevolucao).SingleAsync()))
             .ShouldBe(motivoFicticio);
 
         var correcao = await preposta.PutAsync($"{RotaRegistros}/{r1.Id}", FormRegistro(anaId, Iso(1), "Comparecimento", fracao: "0.5"));
         correcao.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await correcao.Content.ReadFromJsonAsync<RegistroAusenciaDto>(ApiFixture.Json))!.Status.ShouldBe(StatusRegistroAusencia.Registrado);
+        var corrigido = (await correcao.Content.ReadFromJsonAsync<RegistroAusenciaDto>(ApiFixture.Json))!;
+        corrigido.Status.ShouldBe(StatusRegistroAusencia.Registrado);
+        corrigido.MotivoDevolucao.ShouldBeNull(); // só sai enquanto Devolvido
 
         // Devolvido também pode ser confirmado direto.
-        (await fiscal.PostAsJsonAsync($"{RotaRegistros}/{rb.Id}/devolver", new { motivo = motivoFicticio })).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await fiscal.PostAsync($"{RotaRegistros}/{rb.Id}/confirmar", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await fiscal.PostAsJsonAsync($"{RotaRegistros}/{rb.Id}/devolver", new { motivo = motivoFicticio })).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await fiscal.PostAsync($"{RotaRegistros}/{rb.Id}/confirmar", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await RegistroAsync(fiscal, biaId, rb.Id)).Status.ShouldBe(StatusRegistroAusencia.Confirmado);
 
         // ---- Auditoria: nunca a anotação, o motivo ou a observação do ponto ----
         var logs = await fixture.NoBancoAsync(db => db.LogsAcesso.AsNoTracking()
@@ -282,7 +299,7 @@ public sealed class ConferenciaApiTests(ApiFixture fixture, ITestOutputHelper sa
         }
 
         var decisoes = await fixture.NoBancoAsync(db => db.LogsAcesso.AsNoTracking()
-            .Where(l => l.Entidade == "DecisaoConferencia" && l.StatusHttp == 200)
+            .Where(l => l.Entidade == "DecisaoConferencia" && l.StatusHttp == 204)
             .Select(l => l.Detalhes)
             .ToListAsync());
         decisoes.ShouldContain(d => d!.Replace(" ", string.Empty).Contains("\"tamanhoAnotacao\":" + anotacaoFicticia.Length));
@@ -290,7 +307,11 @@ public sealed class ConferenciaApiTests(ApiFixture fixture, ITestOutputHelper sa
 
     /// <summary>
     /// Um mês cheio (267 colaboradores × 30 dias, como novembro), gravado direto no banco (colaboradores fictícios já
-    /// desligados, para não aparecerem nas listas de ativos dos outros testes): cada rota responde em menos de 2 s.
+    /// desligados, para não aparecerem nas listas de ativos dos outros testes). O banco de testes é remoto: o tempo de
+    /// parede depende da rede até ele (em 15/12 variou de 0,8 s a 19 s com o mesmo código). Por isso o limite é 2 s mais
+    /// <see cref="IdasEVoltasPermitidas"/> vezes a latência medida na hora: a rede lenta não reprova, mas uma consulta por
+    /// colaborador (centenas de idas e voltas) reprova. A regra pura tem o limite fixo de 2 s
+    /// (<c>ConferenciaDiaPontoTests.Montar_um_mes_cheio_e_rapido</c>).
     /// </summary>
     [FactSkipSemBanco]
     public async Task Mes_cheio_responde_em_menos_de_2_segundos()
@@ -328,6 +349,7 @@ public sealed class ConferenciaApiTests(ApiFixture fixture, ITestOutputHelper sa
 
         using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
         await ResumoAsync(fiscal, "2079-10"); // aquece (JIT, conexões)
+        var latencia = await LatenciaDoBancoAsync();
 
         var cronometro = Stopwatch.StartNew();
         var dias = await ConferenciaAsync(fiscal, "mes=2079-11");
@@ -336,11 +358,40 @@ public sealed class ConferenciaApiTests(ApiFixture fixture, ITestOutputHelper sa
         var resumo = await ResumoAsync(fiscal, "2079-11");
         var tempoResumo = cronometro.Elapsed;
 
+        var limite = TimeSpan.FromSeconds(2) + latencia * IdasEVoltasPermitidas;
+        saida.WriteLine($"Latência do banco de testes (média de 10 SELECT 1): {latencia.TotalMilliseconds:0} ms; limite: {limite.TotalMilliseconds:0} ms");
         saida.WriteLine($"GET /conferencia ({pessoas * 30} dias do ponto, {dias.Count} na conferência): {tempoLista.TotalMilliseconds:0} ms");
         saida.WriteLine($"GET /conferencia/resumo: {tempoResumo.TotalMilliseconds:0} ms");
         resumo.TotalDias.ShouldBe(dias.Count);
         dias.Count.ShouldBeGreaterThan(500);
-        tempoLista.ShouldBeLessThan(TimeSpan.FromSeconds(2));
-        tempoResumo.ShouldBeLessThan(TimeSpan.FromSeconds(2));
+        tempoLista.ShouldBeLessThan(limite);
+        tempoResumo.ShouldBeLessThan(limite);
     }
+
+    /// <summary>
+    /// Folga de idas e voltas ao banco por requisição: as 4 consultas da conferência, as 3 da montagem do DTO, a trava
+    /// de troca de senha, a gravação da auditoria e margem.
+    /// </summary>
+    private const int IdasEVoltasPermitidas = 15;
+
+    /// <summary>Média de 10 <c>SELECT 1</c> numa conexão já aberta (a ida e volta da máquina até o banco de testes).</summary>
+    private async Task<TimeSpan> LatenciaDoBancoAsync() => await fixture.NoBancoAsync(async db =>
+    {
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync("SELECT 1");
+            var cronometro = Stopwatch.StartNew();
+            for (var i = 0; i < 10; i++)
+            {
+                await db.Database.ExecuteSqlRawAsync("SELECT 1");
+            }
+
+            return cronometro.Elapsed / 10;
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    });
 }
