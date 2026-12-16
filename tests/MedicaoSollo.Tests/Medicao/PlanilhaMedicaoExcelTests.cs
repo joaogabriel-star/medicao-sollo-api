@@ -113,7 +113,7 @@ public sealed class PlanilhaMedicaoExcelTests
         var medicao = Medicao();
         var leitura = LeitorPlanilha.Ler(new MemoryStream(PlanilhaMedicaoExcel.Gerar(medicao)), Dezembro);
 
-        var relatorio = ComparacaoMedicao.Comparar(medicao.Linhas, leitura);
+        var relatorio = ComparacaoMedicao.Comparar(medicao, leitura);
 
         (relatorio.LinhasSollo, relatorio.LinhasSistema, relatorio.PareadasPorMatricula, relatorio.PareadasPorNome,
             relatorio.SoNaSollo, relatorio.SoNoSistema, relatorio.Ambiguas).ShouldBe((3, 3, 3, 0, 0, 0, 0));
@@ -135,7 +135,7 @@ public sealed class PlanilhaMedicaoExcelTests
         livro.SaveAs(fluxo, new SaveOptions { EvaluateFormulasBeforeSaving = true }); // P e Y da Bia seguem o L novo
         fluxo.Position = 0;
 
-        var relatorio = ComparacaoMedicao.Comparar(medicao.Linhas, LeitorPlanilha.Ler(fluxo, Dezembro));
+        var relatorio = ComparacaoMedicao.Comparar(medicao, LeitorPlanilha.Ler(fluxo, Dezembro));
 
         (relatorio.PareadasPorMatricula, relatorio.PareadasPorNome, relatorio.SoNaSollo, relatorio.SoNoSistema).ShouldBe((2, 1, 1, 0));
         var l = relatorio.Colunas.Single(c => c.Letra == "L");
@@ -152,6 +152,38 @@ public sealed class PlanilhaMedicaoExcelTests
         saida.ShouldNotContain("Ficticio");
         saida.ShouldNotContain("Sollo Na");
         saida.ShouldNotContain("0123");
+    }
+
+    [Fact]
+    public void Faltas_da_Sollo_com_as_formulas_do_Excel_nao_tem_diferenca()
+    {
+        // A "Sollo" lança outras faltas para a Bia (L, M e N) e o Excel recalcula P, Y e provisões com as fórmulas vivas:
+        // a nossa fórmula, com essas mesmas faltas, tem de dar o mesmo resultado (só a falta difere, não a fórmula).
+        var medicao = Medicao();
+        using var livro = new XLWorkbook(new MemoryStream(PlanilhaMedicaoExcel.Gerar(medicao)));
+        var aba = livro.Worksheet(1);
+        aba.Cell("L3").Value = 12.5;
+        aba.Cell("M3").Value = 1;
+        aba.Cell("N3").Value = 10;
+        // Sem mudança de estrutura, o ClosedXML mantém o valor guardado das fórmulas: regravá-las força o recálculo.
+        foreach (var coluna in new[] { "P", "Y", "Z", "AA", "AB", "AC", "AD" })
+        {
+            var celula = aba.Cell($"{coluna}3");
+            celula.FormulaA1 = celula.FormulaA1;
+        }
+
+        using var fluxo = new MemoryStream();
+        livro.SaveAs(fluxo, new SaveOptions { EvaluateFormulasBeforeSaving = true });
+        fluxo.Position = 0;
+        var leitura = LeitorPlanilha.Ler(fluxo, Dezembro);
+
+        var normal = ComparacaoMedicao.Comparar(medicao, leitura);
+        var comFaltas = ComparacaoMedicao.Comparar(medicao, leitura, faltasDaSollo: true);
+
+        normal.Colunas.Single(c => c.Letra == "P").Diferentes.ShouldBe(1);
+        comFaltas.ColunasFaltasDaSollo!.ShouldAllBe(c => c.Diferentes == 0);
+        comFaltas.SemValorFaltasDaSollo.ShouldBe(1); // Caio: cargo sem valor
+        comFaltas.ColunasFaltasDaSollo!.Single(c => c.Letra == "P").Comparadas.ShouldBe(2);
     }
 
     [Fact]

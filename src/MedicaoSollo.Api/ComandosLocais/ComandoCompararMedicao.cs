@@ -14,16 +14,24 @@ namespace MedicaoSollo.Api.ComandosLocais;
 /// por coluna: nunca nome, matrícula ou o caminho do arquivo. É o que valida novembro.
 /// Use caminho ABSOLUTO (o <c>dotnet run</c> roda na pasta do projeto). Com <c>--launch-profile Producao</c>, o banco de
 /// produção (cofre do seed).
+/// <para>Também imprime (15/12) a diferença em E por cargo, os motivos das linhas só de um lado (com o cadastro inteiro
+/// do contrato, lido em <c>READ ONLY</c>) e os avisos por código. <c>--faltas-da-sollo</c>: refaz E, F, P, Y e Z–AD com
+/// L, M, N e O da planilha da Sollo, para separar o erro da fórmula do erro dos dados.</para>
 /// </summary>
 public static class ComandoCompararMedicao
 {
     public const string Nome = "comparar-medicao";
+    public const string OpcaoFaltasDaSollo = "--faltas-da-sollo";
 
-    private const string Uso = "Uso: -- comparar-medicao <AAAA-MM> <arquivo-sollo.xlsx>  (só leitura; saída só com contagens)";
+    private const string Uso =
+        "Uso: -- comparar-medicao <AAAA-MM> <arquivo-sollo.xlsx> [--faltas-da-sollo]  (só leitura; saída só com contagens)";
 
-    public sealed record Argumentos(MesCompetencia Mes, string Arquivo);
+    public sealed record Argumentos(MesCompetencia Mes, string Arquivo, bool FaltasDaSollo = false);
 
-    /// <summary>O mês e o arquivo depois de "comparar-medicao". Null se faltar, sobrar argumento ou o mês for inválido.</summary>
+    /// <summary>
+    /// O mês, o arquivo e a opção depois de "comparar-medicao". Null se faltar, sobrar argumento, houver opção
+    /// desconhecida ou o mês for inválido.
+    /// </summary>
     public static Argumentos? LerArgumentos(IReadOnlyList<string> args)
     {
         var posicao = args.ToList().FindIndex(a => string.Equals(a, Nome, StringComparison.OrdinalIgnoreCase));
@@ -33,7 +41,16 @@ public static class ComandoCompararMedicao
         }
 
         var resto = args.Skip(posicao + 1).ToList();
-        return resto.Count == 2 && MesCompetencia.TryParse(resto[0], out var mes) ? new Argumentos(mes, resto[1]) : null;
+        var opcoes = resto.Where(a => a.StartsWith("--", StringComparison.Ordinal)).ToList();
+        var posicionais = resto.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
+        if (opcoes.Any(o => !string.Equals(o, OpcaoFaltasDaSollo, StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
+        return posicionais.Count == 2 && MesCompetencia.TryParse(posicionais[0], out var mes)
+            ? new Argumentos(mes, posicionais[1], opcoes.Count > 0)
+            : null;
     }
 
     public static async Task<int> ExecutarAsync(
@@ -90,7 +107,8 @@ public static class ComandoCompararMedicao
             return 1;
         }
 
-        var relatorio = ComparacaoMedicao.Comparar(medicao.Linhas, leitura);
+        var cadastro = await ConsultaMedicao.CadastroDoSeedAsync(db, ct);
+        var relatorio = ComparacaoMedicao.Comparar(medicao, leitura, cadastro, argumentos.FaltasDaSollo);
         foreach (var linha in ComparacaoMedicao.Linhas(argumentos.Mes, relatorio))
         {
             await saida.WriteLineAsync(linha);

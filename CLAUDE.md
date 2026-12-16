@@ -544,9 +544,11 @@ tests/MedicaoSollo.Tests/
 - Cálculo puro em `Infrastructure/Medicao/CalculoMedicaoMes.cs` (testes `tests/.../Medicao/CalculoMedicaoMesTests.cs`, um caso
   por teste): K = D; L = falta que o dia CONFIRMADO geraria sem a cobertura (`Contribuicao`, segue a glosa da 4-E; fração 0,5)
   + dias fora do vínculo (depois da demissão e antes da admissão); O = a parte que a cobertura apaga (L − O =
-  glosa da 4-E; dispensa = sem cobertura); M e N (`MinutosDeFalta`) = soma dos saldos negativos (`SaldoMinutos`) dos dias
-  `Trabalhado` do ponto no vínculo, sem extras, sem tolerância, fora os dias com registro de ausência `Confirmado`;
-  M = horas inteiras, N = o resto (0–59). S = seg–sex no vínculo (sem faltas nem feriados); U e W vazios.
+  glosa da 4-E; dispensa = sem cobertura); **M e N = 0** (correção de 15/12 na 4-F, substitui a regra a: a Sollo não
+  desconta atraso nem saída antecipada). O saldo negativo (`MinutosDeFalta`: soma dos `SaldoMinutos` negativos dos dias
+  `Trabalhado` do ponto no vínculo, sem extras, sem tolerância, fora os dias com registro de ausência `Confirmado`) fica só
+  como informação em `LinhaMedicaoGerada.SaldoNegativoMinutos` (em nenhum DTO): não entra em L, M, N nem P.
+  S = seg–sex no vínculo (sem faltas nem feriados); U e W vazios.
   P, Y e provisões pela `CalculadoraMedicao` (arredonda cada valor no fim, provisões sobre Y sem arredondar). Cargo sem
   valor = linha sem valores + aviso `CARGO_SEM_VALOR`. Dias pendentes/devolvidos não contam. Uma linha por colaborador com
   vínculo no mês, por nome sem acento. Avisos: `MES_SEM_PONTO` e `DIAS_PENDENTES` (um só, do mês, primeiro da lista), e por
@@ -562,9 +564,14 @@ tests/MedicaoSollo.Tests/
   `motivoTamanho`. `PlanilhaMedicaoExcel`: aba única, A–AD, cabeçalho na linha 1, TOTAL no fim,
   fórmulas vivas (P, T, Y, Z–AD, totais) com ROUND como a calculadora, valores gravados (`EvaluateFormulasBeforeSaving`); o
   `LeitorPlanilha` lê o arquivo gerado. ⚠ Ordem/rótulos de A–D e G–J inferidos: conferir com o cabeçalho que o comparar imprime.
-  ⚠ Na planilha real de novembro da Sollo, M e N vêm vazios em todas as linhas: a comparação vai acusar M/N/P onde houver saldo negativo.
-- `-- comparar-medicao AAAA-MM <arquivo-sollo.xlsx>` (`ComandoCompararMedicao` + `ComparacaoMedicao`): só leitura; imprime o
-  cabeçalho da Sollo (letra: título), pareamento (matrícula, depois nome) e diferenças por coluna. Nunca nome ou matrícula.
+- `-- comparar-medicao AAAA-MM <arquivo-sollo.xlsx> [--faltas-da-sollo]` (`ComandoCompararMedicao` + `ComparacaoMedicao`):
+  só leitura; imprime o cabeçalho da Sollo (letra: título), pareamento (matrícula, depois nome), diferenças por coluna,
+  a diferença em E por cargo do sistema (linhas, diferentes, soma, E do cargo, faixa de E da Sollo, cargo com outro texto),
+  os motivos das linhas só no sistema e só na Sollo (contagens; uma linha pode ter mais de um; o cadastro inteiro do
+  contrato vem de `ConsultaMedicao.CadastroDoSeedAsync`, `READ ONLY`, para achar matrícula antiga e desligado) e os avisos
+  por código. `--faltas-da-sollo` (`ComFaltasDaSollo`): refaz E, F, P, Y e Z–AD com L, M, N e O da Sollo e E, F, K, V e
+  VA do sistema (cargo sem valor fica fora e é contado): isola o erro da fórmula do erro dos dados. Nunca nome ou matrícula.
+  Testes: `ComparacaoMedicaoTests` (puros, novembro de 2082) e `PlanilhaMedicaoExcelTests`.
 - `GET /medicao/atestados.pdf?mes=` (A F): `CargaPacote.CarregarAsync(..., medicaoFinal: true)` (só `Confirmado`, com a dispensa
   e o ponto de quem cobriu como `ItemPacote.Complementos`, cada um com página separadora), mesmo gerador do dia 28 (título
   "Medição"; não bloqueia por pendentes, e `forcar`/`motivo` que o front mande são ignorados). 413 antes de começar (soma + 64 KB por registro > 300 MB). Para a Railway não derrubar, o PDF vai para a resposta

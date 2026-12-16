@@ -93,7 +93,7 @@ public static class ConsultaMedicao
                 .ToListAsync(ct))
             .ToHashSet();
 
-        // M e N (decisão de 15/12, a): só os dias trabalhados com saldo negativo; o resto do filtro é do cálculo.
+        // Saldo negativo (só informação desde a correção de 15/12; M e N são 0): os dias trabalhados com saldo negativo.
         var saldos = (await db.DiasPontoExcel.AsNoTracking()
                 .Where(d => d.ContratoId == contratoId && d.Data >= inicio && d.Data <= fim
                             && d.Situacao == SituacaoDiaPonto.Trabalhado && d.SaldoMinutos < 0)
@@ -127,6 +127,30 @@ public static class ConsultaMedicao
                 .Select(c => (Guid?)c.Id)
                 .SingleOrDefaultAsync(ct);
             return contratoId is null ? null : await CarregarAsync(db, contratoId.Value, mes, ct);
+        }
+        finally
+        {
+            await transacao.RollbackAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Comando <c>comparar-medicao</c>: todos os colaboradores do contrato do seed (com ou sem vínculo no mês), só para
+    /// explicar as linhas que não parearam. Transação <c>READ ONLY</c>; vazio se o contrato não existe.
+    /// </summary>
+    public static async Task<IReadOnlyList<CadastroComparacao>> CadastroDoSeedAsync(MedicaoSolloDbContext db, CancellationToken ct)
+    {
+        await using var transacao = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
+        try
+        {
+            var colaboradores = await db.Colaboradores.AsNoTracking()
+                .Where(c => db.Contratos.Any(k => k.Id == c.ContratoId && k.Numero == DadosSeed.NumeroContrato))
+                .Select(c => new { c.Id, c.Nome, c.Matriculas, c.Admissao, c.Demissao })
+                .ToListAsync(ct);
+            return colaboradores
+                .Select(c => new CadastroComparacao(c.Id, c.Nome, c.Matriculas, c.Admissao, c.Demissao))
+                .ToList();
         }
         finally
         {
