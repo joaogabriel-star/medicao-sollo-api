@@ -580,6 +580,50 @@ tests/MedicaoSollo.Tests/
 - Testes: `CalculoMedicaoMesTests`, `PlanilhaMedicaoExcelTests` (puros), `PacoteDia28Tests` (PDF final),
   `MedicaoGeradaApiTests` (2081-03, CPFs `822nn0001`; valores fictícios no último cargo). Migration `AdicionaMedicaoGerada`.
 
+## Bloco final (docs/04 seção 4-G): branch `feat/bloco-final`
+
+- Mês × competência: a competência do mês (Rascunho) nasce na primeira escrita do fluxo novo do mês: registro de
+  ausência (cada mês que o período cruza), importação do ponto e decisão da conferência
+  (`Infrastructure/Pendencias/AtualizacaoPendenciasMes.ObterOuCriarCompetenciaAsync`; corrida pelo índice = relê).
+  `GET /painel?mes=` sem competência devolve `competencia: null`.
+- Auditoria (T10): `LogAcesso.Acao` = `"{descrição} ({MÉTODO} /{rota})"` (`Auditoria/AcoesLegiveis.cs`, chave = método + template
+  do ASP.NET; rota sem descrição fica como antes). Descrição variável só por `FiltroAuditoria.ChaveAcao`, com texto FIXO
+  (ex.: medição e fechamento forçados). Nunca nome, CPF, observação, anotação, resposta, justificativa ou motivo (só tamanhos).
+  Login = `AcoesLegiveis.Login`. Testes: `AcoesLegiveisTests` (cada chave do mapa é uma rota que existe).
+- Pendências do fluxo novo (`RegrasFluxoMensal.Automaticas`, valores novos do `RegraId`): regra pura
+  `Pendencias/PendenciasFluxoMensal.Gerar` (conferência do mês + registros) e textos `TextosPendenciaMes` (sem nome).
+  Por dia: `OcorrenciaSemRegistro` (qualquer decisão, seção 2); glosas só no dia `Confirmado`: `FaltaSemJustificativa`,
+  `AtestadoMedico`, `DoisComparecimentos` (seção 3, `Comprovada`, `glosaSugerida` = (falta − cobertura) × E ÷ D);
+  `AnotacaoConferencia` (decisão válida com `paraOficio` e anotação; seção da origem do dia, sem origem 2). Por registro
+  (datas do período dentro do mês): `RegistroDevolvido` e `PontoCoberturaPendente` (seção 2). Chave da docs/02 3.8 com as datas.
+  `SincronizarAsync` (mês, ou só um colaborador) reconcilia com o `ReconciliadorPendencias` SÓ as automáticas do fluxo
+  novo; manuais e fluxo antigo (R01–R30, observações da planilha) não são tocados; competência fechada não muda.
+  Chamado DEPOIS de gravar, por `Api/Comum/SincronizacaoPendencias` (falha vai para o log da aplicação, a resposta não
+  muda): registro (POST, PUT com o período antigo e o novo, DELETE, confirmar, devolver), decisão da conferência (colaborador)
+  e importação do ponto (mês). O PUT das traduções não chama: prévia do ofício, ofício, relatório e fechar sincronizam o
+  mês inteiro antes. "Fluxo novo" nas leituras = automáticas + `Manual` sem `LinhaPlanilha` (`ConsultasPainel.DoFluxoNovo`).
+- Escrita (A F, `PendenciasController`): `?fluxo=novo|antigo` no GET; `POST /competencias/{id}/pendencias` (manual, docs/02);
+  `POST /pendencias/{id}/resposta-sollo` (`{ texto, recebidaEm, origem? }`, Aberta/Respondida → Respondida);
+  `/decisao` (`Sanada`, `Mantida`, `AceitaPelaFiscalizacao`; justificativa obrigatória nas duas últimas);
+  `/reabrir` (justificativa); `POST /competencias/{id}/pendencias/decisao-lote` (tudo ou nada). Interações com
+  `PendenciaInteracao.Tipo` (`Mensagem`, `RespostaSollo`, `Decisao`, `Reabertura`), `RecebidaEm`, `Origem`.
+  Competência fechada = 409 `COMPETENCIA_FECHADA`; status = 409 `STATUS_INVALIDO`.
+- Painel (`PainelController`, A F, só contagens, sem auditoria): `GET /competencias/{id}/painel` e `GET /painel?mes=`
+  (`Comum/ConsultasPainel.cs`). Medição = a última `GeracaoMedicao` (coluna nova `glosa_total`). Ofício/relatório = os
+  `SaidaGerada` da competência pelo prefixo do nome (`NomesSaidas`). Glosa total (`MedicaoMes.GlosaTotalOuNulo`,
+  `LinhaMedicaoGerada.GlosaValor`) = Σ (L − O) × E ÷ D a 2 casas; também em `totais.glosaTotal` da prévia da medição.
+- Saídas (`SaidasController`, A F): `GET /competencias/{id}/oficio/previa`, `POST .../saidas/oficio`
+  (`{ prazoRespostaDias? }`, padrão 5, 1 a 60) e `POST .../saidas/relatorio-pendencias`: `MontagemOficio` (puro: só Aberta,
+  seções com item, dias da mesma origem e colaborador juntos) e `DocxSaidas` (OpenXml; modelo em `Oficio:Modelo` ou
+  `dados-locais/modelos/oficio-modelo.docx`, parágrafo `{{CONTEUDO}}`). Arquivo `SaidaGerada` na competência
+  (`oficio-AAAA-MM.docx`, nova versão a cada geração), baixado por `/arquivos/{id}/download`. Log só com contagens e hash.
+- Fechar (`POST /competencias/{id}/fechar`, só Admin; `FechamentoMes` + `Competencia.FecharMes`): de Rascunho,
+  EmConferencia ou Respondida; bloqueios `SEM_PONTO`, `CONFERENCIA_PENDENTE`, `MEDICAO_NAO_GERADA` → 409
+  `FECHAMENTO_BLOQUEADO` (+ `bloqueios`); `{ forcar: true, motivo }` (10 a 1.000) fecha mesmo assim, com o motivo no
+  `HistoricoStatusCompetencia` (`forcado`, `motivo`), nunca no log. A máquina de estados antiga não mudou.
+- Migration `AdicionaBlocoFinal` (aditiva). Testes: `PendenciasFluxoMensalTests`, `MontagemOficioTests`, `DocxSaidasTests`,
+  `FechamentoMesTests`, `AcoesLegiveisTests` (puros) e `BlocoFinalApiTests` (2083-05 e 2083-06, CPFs `823nn0001`).
+
 ## Pendências (etapa 3a, passo 5)
 
 - Código em `Infrastructure/Conferencia/Regras/`: uma classe pequena por regra (ou grupo), que devolve `PendenciaGerada`;
