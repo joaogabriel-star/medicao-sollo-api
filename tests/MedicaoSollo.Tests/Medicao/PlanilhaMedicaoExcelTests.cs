@@ -66,7 +66,9 @@ public sealed class PlanilhaMedicaoExcelTests
         aba.Cell("P2").HasFormula.ShouldBeTrue();
         aba.Cell("P2").FormulaA1.ShouldContain("ROUND(");
         aba.Cell("Y2").HasFormula.ShouldBeTrue();
-        aba.Cell("AD2").FormulaA1.ShouldBe("SUM(Z2:AC2)");
+        // AD soma as provisões sem arredondar item a item e arredonda só o total (16/12), não SUM(Z:AC).
+        aba.Cell("AD2").FormulaA1.ShouldStartWith("ROUND(");
+        aba.Cell("AD2").FormulaA1.ShouldNotContain("Z2");
         aba.Cell("U2").IsEmpty().ShouldBeTrue();
         aba.Cell("W2").IsEmpty().ShouldBeTrue();
 

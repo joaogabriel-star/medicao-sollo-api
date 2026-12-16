@@ -253,8 +253,8 @@ public sealed class CalculoMedicaoMesTests
         linha.Valores.SalarioBruto.ShouldBe(966.67m);
         // 13º sobre o Y SEM arredondar: 966,666... × 8,33% = 80,5233 → 80,52.
         linha.Valores.DecimoTerceiro.ShouldBe(80.52m);
-        linha.Valores.ProvisaoTotal.ShouldBe(
-            linha.Valores.DecimoTerceiro + linha.Valores.Ferias + linha.Valores.FgtsRescisao + linha.Valores.GrupoA);
+        // AD sobre a soma sem arredondar (16/12): 966,666... × 32,82% = 317,26.
+        linha.Valores.ProvisaoTotal.ShouldBe(317.26m);
     }
 
     [Fact]

@@ -56,7 +56,7 @@ public sealed class CalculadoraMedicaoTests
     public void C04_e_C05_partem_do_salario_sem_arredondar()
     {
         // Y = 3000/31 × 30 = 2903,2258...; 13º 241,8387 → 241,84; férias 351,2903 → 351,29;
-        // FGTS 145,1613 → 145,16; Grupo A 214,5484 → 214,55; total = soma dos itens = 952,84.
+        // FGTS 145,1613 → 145,16; Grupo A 214,5484 → 214,55; total = 2903,2258... × 32,82% = 952,838... → 952,84.
         var r = Calcular(Entrada(d: 31, k: 31, l: 1));
 
         r.SalarioBruto.ShouldBe(2903.23m);
@@ -65,6 +65,19 @@ public sealed class CalculadoraMedicaoTests
         r.FgtsRescisao.ShouldBe(145.16m);
         r.GrupoA.ShouldBe(214.55m);
         r.ProvisaoTotal.ShouldBe(952.84m);
+    }
+
+    [Fact]
+    public void C05_total_soma_as_provisoes_sem_arredondar_e_arredonda_so_no_fim()
+    {
+        // Decisão de 16/12 (como a Sollo). Percentuais de 1% para a conta ficar à vista: cada item 100,45 × 1% = 1,0045
+        // → 1,00, e a soma dos itens mostrados daria 4,00; o total é 4,018 → 4,02.
+        var umPorCento = new PercentuaisProvisao { DecimoTerceiro = 1m, Ferias = 1m, FgtsRescisao = 1m, GrupoA = 1m };
+
+        var (decimo, ferias, fgts, grupoA, total) = CalculadoraMedicao.Provisoes(100.45m, umPorCento);
+
+        (decimo, ferias, fgts, grupoA).ShouldBe((1.00m, 1.00m, 1.00m, 1.00m));
+        total.ShouldBe(4.02m);
     }
 
     [Fact]

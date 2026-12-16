@@ -137,7 +137,10 @@ public static class PlanilhaMedicaoExcel
                 Formula(aba.Cell(r, "AA"), $"ROUND({y}*{Num(p.Percentuais.Ferias)}/100,2)");
                 Formula(aba.Cell(r, "AB"), $"ROUND({y}*{Num(p.Percentuais.FgtsRescisao)}/100,2)");
                 Formula(aba.Cell(r, "AC"), $"ROUND({y}*{Num(p.Percentuais.GrupoA)}/100,2)");
-                Formula(aba.Cell(r, "AD"), $"SUM(Z{r}:AC{r})");
+                // AD: soma das provisões sem arredondar item a item, arredonda só o total (decisão de 16/12, como a Sollo).
+                Formula(aba.Cell(r, "AD"),
+                    $"ROUND({y}*{Num(p.Percentuais.DecimoTerceiro)}/100+{y}*{Num(p.Percentuais.Ferias)}/100"
+                    + $"+{y}*{Num(p.Percentuais.FgtsRescisao)}/100+{y}*{Num(p.Percentuais.GrupoA)}/100,2)");
             }
 
             linha++;

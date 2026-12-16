@@ -33,8 +33,9 @@ public sealed record ValoresCalculados(
 /// <item>C05: provisões = Y × percentual de cada item; total = soma dos itens.</item>
 /// </list>
 /// A planilha não arredonda nada. Aqui cada valor é arredondado a 2 casas (meio para longe do zero) no fim da sua conta;
-/// as provisões partem do Y sem arredondar, como na planilha, e o total é a soma dos itens já arredondados (fecha com o
-/// que se mostra). Diferença por linha: menos de meio centavo.
+/// as provisões partem do Y sem arredondar, como na planilha. O total (AD) soma as provisões SEM arredondar item a item
+/// e só então arredonda (decisão da coordenação de 16/12, como a Sollo): pode diferir em centavos da soma dos itens
+/// mostrados.
 /// </summary>
 public static class CalculadoraMedicao
 {
@@ -74,14 +75,18 @@ public static class CalculadoraMedicao
     public static decimal SalarioBrutoSemArredondar(decimal remuneracao, decimal diasFaturados, decimal faltaDias) =>
         diasFaturados == 0 ? 0 : remuneracao / diasFaturados * (diasFaturados - faltaDias);
 
-    /// <summary>C05 a partir de um Y (sem arredondar). Percentuais "humanos": 8,33 = 8,33%.</summary>
+    /// <summary>
+    /// C05 a partir de um Y (sem arredondar). Percentuais "humanos": 8,33 = 8,33%. Cada item é arredondado; o total é a
+    /// soma dos itens SEM arredondar, arredondada só no fim (decisão de 16/12, como a Sollo).
+    /// </summary>
     public static (decimal DecimoTerceiro, decimal Ferias, decimal FgtsRescisao, decimal GrupoA, decimal Total) Provisoes(
         decimal salarioBruto, PercentuaisProvisao p)
     {
-        var decimo = Arredondar(salarioBruto * p.DecimoTerceiro / 100);
-        var ferias = Arredondar(salarioBruto * p.Ferias / 100);
-        var fgts = Arredondar(salarioBruto * p.FgtsRescisao / 100);
-        var grupoA = Arredondar(salarioBruto * p.GrupoA / 100);
-        return (decimo, ferias, fgts, grupoA, decimo + ferias + fgts + grupoA);
+        var decimo = salarioBruto * p.DecimoTerceiro / 100;
+        var ferias = salarioBruto * p.Ferias / 100;
+        var fgts = salarioBruto * p.FgtsRescisao / 100;
+        var grupoA = salarioBruto * p.GrupoA / 100;
+        return (Arredondar(decimo), Arredondar(ferias), Arredondar(fgts), Arredondar(grupoA),
+            Arredondar(decimo + ferias + fgts + grupoA));
     }
 }
