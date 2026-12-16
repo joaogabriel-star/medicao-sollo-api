@@ -40,7 +40,11 @@ internal sealed class PendenciaInteracaoConfiguracao : IEntityTypeConfiguration<
     {
         b.HasKey(x => x.Id);
         b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.AutorId).OnDelete(DeleteBehavior.Restrict);
-        b.Property(x => x.Texto).HasMaxLength(4000).IsRequired();
+        b.Property(x => x.Texto).HasMaxLength(PendenciaInteracao.TamanhoMaximoTexto).IsRequired();
         b.Property(x => x.AnexoIds).IsRequired();
+
+        // docs/04 4-G (bloco final): as interações antigas ficam como "Mensagem" (default no banco para a coluna nova).
+        b.Property(x => x.Tipo).IsRequired().HasDefaultValueSql("'Mensagem'");
+        b.Property(x => x.Origem).HasMaxLength(PendenciaInteracao.TamanhoMaximoOrigem);
     }
 }

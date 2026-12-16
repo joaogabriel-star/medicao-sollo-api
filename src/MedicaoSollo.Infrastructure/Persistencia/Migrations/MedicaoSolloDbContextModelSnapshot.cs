@@ -470,6 +470,15 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("em");
 
+                    b.Property<bool>("Forcado")
+                        .HasColumnType("boolean")
+                        .HasColumnName("forcado");
+
+                    b.Property<string>("Motivo")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("motivo");
+
                     b.Property<string>("Para")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -1475,6 +1484,11 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("gerado_por_id");
 
+                    b.Property<decimal?>("GlosaTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("glosa_total");
+
                     b.Property<int>("Linhas")
                         .HasColumnType("integer")
                         .HasColumnName("linhas");
@@ -2030,6 +2044,11 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("em");
 
+                    b.Property<string>("Origem")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("origem");
+
                     b.Property<Guid>("PendenciaId")
                         .HasColumnType("uuid")
                         .HasColumnName("pendencia_id");
@@ -2040,11 +2059,23 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("perfil");
 
+                    b.Property<DateOnly?>("RecebidaEm")
+                        .HasColumnType("date")
+                        .HasColumnName("recebida_em");
+
                     b.Property<string>("Texto")
                         .IsRequired()
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)")
                         .HasColumnName("texto");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("tipo")
+                        .HasDefaultValueSql("'Mensagem'");
 
                     b.HasKey("Id")
                         .HasName("pk_pendencia_interacao");

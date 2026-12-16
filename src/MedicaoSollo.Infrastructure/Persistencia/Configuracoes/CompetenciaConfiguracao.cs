@@ -33,5 +33,8 @@ internal sealed class HistoricoStatusCompetenciaConfiguracao : IEntityTypeConfig
         b.HasKey(x => x.Id);
         b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.CompetenciaId, x.Em });
+
+        // docs/04 4-G: fechamento forçado (as transições antigas ficam com false e sem motivo).
+        b.Property(x => x.Motivo).HasMaxLength(FechamentoMes.MotivoMaximo);
     }
 }

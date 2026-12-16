@@ -89,9 +89,10 @@ public sealed class GeracaoMedicao : EntidadeBase
 
     public GeracaoMedicao(
         Guid contratoId, MesCompetencia mes, string sha256, int linhas, decimal totalPostos, int pendentes, bool forcada,
-        Guid geradoPorId, DateTimeOffset geradoEm, string? motivo = null)
+        Guid geradoPorId, DateTimeOffset geradoEm, string? motivo = null, decimal? glosaTotal = null)
     {
         Motivo = forcada ? motivo : null;
+        GlosaTotal = glosaTotal;
         ContratoId = contratoId;
         Mes = mes.PrimeiroDia;
         Sha256 = sha256;
@@ -110,6 +111,12 @@ public sealed class GeracaoMedicao : EntidadeBase
 
     /// <summary>Soma do total do posto (P) das linhas.</summary>
     public decimal TotalPostos { get; private set; }
+
+    /// <summary>
+    /// docs/04 4-G (painel): Σ (L − O) × E / D das linhas com valor, na hora da geração. Null nas gerações anteriores ao
+    /// bloco final e quando nenhuma linha tem valor.
+    /// </summary>
+    public decimal? GlosaTotal { get; private set; }
 
     public int Pendentes { get; private set; }
     public bool Forcada { get; private set; }

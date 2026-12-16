@@ -15,13 +15,17 @@ public sealed class HistoricoStatusCompetencia : EntidadeBase
         // Usado pelo EF Core.
     }
 
-    internal HistoricoStatusCompetencia(Guid competenciaId, StatusCompetencia? de, StatusCompetencia para, Guid usuarioId, DateTimeOffset em)
+    internal HistoricoStatusCompetencia(
+        Guid competenciaId, StatusCompetencia? de, StatusCompetencia para, Guid usuarioId, DateTimeOffset em,
+        bool forcado = false, string? motivo = null)
     {
         CompetenciaId = competenciaId;
         De = de;
         Para = para;
         UsuarioId = usuarioId;
         Em = em;
+        Forcado = forcado;
+        Motivo = forcado ? motivo : null;
     }
 
     public Guid CompetenciaId { get; private set; }
@@ -32,4 +36,10 @@ public sealed class HistoricoStatusCompetencia : EntidadeBase
     public StatusCompetencia Para { get; private set; }
     public Guid UsuarioId { get; private set; }
     public DateTimeOffset Em { get; private set; }
+
+    /// <summary>docs/04 4-G: fechamento forçado pelo Admin (com bloqueios). False nas demais transições.</summary>
+    public bool Forcado { get; private set; }
+
+    /// <summary>Só no fechamento forçado. Texto livre do Admin: nunca vai para o log (o log leva só o tamanho).</summary>
+    public string? Motivo { get; private set; }
 }
