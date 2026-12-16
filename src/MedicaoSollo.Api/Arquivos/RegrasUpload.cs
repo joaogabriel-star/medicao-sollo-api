@@ -55,6 +55,7 @@ public static class RegrasUpload
     {
         ".pdf" => "application/pdf",
         ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document", // 4-G: ofício e relatório
         ".png" => "image/png",
         ".jpg" or ".jpeg" => "image/jpeg",
         _ => "application/octet-stream",
