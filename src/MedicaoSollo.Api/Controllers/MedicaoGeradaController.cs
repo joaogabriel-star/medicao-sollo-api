@@ -195,7 +195,7 @@ public sealed class MedicaoGeradaController(
                 l.DiasFaturados, l.FaltaDias, l.FaltaHoras, l.FaltaMinutos, l.CoberturaDias, l.Valores?.TotalPosto)).ToList(),
             new TotaisPreviaDto(
                 medicao.DiasFaturados, medicao.FaltaDias, medicao.FaltaHoras, medicao.FaltaMinutos, medicao.CoberturaDias,
-                medicao.TotalPostosOuNulo),
+                medicao.TotalPostosOuNulo, medicao.GlosaTotalOuNulo),
             m.DiasNoMes,
             medicao.SemPonto,
             PodeGerar(medicao)));
@@ -261,11 +261,16 @@ public sealed class MedicaoGeradaController(
         var hash = Convert.ToHexStringLower(SHA256.HashData(conteudo));
         var geracao = new GeracaoMedicao(
             contratoId, m, hash, medicao.Postos, medicao.TotalPostos, medicao.Pendentes, forcada, UsuarioId, tempo.GetUtcNow(),
-            forcada ? motivoLimpo : null);
+            forcada ? motivoLimpo : null, medicao.GlosaTotalOuNulo);
         db.GeracoesMedicao.Add(geracao);
         await db.SaveChangesAsync(ct);
 
         AuditarEntidadeCriada(geracao.Id);
+        if (forcada)
+        {
+            HttpContext.Items[FiltroAuditoria.ChaveAcao] = "Medição: geração da planilha (forçada, motivo registrado na geração)";
+        }
+
         AuditarDetalhes(new
         {
             mes = m.ToString(), linhas = medicao.Postos, pendentes = medicao.Pendentes, semPonto = medicao.SemPonto, forcada,

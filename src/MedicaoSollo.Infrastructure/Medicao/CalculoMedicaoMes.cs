@@ -52,6 +52,14 @@ public sealed record LinhaMedicaoGerada(
 {
     /// <summary>T = R × S a 2 casas; não depende do valor do cargo (null sem VA no mês).</summary>
     public decimal? VaTotal => VaDia is { } r ? CalculadoraMedicao.Arredondar(r * (VaDias ?? 0)) : null;
+
+    /// <summary>
+    /// docs/04 4-G: a glosa do posto em R$ = L × (E / D) líquida de O × (E / D), isto é (L − O) × E / D, a 2 casas (meio
+    /// para longe do zero) no fim da conta. Null quando a linha não tem valores (cargo sem valor), como o <c>p</c>.
+    /// </summary>
+    public decimal? GlosaValor => Valores is null || Colaborador.ValorPosto is not { } e
+        ? null
+        : CalculadoraMedicao.Arredondar((FaltaDias - CoberturaDias) * e / DiasNoMes);
 }
 
 /// <summary>Aviso da prévia: código fixo e mensagem sem nome, CPF ou matrícula (só datas, contagens e nome de cargo).</summary>
@@ -86,7 +94,8 @@ public sealed record SaldoNegativoDia(Guid ColaboradorId, DateOnly Data, int Min
 /// </list>
 /// <b>Arredondamento:</b> tudo em <c>decimal</c>, sem arredondar no meio; cada valor da linha (P, T, Y e cada provisão)
 /// é arredondado a 2 casas, meio para longe do zero, no fim da sua conta; as provisões partem do Y sem arredondar; o
-/// total provisionado é a soma das provisões já arredondadas; totais do mês = soma das linhas arredondadas. Os dias
+/// total provisionado é a soma das provisões SEM arredondar, arredondada só no fim (decisão de 16/12, como a Sollo);
+/// totais do mês = soma das linhas arredondadas. Os dias
 /// (K, L, O, S) não são arredondados (múltiplos de 0,5).
 /// Dias pendentes ou devolvidos na conferência não entram em L nem em O.
 /// </summary>

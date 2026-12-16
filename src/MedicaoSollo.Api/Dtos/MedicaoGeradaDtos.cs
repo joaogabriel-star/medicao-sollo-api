@@ -29,8 +29,11 @@ public sealed record PostoPreviaDto(
     decimal O,
     decimal? P);
 
-/// <summary>Somas por coluna. <c>p</c> null quando nenhum posto tem valor.</summary>
-public sealed record TotaisPreviaDto(decimal K, decimal L, decimal M, decimal N, decimal O, decimal? P);
+/// <summary>
+/// Somas por coluna. <c>p</c> null quando nenhum posto tem valor. <c>glosaTotal</c> (docs/04 4-G, campo novo no fim) =
+/// Σ (L − O) × E / D dos postos com valor, em R$ (cada posto a 2 casas); null quando nenhum posto tem valor.
+/// </summary>
+public sealed record TotaisPreviaDto(decimal K, decimal L, decimal M, decimal N, decimal O, decimal? P, decimal? GlosaTotal = null);
 
 /// <summary>Aviso com código fixo; a mensagem nunca traz nome, CPF ou matrícula. <c>colaboradorId</c> null = do mês.</summary>
 public sealed record AvisoMedicaoDto(string Codigo, string Mensagem, Guid? ColaboradorId);

@@ -88,6 +88,28 @@ public sealed class CalculoMedicaoMesTests
     }
 
     [Fact]
+    public void Glosa_em_reais_e_L_vezes_E_sobre_D_liquida_da_cobertura()
+    {
+        // 4-G: glosa total = Σ L × (E/D) líquida de O × (E/D). Uma falta (100) e um atestado coberto (L e O, sem glosa).
+        var c = Colaborador();
+        var linha = Linha(c, Dia(c, N(3), SemBatida, []), Dia(c, N(6), Atestado, [Registro(cobertura: true)]));
+
+        (linha.FaltaDias, linha.CoberturaDias).ShouldBe((2m, 1m));
+        linha.GlosaValor.ShouldBe(100m);
+        linha.Valores!.Glosa.ShouldBe(100m); // a mesma glosa da linha (E − P), sem VT
+    }
+
+    [Fact]
+    public void Glosa_em_reais_arredonda_a_2_casas_e_fica_nula_sem_valor_do_cargo()
+    {
+        var c = Colaborador(valorPosto: 1000m); // 1.000/30 = 33,333...
+        Linha(c, Dia(c, N(3), SemBatida, [])).GlosaValor.ShouldBe(33.33m);
+
+        var semValor = Colaborador(valorPosto: null);
+        Linha(semValor, Dia(semValor, N(3), SemBatida, [])).GlosaValor.ShouldBeNull();
+    }
+
+    [Fact]
     public void Demissao_no_meio_do_mes_mantem_K_cheio_e_poe_os_dias_seguintes_em_L()
     {
         var c = Colaborador(demissao: N(20)); // trabalha até o dia 20; 21 a 30 = 10 dias

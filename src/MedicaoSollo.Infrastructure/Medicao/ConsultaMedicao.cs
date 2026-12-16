@@ -39,6 +39,13 @@ public sealed record MedicaoMes(
 
     /// <summary>Σ P das linhas com valor; null quando nenhuma linha tem valor (decisão de 15/12: <c>p: null</c>).</summary>
     public decimal? TotalPostosOuNulo => Linhas.Any(l => l.Valores is not null) ? TotalPostos : null;
+
+    /// <summary>
+    /// docs/04 4-G: Σ da glosa de cada posto em R$ (<see cref="LinhaMedicaoGerada.GlosaValor"/>, já a 2 casas); null quando
+    /// nenhuma linha tem valor (como o <see cref="TotalPostosOuNulo"/>). Diferente de <see cref="Glosa"/> (Σ E + V − P),
+    /// que inclui o VT.
+    /// </summary>
+    public decimal? GlosaTotalOuNulo => Linhas.Any(l => l.GlosaValor is not null) ? Linhas.Sum(l => l.GlosaValor ?? 0) : null;
 }
 
 /// <summary>docs/04 4-F: lê do banco o que o cálculo precisa e chama <see cref="CalculoMedicaoMes"/>.</summary>
