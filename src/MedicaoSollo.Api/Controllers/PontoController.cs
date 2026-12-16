@@ -127,6 +127,9 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
         AuditarEntidadeCriada(importacao.Id);
         AuditarDetalhes(new { mes = m.ToString(), colaboradores = importacao.Colaboradores, dias = importacao.Dias });
 
+        // 4-G: importar o ponto cria a competência do mês e reconcilia as pendências do mês inteiro.
+        await this.SincronizarMesAsync(db, contratoId, m, null, UsuarioId, tempo.GetUtcNow(), ct);
+
         return Ok(new ImportacaoPontoResultadoDto(
             importacao.Id,
             m.ToString(),

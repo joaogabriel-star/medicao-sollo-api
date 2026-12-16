@@ -74,7 +74,10 @@ public static class ConsultasPendencias
                         .Select(i => new InteracaoPendenciaDto(
                             i.Id, Nome(i.AutorId), i.Perfil, i.Texto,
                             i.AnexoIds.Where(anexosDto.ContainsKey).Select(a => anexosDto[a]).ToList(),
-                            i.Em))
+                            i.Em,
+                            i.Tipo,
+                            i.RecebidaEm,
+                            i.Origem))
                         .ToList(),
                     p.CriadaEm,
                     p.AtualizadaEm);

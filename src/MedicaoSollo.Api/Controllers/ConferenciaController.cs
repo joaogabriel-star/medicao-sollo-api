@@ -172,6 +172,8 @@ public sealed class ConferenciaController(MedicaoSolloDbContext db, TimeProvider
             tamanhoAnotacao = anotacao?.Length ?? 0, // só o tamanho, nunca o texto
             nova,
         });
+        // 4-G: as pendências do colaborador no mês acompanham a decisão.
+        await this.SincronizarMesAsync(db, dia.ContratoId, mes, colaboradorId, UsuarioId, tempo.GetUtcNow(), ct);
         return NoContent();
     }
 

@@ -29,9 +29,11 @@ public sealed record PendenciaGerada(
     decimal? GlosaSugerida = null,
     bool Advertencia = false,
     NaturezaPendencia? NaturezaDefinida = null,
-    IReadOnlyList<PaginaEvidencia>? Paginas = null)
+    IReadOnlyList<PaginaEvidencia>? Paginas = null,
+    int? SecaoDefinida = null)
 {
-    public int SecaoOficio => CatalogoRegras.SecaoOficio(Regra);
+    /// <summary>A seção do catálogo; <see cref="SecaoDefinida"/> só na anotação da conferência (4-G: seção da origem do dia).</summary>
+    public int SecaoOficio => SecaoDefinida ?? CatalogoRegras.SecaoOficio(Regra);
 
     public NaturezaPendencia Natureza => NaturezaDefinida ?? CatalogoRegras.NaturezaPadrao(Regra);
 
@@ -69,16 +71,21 @@ public static class CatalogoRegras
         RegraId.R07 => 1,
         RegraId.R01 or RegraId.R10 => 3,
         RegraId.R11 or RegraId.R12 => 4,
-        _ => 2, // R02, R04, R05, R06, R08, R09, R13, R14, R15, R21; avisos R16, R19, R20, R30
+        // docs/04 4-G (fluxo novo): as glosas vão para a 3; as outras origens, para a 2.
+        RegraId.FaltaSemJustificativa or RegraId.AtestadoMedico or RegraId.DoisComparecimentos => 3,
+        _ => 2, // R02, R04, R05, R06, R08, R09, R13, R14, R15, R21; avisos R16, R19, R20, R30; 4-G: OcorrenciaSemRegistro,
+                // RegistroDevolvido, PontoCoberturaPendente e a anotação sem origem
     };
 
     /// <summary>
     /// Q4: por dia (R01, R05, R06, R12, R21, R30) e por período contínuo (R02, R08, R10) levam as datas na chave;
-    /// por colaborador (R04 desde 08/12, R07, R09, R11, R13, R14, R15, R16, R19) não.
+    /// por colaborador (R04 desde 08/12, R07, R09, R11, R13, R14, R15, R16, R19) não. Todas as do fluxo novo (4-G) levam
+    /// (por dia; as de registro, o período do registro dentro do mês).
     /// </summary>
     public static bool ChaveComDatas(RegraId regra) => regra is
         RegraId.R01 or RegraId.R05 or RegraId.R06 or RegraId.R12 or RegraId.R21 or RegraId.R30 or
-        RegraId.R02 or RegraId.R08 or RegraId.R10;
+        RegraId.R02 or RegraId.R08 or RegraId.R10 ||
+        RegrasFluxoMensal.Automatica(regra);
 
     /// <summary>
     /// Natureza padrão (docs/02 seção 3.8, v0.8, D32). A R07 começa como indício (escolaridade presumida) e vira
@@ -90,6 +97,8 @@ public static class CatalogoRegras
     {
         RegraId.R01 or RegraId.R09 or RegraId.R11 or RegraId.R12 or RegraId.R13 or RegraId.R19 or RegraId.R21
             => NaturezaPendencia.Comprovada,
+        // 4-G: as glosas saem de dias confirmados pela fiscalização (o ponto mostra); o resto pede documento ou explicação.
+        RegraId.FaltaSemJustificativa or RegraId.AtestadoMedico or RegraId.DoisComparecimentos => NaturezaPendencia.Comprovada,
         RegraId.R07 or RegraId.R16 or RegraId.R20 or RegraId.R30 => NaturezaPendencia.Indicio,
         _ => NaturezaPendencia.Esclarecimento, // R02, R04, R05, R06, R08, R14, R15
     };

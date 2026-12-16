@@ -237,6 +237,9 @@ public sealed class RegistrosAusenciaController(
             pontoCobertura = analisados.Any(a => a.Papel == PapelArquivo.PontoCobertura),
             substitutoExterno = registro.SubstitutoNome is not null, // só o fato, nunca o nome
         });
+        // 4-G: o primeiro registro do mês cria a competência; as pendências do colaborador acompanham.
+        await this.SincronizarPeriodosAsync(
+            db, registro.ContratoId, registro.ColaboradorId, [(registro.DataInicio, registro.DataFim)], UsuarioId, tempo.GetUtcNow(), ct);
         return StatusCode(StatusCodes.Status201Created, (await ParaDtosAsync([registro], ct)).Single());
     }
 
@@ -364,6 +367,9 @@ public sealed class RegistrosAusenciaController(
             substitutoExterno = registro.SubstitutoNome is not null, // só o fato, nunca o nome
             decisoesApagadas,
         });
+        await this.SincronizarPeriodosAsync(
+            db, registro.ContratoId, registro.ColaboradorId,
+            [(inicioAntigo, fimAntigo), (registro.DataInicio, registro.DataFim)], UsuarioId, tempo.GetUtcNow(), ct);
         return Ok((await ParaDtosAsync([registro], ct)).Single());
     }
 
@@ -394,6 +400,7 @@ public sealed class RegistrosAusenciaController(
         registro.Confirmar(UsuarioId, tempo.GetUtcNow());
         await db.SaveChangesAsync(ct);
         AuditarDetalhes(new { acao = "confirmar", statusAnterior = anterior.ToString() });
+        await SincronizarRegistroAsync(registro, ct);
         return NoContent();
     }
 
@@ -436,6 +443,7 @@ public sealed class RegistrosAusenciaController(
         registro.Devolver(motivo, UsuarioId, tempo.GetUtcNow());
         await db.SaveChangesAsync(ct);
         AuditarDetalhes(new { acao = "devolver", tamanhoMotivo = motivo.Length });
+        await SincronizarRegistroAsync(registro, ct);
         return NoContent();
     }
 
@@ -471,8 +479,14 @@ public sealed class RegistrosAusenciaController(
 
         await db.SaveChangesAsync(ct);
         AuditarDetalhes(new { arquivosRemovidos = arquivos.Count });
+        await SincronizarRegistroAsync(registro, ct);
         return NoContent();
     }
+
+    /// <summary>4-G: as pendências do colaborador nos meses do registro acompanham a mudança.</summary>
+    private Task SincronizarRegistroAsync(RegistroAusencia registro, CancellationToken ct) =>
+        this.SincronizarPeriodosAsync(
+            db, registro.ContratoId, registro.ColaboradorId, [(registro.DataInicio, registro.DataFim)], UsuarioId, tempo.GetUtcNow(), ct);
 
     // ------------------------------------------------------------------ leitura do formulário
 
