@@ -66,7 +66,7 @@ public sealed class AuthController(
             UsuarioId = usuario.Id,
             UsuarioNome = usuario.Nome,
             Perfil = usuario.Perfil,
-            Acao = "POST /api/v1/auth/login",
+            Acao = AcoesLegiveis.Login,
             Entidade = "Usuario",
             EntidadeId = usuario.Id.ToString(),
             Finalidade = "Login",

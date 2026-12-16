@@ -120,7 +120,7 @@ public sealed class ColaboradoresAtivosApiTests(ApiFixture fixture)
 
         // O log leva só os nomes dos campos.
         var detalhes = await fixture.NoBancoAsync(db => db.LogsAcesso.AsNoTracking()
-            .Where(l => l.Entidade == "Colaborador" && l.EntidadeId == criado.Id.ToString() && l.Acao.StartsWith("PUT"))
+            .Where(l => l.Entidade == "Colaborador" && l.EntidadeId == criado.Id.ToString() && l.Acao.Contains("(PUT /"))
             .Select(l => l.Detalhes)
             .SingleAsync()) ?? string.Empty; // sem Detalhes, o ShouldContain abaixo falha
         detalhes.ShouldContain("desligamento");

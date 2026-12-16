@@ -54,7 +54,7 @@ public sealed class ValoresCargoApiTests(ApiFixture fixture)
         item2.Remuneracao.ShouldBe(4444.44m);
 
         var log = await fixture.NoBancoAsync(db => db.LogsAcesso.AsNoTracking()
-            .Where(l => l.Entidade == "Cargo" && l.EntidadeId == cargoId.ToString() && l.Acao.StartsWith("PUT"))
+            .Where(l => l.Entidade == "Cargo" && l.EntidadeId == cargoId.ToString() && l.Acao.Contains("(PUT /"))
             .OrderByDescending(l => l.Em)
             .FirstAsync());
         log.Detalhes.ShouldNotBeNull();

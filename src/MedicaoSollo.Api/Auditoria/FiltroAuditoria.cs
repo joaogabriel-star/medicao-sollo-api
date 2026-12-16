@@ -26,6 +26,12 @@ public sealed class FiltroAuditoria(
     /// <summary>Chave em HttpContext.Items: finalidade do acesso (texto).</summary>
     public const string ChaveFinalidade = "auditoria.finalidade";
 
+    /// <summary>
+    /// Chave em HttpContext.Items: descrição da ação que substitui a de <see cref="AcoesLegiveis"/> (ex.: "Medição: geração
+    /// da planilha (forçada)"). Só texto fixo do código, nunca dado digitado.
+    /// </summary>
+    public const string ChaveAcao = "auditoria.acao";
+
     private static readonly JsonSerializerOptions OpcoesJson = CriarOpcoesJson();
 
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
@@ -51,7 +57,8 @@ public sealed class FiltroAuditoria(
             UsuarioId = http.User.ObterUsuarioId(),
             UsuarioNome = http.User.ObterNome(),
             Perfil = http.User.ObterPerfil(),
-            Acao = $"{http.Request.Method} /{context.ActionDescriptor.AttributeRouteInfo?.Template}",
+            Acao = AcoesLegiveis.Montar(
+                http.Request.Method, context.ActionDescriptor.AttributeRouteInfo?.Template, http.Items[ChaveAcao] as string),
             Entidade = atributo?.Entidade ?? context.Controller.GetType().Name.Replace("Controller", string.Empty),
             EntidadeId = ObterEntidadeId(context, atributo),
             Finalidade = http.Items[ChaveFinalidade] as string,

@@ -144,7 +144,7 @@ public sealed class UsuariosApiTests(ApiFixture fixture)
 
         // O log leva os nomes dos campos, não o nome da pessoa.
         var logs = await fixture.NoBancoAsync(db => db.LogsAcesso.AsNoTracking()
-            .Where(l => l.EntidadeId == criado.Id.ToString() && l.Acao.StartsWith("PUT"))
+            .Where(l => l.EntidadeId == criado.Id.ToString() && l.Acao.Contains("(PUT /"))
             .Select(l => l.Detalhes) // o ?? fica fora do SQL: COALESCE(jsonb, '') não é JSON válido
             .ToListAsync());
         logs.Count.ShouldBe(3);
