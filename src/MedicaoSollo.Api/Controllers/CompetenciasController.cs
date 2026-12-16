@@ -6,9 +6,11 @@ using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Domain.Competencias;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Infrastructure.Importacao;
+using MedicaoSollo.Infrastructure.Pendencias;
 using MedicaoSollo.Infrastructure.Persistencia;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.EntityFrameworkCore;
 
 namespace MedicaoSollo.Api.Controllers;
@@ -188,6 +190,74 @@ public sealed class CompetenciasController(MedicaoSolloDbContext db, TimeProvide
         await db.SaveChangesAsync(ct);
         return Ok(await MontarDetalheAsync(id, ct));
     }
+
+    /// <summary>
+    /// docs/04 4-G, Etapa 5: fecha o mês (só o Admin; a política deixa A F entrar para o 403 vir com texto). Condições:
+    /// ponto importado, conferência sem pendentes e a medição do mês gerada; com bloqueio, só forçando, com motivo
+    /// (gravado no histórico, nunca no log). Antes, as pendências do mês são atualizadas uma última vez. Ordem: 404 → 403
+    /// (não é Admin) → 409 <c>STATUS_INVALIDO</c> → 409 <c>FECHAMENTO_BLOQUEADO</c> (+ <c>bloqueios</c>, sem forçar) → 400
+    /// <c>motivo</c> (forçando: 10 a 1.000 caracteres). 200 com o painel do mês.
+    /// </summary>
+    [HttpPost("api/v1/competencias/{id:guid}/fechar")]
+    [Authorize(Policy = Politicas.PapelAdminOuFiscalizacao)]
+    [Auditar("Competencia", ParametroId = "id")]
+    [ProducesResponseType<PainelMesDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<PainelMesDto>> Fechar(
+        Guid id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] FecharCompetenciaRequest? corpo, CancellationToken ct)
+    {
+        var competencia = await db.Competencias.SingleOrDefaultAsync(c => c.Id == id, ct);
+        if (competencia is null || !PodeAcessarContrato(competencia.ContratoId))
+        {
+            return NaoEncontrado("Competência");
+        }
+
+        if (!FechamentoMes.PapelPermite(PerfilUsuario))
+        {
+            return Proibido("Só o Admin fecha o mês.");
+        }
+
+        if (!FechamentoMes.StatusPermite(competencia.Status))
+        {
+            return Conflito($"A competência está em {competencia.Status} e não pode ser fechada.", CodigoStatusInvalido);
+        }
+
+        var mes = MesCompetencia.Parse(competencia.Mes);
+        await AtualizacaoPendenciasMes.SincronizarAsync(db, competencia.ContratoId, mes, null, UsuarioId, tempo.GetUtcNow(), ct);
+        var bloqueios = await db.BloqueiosFechamentoAsync(competencia.ContratoId, mes, ct);
+        var forcado = bloqueios.Count > 0 && corpo?.Forcar == true;
+        if (bloqueios.Count > 0 && !forcado)
+        {
+            return Conflito(
+                "O mês ainda não pode ser fechado: " + string.Join(", ", bloqueios) + ". O Admin pode fechar mesmo assim (forcar=true, com motivo).",
+                CodigoFechamentoBloqueado,
+                ("bloqueios", bloqueios));
+        }
+
+        var motivo = corpo?.Motivo?.Trim() ?? string.Empty;
+        if (forcado && motivo.Length is < FechamentoMes.MotivoMinimo or > FechamentoMes.MotivoMaximo)
+        {
+            return ErroDeValidacao([("motivo",
+                $"Informe o motivo de fechar com bloqueio, com {FechamentoMes.MotivoMinimo} a {FechamentoMes.MotivoMaximo} caracteres.")]);
+        }
+
+        competencia.FecharMes(PerfilUsuario, UsuarioId, tempo.GetUtcNow(), forcado, forcado ? motivo : null);
+        await db.SaveChangesAsync(ct);
+
+        if (forcado)
+        {
+            HttpContext.Items[FiltroAuditoria.ChaveAcao] = "Competência: fechar o mês (forçado, motivo registrado no histórico)";
+        }
+
+        AuditarDetalhes(new { mes = competencia.Mes, forcado, bloqueios, motivoTamanho = forcado ? motivo.Length : 0 });
+        return Ok(await db.PainelAsync(competencia.ContratoId, mes, PerfilUsuario, ct));
+    }
+
+    public const string CodigoStatusInvalido = "STATUS_INVALIDO";
+    public const string CodigoFechamentoBloqueado = "FECHAMENTO_BLOQUEADO";
 
     /// <summary>Texto do 422 do "enviar", ou null se o envio pode seguir.</summary>
     private async Task<string?> MotivoParaNaoEnviarAsync(Guid competenciaId, CancellationToken ct)

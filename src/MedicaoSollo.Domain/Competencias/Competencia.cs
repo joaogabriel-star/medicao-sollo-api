@@ -82,6 +82,22 @@ public sealed class Competencia : EntidadeBase
         Status = destino;
     }
 
+    /// <summary>
+    /// docs/04 4-G: fecha o mês no fluxo novo (<see cref="FechamentoMes"/>). Lança <see cref="TransicaoInvalidaException"/>
+    /// se o status ou o perfil não permitem. As condições de dados (bloqueios) são conferidas pela API antes.
+    /// </summary>
+    public void FecharMes(Perfil perfil, Guid usuarioId, DateTimeOffset agora, bool forcado, string? motivo)
+    {
+        if (!FechamentoMes.StatusPermite(Status) || !FechamentoMes.PapelPermite(perfil))
+        {
+            throw new TransicaoInvalidaException(Status, perfil, AcaoCompetencia.Fechar);
+        }
+
+        _historico.Add(new HistoricoStatusCompetencia(Id, Status, StatusCompetencia.Fechada, usuarioId, agora, forcado, motivo));
+        Status = StatusCompetencia.Fechada;
+        AtualizadaEm = agora;
+    }
+
     public void DefinirNumeroOficio(string? numero) => NumeroOficio = Limpar(numero);
     public void DefinirNumeroNf(string? numero) => NumeroNf = Limpar(numero);
     public void DefinirNumeroProcessoSei(string? numero) => NumeroProcessoSei = Limpar(numero);
