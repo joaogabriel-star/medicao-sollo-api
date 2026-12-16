@@ -38,6 +38,7 @@ public sealed class MigrationsPublicadasTests
         "20261214195803_AdicionaTerceiroParEBatidaEditada",
         "20261215124221_AdicionaConferenciaPonto",
         "20261215161612_AdicionaMedicaoGerada",
+        "20261216130648_AdicionaBlocoFinal",
     ];
 
     private static List<string> NoCodigo() =>
