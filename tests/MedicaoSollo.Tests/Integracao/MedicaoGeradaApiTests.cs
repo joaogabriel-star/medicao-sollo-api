@@ -174,11 +174,11 @@ public sealed class MedicaoGeradaApiTests(ApiFixture fixture)
         // Ana: 1 falta (100) e VT 150 somado uma vez.
         (postoAna.K, postoAna.L, postoAna.M, postoAna.N, postoAna.O, postoAna.P).ShouldBe((31m, 1m, 0m, 0m, 0m, (decimal?)3150m));
         postoAna.Colaborador.ShouldBe(new ColaboradorPostoDto(anaId, ana, "M4-0101", cargo.Nome));
-        // Bia: atestado coberto = falta e cobertura no mesmo dia, sem glosa; M 1 e N 10 do saldo −01:10:
-        // 3.100 − (1 + 10/60) × (3.100/31/8,8) = 3.100 − 13,2575... = 3.086,74.
-        (postoBia.L, postoBia.M, postoBia.N, postoBia.O, postoBia.P).ShouldBe((1m, 1m, 10m, 1m, (decimal?)3086.74m));
+        // Bia: atestado coberto = falta e cobertura no mesmo dia, sem glosa; o saldo −01:10 NÃO entra em M e N
+        // (correção de 15/12: a Sollo não desconta atraso), então P = 3.100 cheio.
+        (postoBia.L, postoBia.M, postoBia.N, postoBia.O, postoBia.P).ShouldBe((1m, 0m, 0m, 1m, (decimal?)3100m));
         previa.Totais.P.ShouldNotBeNull();
-        previa.Totais.M.ShouldBeGreaterThanOrEqualTo(1m);
+        (previa.Totais.M, previa.Totais.N).ShouldBe((0m, 0m));
         previa.Avisos.ShouldNotContain(a => a.ColaboradorId == anaId || a.ColaboradorId == biaId);
         previa.Avisos.ShouldNotContain(a => a.Codigo == CalculoMedicaoMes.AvisoDiasPendentes);
         previa.Avisos.ShouldAllBe(a => !a.Mensagem.Contains(ana) && !a.Mensagem.Contains(bia));
@@ -208,7 +208,7 @@ public sealed class MedicaoGeradaApiTests(ApiFixture fixture)
             .ShouldBe(((decimal?)46.38m, (decimal?)21m, (decimal?)973.98m));
         var biaNaPlanilha = lida.Linhas.Single(l => l.Nome == bia);
         (biaNaPlanilha.FaltaHoras, biaNaPlanilha.FaltaMinutos, biaNaPlanilha.Calculados.TotalPosto)
-            .ShouldBe(((decimal?)1m, (decimal?)10m, (decimal?)3086.74m));
+            .ShouldBe(((decimal?)0m, (decimal?)0m, (decimal?)3100m));
 
         // Cada geração fica registrada (quem, quando, hash); a forçada com os pendentes e o motivo.
         var geracoes = await fixture.NoBancoAsync(db => db.GeracoesMedicao.AsNoTracking()

@@ -327,25 +327,34 @@ public sealed class CalculoMedicaoMesTests
         avisos[0].Mensagem.ShouldStartWith("Faltam 3 dias para decidir");
     }
 
-    // ------------------------------------------------------------------ M e N (decisão de 15/12, a)
+    // ------------------------------------------------------------------ M e N = 0 (correção de 15/12)
+    // A Sollo não desconta atraso: M e N saem 0 e o saldo negativo fica só como informação (SaldoNegativoMinutos).
 
     private static SaldoNegativoDia Saldo(ColaboradorMedicao c, DateOnly data, int minutos) => new(c.Id, data, minutos);
 
     [Fact]
-    public void Saldos_negativos_somam_em_M_horas_e_N_minutos()
+    public void Saldo_negativo_nao_entra_em_M_N_L_nem_P()
     {
         var c = Colaborador();
-        // −0:25 e −0:50 = 75 min = 1 h 15 min.
+        // −0:25 e −0:50 = 75 min: antes da correção, M 1 e N 15 (P 2.985,80).
         var linha = CalculoMedicaoMes.Linha(c, Novembro, [], Parametros(), [Saldo(c, N(3), 25), Saldo(c, N(4), 50)]);
 
-        (linha.FaltaHoras, linha.FaltaMinutos, linha.FaltaDias).ShouldBe((1m, 15m, 0m));
-        // P = 3.000 − 1 × (100/8,8) − 15 × (100/8,8/60) = 3.000 − 14,2045... = 2.985,7954... → 2.985,80.
-        linha.Valores!.TotalPosto.ShouldBe(2985.80m);
-        linha.Valores.SalarioBruto.ShouldBe(1500m); // Y só desconta L
+        (linha.FaltaHoras, linha.FaltaMinutos, linha.FaltaDias).ShouldBe((0m, 0m, 0m));
+        linha.Valores!.TotalPosto.ShouldBe(3000m);
+        linha.Valores.SalarioBruto.ShouldBe(1500m);
     }
 
     [Fact]
-    public void Dia_com_registro_confirmado_fica_fora_de_M_e_N_e_o_nao_confirmado_conta()
+    public void Saldo_negativo_fica_como_informacao_na_linha()
+    {
+        var c = Colaborador();
+        var linha = CalculoMedicaoMes.Linha(c, Novembro, [], Parametros(), [Saldo(c, N(3), 25), Saldo(c, N(4), 50)]);
+
+        linha.SaldoNegativoMinutos.ShouldBe(75);
+    }
+
+    [Fact]
+    public void Dia_com_registro_confirmado_fica_fora_do_saldo_informativo_e_o_nao_confirmado_conta()
     {
         var c = Colaborador();
         var trabalhado = new PontoDiaConferencia(SituacaoDiaPonto.Trabalhado, null);
@@ -360,11 +369,12 @@ public sealed class CalculoMedicaoMesTests
         var linha = CalculoMedicaoMes.Linha(c, Novembro, dias, Parametros(),
             [Saldo(c, N(3), 120), Saldo(c, N(4), 30), Saldo(c, N(5), 10)]);
 
-        (linha.FaltaHoras, linha.FaltaMinutos).ShouldBe((0m, 40m)); // 30 + 10; o dia 3 (−2:00) tem registro confirmado
+        linha.SaldoNegativoMinutos.ShouldBe(40); // 30 + 10; o dia 3 (−2:00) tem registro confirmado
+        (linha.FaltaHoras, linha.FaltaMinutos).ShouldBe((0m, 0m));
     }
 
     [Fact]
-    public void M_e_N_ignoram_saldo_fora_do_vinculo_e_de_outro_colaborador()
+    public void Saldo_informativo_ignora_saldo_fora_do_vinculo_e_de_outro_colaborador()
     {
         var c = Colaborador(demissao: N(20));
         var outro = Colaborador();
@@ -383,7 +393,7 @@ public sealed class CalculoMedicaoMesTests
         var (linhas, _) = CalculoMedicaoMes.Calcular(Novembro, [ana, bia], new ConferenciaMes(false, []),
             new HashSet<Guid> { ana.Id, bia.Id }, Parametros(), [Saldo(ana, N(3), 130), Saldo(bia, N(3), 5)]);
 
-        linhas.Select(l => (l.FaltaHoras, l.FaltaMinutos)).ShouldBe([(2m, 10m), (0m, 5m)]);
+        linhas.Select(l => (l.FaltaHoras, l.FaltaMinutos, l.SaldoNegativoMinutos)).ShouldBe([(0m, 0m, 130), (0m, 0m, 5)]);
     }
 
     [Fact]

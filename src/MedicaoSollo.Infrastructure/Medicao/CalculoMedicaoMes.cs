@@ -34,6 +34,7 @@ public sealed record ParametrosCalculoMedicao(
 /// <summary>
 /// Uma linha da planilha gerada (A–AD). Dias em decimal (fração 0,5). <see cref="Valores"/> (P, glosa, T, Y e provisões,
 /// já arredondados) é null quando o cargo não tem valor: a linha sai, com aviso, sem os valores.
+/// <see cref="SaldoNegativoMinutos"/> é só informação (correção de 15/12): não entra em L, M, N nem P.
 /// </summary>
 public sealed record LinhaMedicaoGerada(
     ColaboradorMedicao Colaborador,
@@ -46,7 +47,8 @@ public sealed record LinhaMedicaoGerada(
     decimal? VtGo,
     decimal? VaDia,
     decimal? VaDias,
-    ValoresCalculados? Valores)
+    ValoresCalculados? Valores,
+    int SaldoNegativoMinutos = 0)
 {
     /// <summary>T = R × S a 2 casas; não depende do valor do cargo (null sem VA no mês).</summary>
     public decimal? VaTotal => VaDia is { } r ? CalculadoraMedicao.Arredondar(r * (VaDias ?? 0)) : null;
@@ -73,9 +75,11 @@ public sealed record SaldoNegativoDia(Guid ColaboradorId, DateOnly Data, int Min
 /// demissão e, provisório, antes da admissão).</item>
 /// <item><b>O</b> = a parte dessa falta que a cobertura confirmada apaga. Assim <c>L − O</c> é exatamente a glosa da
 /// conferência (4-E): cobertura parcial glosa a diferença; dispensa conta como sem cobertura (O vazio).</item>
-/// <item><b>M</b> e <b>N</b> (decisão de 15/12, a) = soma, no mês, só dos saldos negativos dos dias <c>Trabalhado</c>
-/// do ponto dentro do vínculo, sem compensar com extras, sem tolerância e sem os dias com registro de ausência
-/// <c>Confirmado</c> (<see cref="MinutosDeFalta"/>); M = horas inteiras, N = os minutos que sobram (0 a 59).</item>
+/// <item><b>M</b> e <b>N</b> = 0 (correção de 15/12, depois da comparação com novembro: a Sollo não desconta atraso
+/// nem saída antecipada; substitui a decisão a). O saldo negativo dos dias <c>Trabalhado</c> do ponto dentro do vínculo,
+/// sem compensar com extras, sem tolerância e sem os dias com registro de ausência <c>Confirmado</c>
+/// (<see cref="MinutosDeFalta"/>), continua calculado só como informação em
+/// <see cref="LinhaMedicaoGerada.SaldoNegativoMinutos"/>: não entra em L, M, N nem P.</item>
 /// <item><b>R</b> = VA do mês; <b>S</b> (provisório) = dias úteis (segunda a sexta) do mês dentro do vínculo;
 /// <b>V</b> = VT GO do optante. U e W vazios (Q42).</item>
 /// <item><b>P</b>, <b>Y</b> e provisões pela <see cref="CalculadoraMedicao"/> (C01, C04, C05).</item>
@@ -100,8 +104,8 @@ public static class CalculoMedicaoMes
     public const string AvisoDiasPendentes = "DIAS_PENDENTES";
 
     /// <summary>
-    /// M e N em minutos: soma dos saldos negativos dos dias trabalhados do colaborador dentro do vínculo, menos os dias
-    /// com registro de ausência <c>Confirmado</c> (na conferência daquele dia).
+    /// Saldo negativo do mês em minutos (só informação; M e N são 0): soma dos saldos negativos dos dias trabalhados do
+    /// colaborador dentro do vínculo, menos os dias com registro de ausência <c>Confirmado</c> (na conferência daquele dia).
     /// </summary>
     public static int MinutosDeFalta(
         ColaboradorMedicao c, IEnumerable<SaldoNegativoDia> saldos, IEnumerable<DiaConferencia> dias)
@@ -196,7 +200,8 @@ public static class CalculoMedicaoMes
     /// <summary>
     /// A linha de um colaborador. <paramref name="dias"/> = os dias DELE na conferência (todos os status; só os
     /// confirmados contam). Dias fora do vínculo na conferência são ignorados (já entram inteiros em L).
-    /// <paramref name="saldos"/> = os saldos negativos do ponto (M e N; os de outros colaboradores são ignorados).
+    /// <paramref name="saldos"/> = os saldos negativos do ponto (só informação, em <see cref="LinhaMedicaoGerada.SaldoNegativoMinutos"/>;
+    /// os de outros colaboradores são ignorados). M e N saem 0.
     /// </summary>
     public static LinhaMedicaoGerada Linha(
         ColaboradorMedicao c, MesCompetencia mes, IEnumerable<DiaConferencia> dias, ParametrosCalculoMedicao parametros,
@@ -212,9 +217,10 @@ public static class CalculoMedicaoMes
             cobertura += contribuicao.Cobertura;
         }
 
-        var minutos = MinutosDeFalta(c, saldos ?? [], doColaborador);
-        decimal horas = minutos / 60;
-        decimal minutosRestantes = minutos % 60;
+        // Correção de 15/12: M e N = 0 (a Sollo não desconta atraso); o saldo negativo fica só como informação.
+        var saldoNegativo = MinutosDeFalta(c, saldos ?? [], doColaborador);
+        const decimal horas = 0;
+        const decimal minutosRestantes = 0;
 
         var d = mes.DiasNoMes;
         decimal k = d;
@@ -231,13 +237,13 @@ public static class CalculoMedicaoMes
                 parametros.Percentuais);
         }
 
-        return new LinhaMedicaoGerada(c, d, k, falta, horas, minutosRestantes, cobertura, vt, vaDia, vaDias, valores);
+        return new LinhaMedicaoGerada(c, d, k, falta, horas, minutosRestantes, cobertura, vt, vaDia, vaDias, valores, saldoNegativo);
     }
 
     /// <summary>
     /// As linhas do mês (por nome sem acento) e os avisos. <paramref name="conferencia"/> é a do mês inteiro;
     /// <paramref name="comPonto"/> = colaboradores com algum dia do ponto no mês; <paramref name="saldos"/> = os saldos
-    /// negativos dos dias trabalhados do mês (M e N).
+    /// negativos dos dias trabalhados do mês (só informação; M e N são 0).
     /// </summary>
     public static (IReadOnlyList<LinhaMedicaoGerada> Linhas, IReadOnlyList<AvisoMedicao> Avisos) Calcular(
         MesCompetencia mes,
