@@ -33,7 +33,7 @@ public static class AcoesLegiveis
         ["PUT /api/v1/ponto/traducoes"] = "Ponto: tabela de traduções",
 
         // Cadastros
-        ["PUT /api/v1/cargos/{cargoId:guid}/valores"] = "Cargo: valores do posto e remuneração",
+        ["PUT /api/v1/cargos/{cargoId:guid}/valores"] = "Cargo: valores do posto, remuneração e VA",
         ["POST /api/v1/contratos/{contratoId:guid}/cargos/{cargoId:guid}/valores"] = "Cargo: valor vigente",
         ["PUT /api/v1/contratos/{contratoId:guid}/parametros"] = "Contrato: parâmetros",
         ["POST /api/v1/colaboradores"] = "Colaborador: cadastrar",
@@ -45,9 +45,15 @@ public static class AcoesLegiveis
         ["POST /api/v1/usuarios/{usuarioId:guid}/redefinir-senha"] = "Usuário: redefinir senha",
 
         // Medição
-        ["PUT /api/v1/medicao/parametros"] = "Medição: parâmetros do mês",
+        ["PUT /api/v1/medicao/parametros"] = "Medição: parâmetros do mês (obsoleto)",
         ["GET /api/v1/medicao/planilha.xlsx"] = "Medição: geração da planilha",
         ["GET /api/v1/medicao/atestados.pdf"] = "Medição: PDF dos atestados",
+        ["GET /api/v1/medicao/pontos-cobertura.pdf"] = "Medição: PDF dos pontos das coberturas",
+
+        // Leituras com dado de colaborador (4-H)
+        ["GET /api/v1/alertas"] = "Alertas do mês",
+        ["GET /api/v1/conferencia/colaboradores"] = "Conferência: por colaborador",
+        ["GET /api/v1/ponto/atualizacao-colaboradores"] = "Ponto: atualização de colaboradores",
 
         // Pendências, saídas e fechamento (4-G)
         ["POST /api/v1/competencias/{id:guid}/pendencias"] = "Pendência: criar manual",

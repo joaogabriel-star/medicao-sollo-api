@@ -8,6 +8,9 @@ namespace MedicaoSollo.Api.Dtos;
 /// <param name="DataCorte">A maior data do mês com alguma batida; null se o arquivo não tem batida.</param>
 /// <param name="Colaboradores">Vinculados com pelo menos um dia gravado.</param>
 /// <param name="Dias">Dias gravados.</param>
+/// <param name="AtualizacaoColaboradores">
+/// docs/04 4-H (aditivo): o mesmo resumo do <c>GET /ponto/atualizacao-colaboradores</c>, já com esta importação.
+/// </param>
 public sealed record ImportacaoPontoResultadoDto(
     Guid ImportacaoId,
     string Mes,
@@ -16,7 +19,20 @@ public sealed record ImportacaoPontoResultadoDto(
     int Dias,
     IReadOnlyList<NaoVinculadoPontoDto> NaoVinculados,
     IReadOnlyList<LinhaRejeitadaDto> Rejeitadas,
-    IReadOnlyList<TextoQuantidadeDto> OcorrenciasNaoReconhecidas);
+    IReadOnlyList<TextoQuantidadeDto> OcorrenciasNaoReconhecidas,
+    AtualizacaoColaboradoresDto AtualizacaoColaboradores);
+
+/// <summary>Alguém do ponto sem cadastro (nome e matrícula como vieram no arquivo), para admitir.</summary>
+public sealed record PessoaSemCadastroDto(string? Nome, string? Matricula);
+
+/// <summary>Colaborador ativo no mês que não apareceu no ponto (possível desligamento).</summary>
+public sealed record AtivoSemPontoDto(Guid Id, string Nome, string? Matricula);
+
+/// <summary>
+/// docs/04 4-H: <c>GET /ponto/atualizacao-colaboradores?mes=</c> e o campo <c>atualizacaoColaboradores</c> do
+/// <c>POST /ponto/importar</c>. Nada é aplicado sozinho. Nome e matrícula só aqui, nunca no log.
+/// </summary>
+public sealed record AtualizacaoColaboradoresDto(IReadOnlyList<PessoaSemCadastroDto> SemCadastro, IReadOnlyList<AtivoSemPontoDto> AtivosSemPonto);
 
 public sealed record NaoVinculadoPontoDto(string? Matricula, string? Nome);
 

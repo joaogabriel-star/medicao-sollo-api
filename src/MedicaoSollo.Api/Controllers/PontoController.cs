@@ -101,6 +101,8 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
                     resultado.NaoReconhecidas.Sum(t => t.Quantidade)),
                 UsuarioId,
                 tempo.GetUtcNow());
+            // 4-H: quem ficou sem vínculo fica guardado para a atualização de colaboradores (só na resposta, nunca no log).
+            importacao.RegistrarNaoVinculados(resultado.NaoVinculados.Select(n => new PessoaNaoVinculadaPonto { Matricula = n.Matricula, Nome = n.Nome }));
 
             var presentes = resultado.Colaboradores.ToList();
             var inicio = m.PrimeiroDia;
@@ -124,8 +126,15 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
             await transacao.CommitAsync(ct);
         }
 
+        // 4-H: a atualização de colaboradores do mês, já com esta importação.
+        var atualizacao = await AtualizacaoAsync([contratoId], m, ct);
+
         AuditarEntidadeCriada(importacao.Id);
-        AuditarDetalhes(new { mes = m.ToString(), colaboradores = importacao.Colaboradores, dias = importacao.Dias });
+        AuditarDetalhes(new
+        {
+            mes = m.ToString(), colaboradores = importacao.Colaboradores, dias = importacao.Dias,
+            semCadastro = atualizacao.SemCadastro.Count, ativosSemPonto = atualizacao.AtivosSemPonto.Count, // só contagens
+        });
 
         // 4-G: importar o ponto cria a competência do mês e reconcilia as pendências do mês inteiro.
         await this.SincronizarMesAsync(db, contratoId, m, null, UsuarioId, tempo.GetUtcNow(), ct);
@@ -138,8 +147,57 @@ public sealed class PontoController(MedicaoSolloDbContext db, TimeProvider tempo
             importacao.Dias,
             resultado.NaoVinculados.Select(n => new NaoVinculadoPontoDto(n.Matricula, n.Nome)).ToList(),
             resultado.Rejeitadas.Select(r => new LinhaRejeitadaDto(r.Linha, r.Motivo)).ToList(),
-            resultado.NaoReconhecidas.Select(t => new TextoQuantidadeDto(t.Texto, t.Quantidade)).ToList()));
+            resultado.NaoReconhecidas.Select(t => new TextoQuantidadeDto(t.Texto, t.Quantidade)).ToList(),
+            ParaDto(atualizacao)));
     }
+
+    /// <summary>
+    /// docs/04 4-H: quem está no ponto do mês e não no cadastro (para admitir) e quem está ativo e não apareceu (possível
+    /// desligamento). Nada é aplicado. Os não vinculados vêm de todas as importações do mês (gravados desde 16/12),
+    /// conferidos de novo contra o cadastro de hoje. Lê dado de colaborador: auditado, só com contagens. 400 sem <c>mes</c>.
+    /// </summary>
+    [HttpGet("api/v1/ponto/atualizacao-colaboradores")]
+    [Authorize(Policy = Politicas.PapelAdminFiscalizacaoOuPreposta)]
+    [Auditar("Colaborador", RegistrarLeitura = true)]
+    [ProducesResponseType<AtualizacaoColaboradoresDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<AtualizacaoColaboradoresDto>> AtualizacaoColaboradores([FromQuery] string? mes, CancellationToken ct)
+    {
+        if (!MesCompetencia.TryParse(mes, out var m))
+        {
+            return ErroMes();
+        }
+
+        var atualizacao = await AtualizacaoAsync(ContratoIdsUsuario.ToList(), m, ct);
+        AuditarDetalhes(new { mes = m.ToString(), semCadastro = atualizacao.SemCadastro.Count, ativosSemPonto = atualizacao.AtivosSemPonto.Count });
+        return Ok(ParaDto(atualizacao));
+    }
+
+    /// <summary>Três idas ao banco: os não vinculados das importações do mês, o cadastro e quem tem dia no ponto.</summary>
+    private async Task<ResultadoAtualizacaoColaboradores> AtualizacaoAsync(IReadOnlyCollection<Guid> contratoIds, MesCompetencia m, CancellationToken ct)
+    {
+        var contratos = contratoIds.ToList();
+        var inicio = m.PrimeiroDia;
+        var fim = m.UltimoDia;
+        var listas = await db.ImportacoesPonto.AsNoTracking()
+            .Where(i => contratos.Contains(i.ContratoId) && i.Mes == inicio)
+            .Select(i => i.PessoasNaoVinculadas)
+            .ToListAsync(ct);
+        var colaboradores = await db.Colaboradores.AsNoTracking().Where(c => contratos.Contains(c.ContratoId)).ToListAsync(ct);
+        var comPonto = (await db.DiasPontoExcel.AsNoTracking()
+                .Where(d => contratos.Contains(d.ContratoId) && d.Data >= inicio && d.Data <= fim)
+                .Select(d => d.ColaboradorId)
+                .Distinct()
+                .ToListAsync(ct))
+            .ToHashSet();
+
+        return AtualizacaoColaboradoresPonto.Calcular(
+            listas.SelectMany(l => l).Select(p => new PessoaSemCadastro(p.Nome, p.Matricula)), colaboradores, comPonto, m);
+    }
+
+    private static AtualizacaoColaboradoresDto ParaDto(ResultadoAtualizacaoColaboradores a) => new(
+        a.SemCadastro.Select(p => new PessoaSemCadastroDto(p.Nome, p.Matricula)).ToList(),
+        a.AtivosSemPonto.Select(c => new AtivoSemPontoDto(c.Id, c.Nome, c.Matricula)).ToList());
 
     /// <summary>
     /// A tabela de traduções do contrato (ordenada pelo texto normalizado) e os textos da <c>Carga</c> e das
