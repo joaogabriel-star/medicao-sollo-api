@@ -104,7 +104,7 @@ public class LeitorAtivosTests
         var semCpf = Ler(Planilha("ATIVOS", ["MAT", "NOME", "CARGO", "SALARIO"], [[1, "Eva Ativos Ficticia", "Recepcionista", SalarioFicticio]]));
         semCpf.Erro!.ShouldContain("ADMISSÃO");
         semCpf.Erro!.ShouldContain("CPF");
-        semCpf.Erro.ShouldNotContain("Eva");
+        semCpf.Erro!.ShouldNotContain("Eva");
         semCpf.Linhas.ShouldBeEmpty();
     }
 
