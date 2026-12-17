@@ -10,7 +10,8 @@ namespace MedicaoSollo.Infrastructure.Medicao;
 
 /// <summary>
 /// O colaborador como a medição precisa. <see cref="ValorPosto"/> (E) e <see cref="Remuneracao"/> (F) são os valores do
-/// CARGO (docs/04 4-B), nunca de pessoa; null = cargo sem valor cadastrado.
+/// CARGO (docs/04 4-B), nunca de pessoa; null = cargo sem valor cadastrado. <see cref="VaDia"/> (R) é o VA por dia do
+/// CARGO e <see cref="VtGo"/> (V) o VT GO do cadastro do colaborador, null quando não é optante (docs/04 4-H, 16/12).
 /// </summary>
 public sealed record ColaboradorMedicao(
     Guid Id,
@@ -20,11 +21,18 @@ public sealed record ColaboradorMedicao(
     DateOnly? Admissao,
     DateOnly? Demissao,
     decimal? ValorPosto,
-    decimal? Remuneracao);
+    decimal? Remuneracao,
+    decimal? VaDia = null,
+    decimal? VtGo = null);
 
-/// <summary>Parâmetros do mês (docs/04 4-F) e do contrato que entram no cálculo.</summary>
-/// <param name="VaDia">R (VA por dia). 0 = VA vazio (padrão).</param>
-/// <param name="VtPorColaborador">V (VT GO do mês) dos optantes.</param>
+/// <summary>Parâmetros do contrato (e, obsoletos desde a 4-H, do mês) que entram no cálculo.</summary>
+/// <param name="VaDia">
+/// Obsoleto (4-H): R vem do cargo (<see cref="ColaboradorMedicao.VaDia"/>). Só vale para colaborador sem VA do cargo;
+/// a <see cref="ConsultaMedicao"/> passa 0 (o <c>/medicao/parametros</c> não entra mais na medição).
+/// </param>
+/// <param name="VtPorColaborador">
+/// Obsoleto (4-H): V vem do cadastro (<see cref="ColaboradorMedicao.VtGo"/>). A <see cref="ConsultaMedicao"/> passa vazio.
+/// </param>
 public sealed record ParametrosCalculoMedicao(
     decimal VaDia,
     IReadOnlyDictionary<Guid, decimal> VtPorColaborador,
@@ -88,8 +96,8 @@ public sealed record SaldoNegativoDia(Guid ColaboradorId, DateOnly Data, int Min
 /// sem compensar com extras, sem tolerância e sem os dias com registro de ausência <c>Confirmado</c>
 /// (<see cref="MinutosDeFalta"/>), continua calculado só como informação em
 /// <see cref="LinhaMedicaoGerada.SaldoNegativoMinutos"/>: não entra em L, M, N nem P.</item>
-/// <item><b>R</b> = VA do mês; <b>S</b> (provisório) = dias úteis (segunda a sexta) do mês dentro do vínculo;
-/// <b>V</b> = VT GO do optante. U e W vazios (Q42).</item>
+/// <item><b>R</b> = VA por dia do cargo (4-H; zero ou sem valor = VA vazio); <b>S</b> (provisório) = dias úteis
+/// (segunda a sexta) do mês dentro do vínculo; <b>V</b> = VT GO do cadastro do optante (4-H). U e W vazios (Q42).</item>
 /// <item><b>P</b>, <b>Y</b> e provisões pela <see cref="CalculadoraMedicao"/> (C01, C04, C05).</item>
 /// </list>
 /// <b>Arredondamento:</b> tudo em <c>decimal</c>, sem arredondar no meio; cada valor da linha (P, T, Y e cada provisão)
@@ -233,9 +241,11 @@ public static class CalculoMedicaoMes
 
         var d = mes.DiasNoMes;
         decimal k = d;
-        decimal? vaDia = parametros.VaDia > 0 ? parametros.VaDia : null;
+        // 4-H: R do cargo e V do cadastro; os parâmetros do mês (obsoletos) só valem na falta deles.
+        var r = c.VaDia ?? parametros.VaDia;
+        decimal? vaDia = r > 0 ? r : null;
         decimal? vaDias = vaDia is null ? null : DiasUteisNoVinculo(c, mes);
-        decimal? vt = parametros.VtPorColaborador.TryGetValue(c.Id, out var v) ? v : null;
+        decimal? vt = c.VtGo ?? (parametros.VtPorColaborador.TryGetValue(c.Id, out var v) ? v : null);
 
         ValoresCalculados? valores = null;
         if (c.ValorPosto is { } e && c.Remuneracao is { } f)

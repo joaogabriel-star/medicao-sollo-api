@@ -43,12 +43,22 @@ public sealed class MedicaoGeradaController(
 
     // ------------------------------------------------------------------ parâmetros do mês
 
-    /// <summary>Os parâmetros gravados, ou o padrão (VA null, nenhum VT).</summary>
+    /// <summary>Texto do <see cref="ObsoleteAttribute"/> das duas rotas de parâmetros do mês.</summary>
+    public const string ParametrosObsoletos =
+        "Obsoleto desde a 4-H (16/12): a medição usa o VA por dia do cargo (PUT /cargos/{id}/valores) e o VT do cadastro "
+        + "do colaborador (PUT /colaboradores/{id}). A rota continua respondendo nesta versão, sem efeito na medição.";
+
+    /// <summary>
+    /// Os parâmetros gravados, ou o padrão (VA null, nenhum VT). OBSOLETO (4-H): continua respondendo, sem uso na medição;
+    /// a resposta leva o cabeçalho <c>Deprecation: true</c>.
+    /// </summary>
     [HttpGet("api/v1/medicao/parametros")]
+    [Obsolete(ParametrosObsoletos)]
     [Authorize(Policy = Politicas.PapelAdminFiscalizacaoOuPreposta)]
     [ProducesResponseType<ParametrosMedicaoDto>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ParametrosMedicaoDto>> Parametros([FromQuery] string? mes, CancellationToken ct)
     {
+        Response.Headers["Deprecation"] = "true";
         if (!MesCompetencia.TryParse(mes, out var m))
         {
             return ErroMes();
@@ -67,9 +77,10 @@ public sealed class MedicaoGeradaController(
     /// Substitui os parâmetros do mês (A F P: a preposta informa VA e VT, decisão de 15/12). <c>va</c> null = sem VA.
     /// Ordem: 400 (mês, <c>va</c> negativo, item sem colaborador, VT ausente ou negativo, colaborador repetido) → 422
     /// (mais de um contrato; colaborador fora do contrato) → 409 (gravação simultânea). 204. Log só com o mês, o VA e a
-    /// QUANTIDADE de VTs (nunca o valor de cada pessoa).
+    /// QUANTIDADE de VTs (nunca o valor de cada pessoa). OBSOLETO (4-H): grava como antes, mas a medição não usa mais.
     /// </summary>
     [HttpPut("api/v1/medicao/parametros")]
+    [Obsolete(ParametrosObsoletos)]
     [Authorize(Policy = Politicas.PapelAdminFiscalizacaoOuPreposta)]
     [Auditar("ParametrosMedicaoMes")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -78,6 +89,7 @@ public sealed class MedicaoGeradaController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> DefinirParametros([FromQuery] string? mes, [FromBody] ParametrosMedicaoRequest? corpo, CancellationToken ct)
     {
+        Response.Headers["Deprecation"] = "true";
         var erros = new List<(string, string)>();
         if (!MesCompetencia.TryParse(mes, out var m))
         {
@@ -261,7 +273,7 @@ public sealed class MedicaoGeradaController(
         var hash = Convert.ToHexStringLower(SHA256.HashData(conteudo));
         var geracao = new GeracaoMedicao(
             contratoId, m, hash, medicao.Postos, medicao.TotalPostos, medicao.Pendentes, forcada, UsuarioId, tempo.GetUtcNow(),
-            forcada ? motivoLimpo : null, medicao.GlosaTotalOuNulo);
+            forcada ? motivoLimpo : null, medicao.GlosaTotalOuNulo, medicao.ValoresUsados);
         db.GeracoesMedicao.Add(geracao);
         await db.SaveChangesAsync(ct);
 
@@ -309,9 +321,50 @@ public sealed class MedicaoGeradaController(
 
         var itens = await CargaPacote.CarregarAsync(db, [contratoId], m, medicaoFinal: true, ct);
         AuditarDetalhes(new { mes = m.ToString(), totalRegistros = itens.Count, arquivo = "atestados.pdf" });
+        return await EnviarPdfAsync(m, itens, $"medicao-{m}-atestados.pdf", "dos atestados confirmados", pontosCobertura: false, ct);
+    }
+
+    /// <summary>
+    /// docs/04 4-H: o PDF único com os pontos anexados às coberturas do mês (PDF e imagens), por colaborador ausente
+    /// (<see cref="CargaPacote.CarregarPontosCoberturaAsync"/>), cada um precedido de um rosto (quem faltou, quem cobriu).
+    /// Mesmo teto (300 MB, 413 antes de começar) e mesmo envio em fluxo do PDF final: os bytes saem a cada documento, para
+    /// a Railway não fechar a conexão. Log só com o mês e a contagem.
+    /// </summary>
+    [HttpGet("api/v1/medicao/pontos-cobertura.pdf")]
+    [Authorize(Policy = Politicas.PapelAdminOuFiscalizacao)]
+    [Auditar("GeracaoMedicao", RegistrarLeitura = true)]
+    [ProducesResponseType<FileStreamResult>(StatusCodes.Status200OK, "application/pdf")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> PontosCobertura([FromQuery] string? mes, CancellationToken ct)
+    {
+        if (!MesCompetencia.TryParse(mes, out var m))
+        {
+            return ErroMes();
+        }
+
+        if (ExigirContratoUnico(out var contratoId) is { } problema)
+        {
+            return problema;
+        }
+
+        var itens = await CargaPacote.CarregarPontosCoberturaAsync(db, [contratoId], m, ct);
+        AuditarDetalhes(new { mes = m.ToString(), totalRegistros = itens.Count, arquivo = "pontos-cobertura.pdf" });
+        return await EnviarPdfAsync(m, itens, $"medicao-{m}-pontos-cobertura.pdf", "dos pontos das coberturas", pontosCobertura: true, ct);
+    }
+
+    /// <summary>
+    /// Gera e envia o PDF enquanto é montado (a cada documento), com o teto de <see cref="LimitePdf"/>: 413 antes de
+    /// começar pela estimativa, ou se o teto estourar antes do primeiro byte; depois disso, a conexão é abortada (o
+    /// download falha em vez de entregar um PDF cortado).
+    /// </summary>
+    private async Task<IActionResult> EnviarPdfAsync(
+        MesCompetencia m, IReadOnlyList<ItemPacote> itens, string nomeArquivo, string descricao, bool pontosCobertura, CancellationToken ct)
+    {
         if (Estimativa(itens) > LimitePdf)
         {
-            return GrandeDemais(m);
+            return GrandeDemais(m, descricao);
         }
 
         await using var repasse = new FluxoRepasse();
@@ -322,7 +375,7 @@ public sealed class MedicaoGeradaController(
                 Response.StatusCode = StatusCodes.Status200OK;
                 Response.ContentType = "application/pdf";
                 var disposicao = new ContentDispositionHeaderValue("attachment");
-                disposicao.SetHttpFileName($"medicao-{m}-atestados.pdf");
+                disposicao.SetHttpFileName(nomeArquivo);
                 Response.Headers.ContentDisposition = disposicao.ToString();
                 SemCache();
             }
@@ -332,17 +385,17 @@ public sealed class MedicaoGeradaController(
 
         try
         {
-            await PdfAtestadosPacote.GerarAsync(repasse, m, itens, AbrirAsync, LimitePdf, ct, TituloPdf, RepassarAsync);
+            await PdfAtestadosPacote.GerarAsync(repasse, m, itens, AbrirAsync, LimitePdf, ct, TituloPdf, RepassarAsync, pontosCobertura);
         }
         catch (PacoteGrandeDemaisException)
         {
             if (!Response.HasStarted && repasse.Repassados == 0)
             {
-                return GrandeDemais(m);
+                return GrandeDemais(m, descricao);
             }
 
-            logger.LogWarning("PDF final da medição de {Mes} passou de {Limite} MB depois de começar a ser enviado; conexão abortada.",
-                m.ToString(), LimitePdf / RegrasUpload.Megabyte);
+            logger.LogWarning("PDF {Descricao} da medição de {Mes} passou de {Limite} MB depois de começar a ser enviado; conexão abortada.",
+                descricao, m.ToString(), LimitePdf / RegrasUpload.Megabyte);
             HttpContext.Abort();
         }
 
@@ -373,11 +426,11 @@ public sealed class MedicaoGeradaController(
 
     private void SemCache() => Response.Headers.CacheControl = "no-store";
 
-    private ObjectResult GrandeDemais(MesCompetencia mes) =>
+    private ObjectResult GrandeDemais(MesCompetencia mes, string descricao) =>
         Problem(
             statusCode: StatusCodes.Status413PayloadTooLarge,
             title: "PDF grande demais",
-            detail: $"O PDF dos atestados confirmados de {mes.Mes:D2}/{mes.Ano:D4} passaria de {LimitePdf / RegrasUpload.Megabyte} MB. "
+            detail: $"O PDF {descricao} de {mes.Mes:D2}/{mes.Ano:D4} passaria de {LimitePdf / RegrasUpload.Megabyte} MB. "
                     + "Nada foi gerado. Reduza o tamanho dos documentos escaneados (por exemplo, digitalizando em resolução menor) "
                     + "ou procure o administrador.");
 }

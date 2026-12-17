@@ -48,11 +48,12 @@ public sealed class ColaboradoresAtivosController(MedicaoSolloDbContext db, Time
     }
 
     /// <summary>
-    /// Admissão à mão. Ordem: 400 (nome, CPF, cargo, admissão, tamanhos) → 422 (cargo fora dos contratos do usuário)
+    /// Admissão à mão. Ordem: 400 (nome, CPF, cargo, admissão, tamanhos, VT) → 422 (cargo fora dos contratos do usuário)
     /// → 409 <c>CPF_EXISTENTE</c> (com o <c>colaborador</c> que já tem o CPF, mascarado). O contrato é o do cargo.
+    /// docs/04 4-H: A F P (a fiscalização também edita o cadastro, por causa do VT); <c>optanteVt</c> e <c>vtGo</c> opcionais.
     /// </summary>
     [HttpPost("api/v1/colaboradores")]
-    [Authorize(Policy = Politicas.PapelAdminOuPreposta)]
+    [Authorize(Policy = Politicas.PapelAdminFiscalizacaoOuPreposta)]
     [Auditar("Colaborador")]
     [ProducesResponseType<ColaboradorAtivoDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -77,6 +78,7 @@ public sealed class ColaboradoresAtivosController(MedicaoSolloDbContext db, Time
             erros.Add(("admissao", "Informe a data de admissão."));
         }
 
+        erros.AddRange(ValidarVt(corpo.OptanteVt, corpo.VtGo));
         if (erros.Count > 0)
         {
             return ErroDeValidacao(erros);
@@ -104,6 +106,7 @@ public sealed class ColaboradoresAtivosController(MedicaoSolloDbContext db, Time
             colaborador.RegistrarMatricula(corpo.Matricula);
         }
 
+        colaborador.DefinirVt(corpo.OptanteVt == true, corpo.VtGo);
         db.Colaboradores.Add(colaborador);
         try
         {
@@ -119,17 +122,18 @@ public sealed class ColaboradoresAtivosController(MedicaoSolloDbContext db, Time
         }
 
         AuditarEntidadeCriada(colaborador.Id);
-        AuditarDetalhes(new { origem = "Admissão à mão", cargoId = cargo.Id });
+        AuditarDetalhes(new { origem = "Admissão à mão", cargoId = cargo.Id, optanteVt = colaborador.OptanteVt }); // nunca o valor do VT
         return StatusCode(StatusCodes.Status201Created,
             colaborador.ParaAtivoDto(new Dictionary<Guid, Cargo> { [cargo.Id] = cargo }, tempo.HojeEmBrasilia()));
     }
 
     /// <summary>
-    /// Corrige dados, cargo, admissão e desligamento (<c>null</c> reativa). Ordem: 404 → 400 → 422 (cargo de outro
-    /// contrato; desligamento antes da admissão). O log leva só os NOMES dos campos alterados, nunca os valores.
+    /// Corrige dados, cargo, admissão e desligamento (<c>null</c> reativa) e o VT (4-H: <c>optanteVt</c> null mantém).
+    /// Ordem: 404 → 400 → 422 (cargo de outro contrato; desligamento antes da admissão). O log leva só os NOMES dos campos
+    /// alterados, nunca os valores. docs/04 4-H: A F P.
     /// </summary>
     [HttpPut("api/v1/colaboradores/{colaboradorId:guid}")]
-    [Authorize(Policy = Politicas.PapelAdminOuPreposta)]
+    [Authorize(Policy = Politicas.PapelAdminFiscalizacaoOuPreposta)]
     [Auditar("Colaborador", ParametroId = "colaboradorId")]
     [ProducesResponseType<ColaboradorAtivoDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -144,6 +148,7 @@ public sealed class ColaboradoresAtivosController(MedicaoSolloDbContext db, Time
         }
 
         var erros = ValidarDados(corpo.Nome, corpo.Matricula);
+        erros.AddRange(ValidarVt(corpo.OptanteVt, corpo.VtGo));
         if (erros.Count > 0)
         {
             return ErroDeValidacao(erros);
@@ -164,7 +169,11 @@ public sealed class ColaboradoresAtivosController(MedicaoSolloDbContext db, Time
             return Regra("O desligamento não pode ser anterior à admissão.");
         }
 
-        var antes = new { colaborador.Nome, Matricula = colaborador.Matriculas.FirstOrDefault(), colaborador.CargoAtualId, colaborador.Admissao, colaborador.Demissao };
+        var antes = new
+        {
+            colaborador.Nome, Matricula = colaborador.Matriculas.FirstOrDefault(), colaborador.CargoAtualId, colaborador.Admissao,
+            colaborador.Demissao, colaborador.OptanteVt, colaborador.VtGo,
+        };
         colaborador.AtualizarNome(corpo.Nome!);
         if (!string.IsNullOrWhiteSpace(corpo.Matricula))
         {
@@ -173,6 +182,11 @@ public sealed class ColaboradoresAtivosController(MedicaoSolloDbContext db, Time
 
         colaborador.DefinirCargo(corpo.CargoId);
         colaborador.DefinirAdmissaoEDemissao(corpo.Admissao, corpo.Desligamento);
+        if (corpo.OptanteVt is { } optante)
+        {
+            colaborador.DefinirVt(optante, corpo.VtGo);
+        }
+
         await db.SaveChangesAsync(ct);
 
         var alterados = new (string Campo, bool Mudou)[]
@@ -182,6 +196,8 @@ public sealed class ColaboradoresAtivosController(MedicaoSolloDbContext db, Time
                 ("cargo", antes.CargoAtualId != colaborador.CargoAtualId),
                 ("admissao", antes.Admissao != colaborador.Admissao),
                 ("desligamento", antes.Demissao != colaborador.Demissao),
+                ("optanteVt", antes.OptanteVt != colaborador.OptanteVt),
+                ("vtGo", antes.VtGo != colaborador.VtGo),
             }
             .Where(x => x.Mudou)
             .Select(x => x.Campo)
@@ -392,6 +408,25 @@ public sealed class ColaboradoresAtivosController(MedicaoSolloDbContext db, Time
         if (matricula is not null && TextoNormalizado.LimparEspacos(matricula).Length > TamanhoMatricula)
         {
             erros.Add(("matricula", $"Use até {TamanhoMatricula} caracteres na matrícula."));
+        }
+
+        return erros;
+    }
+
+    /// <summary>
+    /// docs/04 4-H: o optante precisa do valor (maior que zero); o valor sem <c>optanteVt</c> é recusado (não se sabe se
+    /// a pessoa é optante). Com <c>optanteVt: false</c>, o valor é ignorado e apagado.
+    /// </summary>
+    internal static List<(string Campo, string Mensagem)> ValidarVt(bool? optante, decimal? vtGo)
+    {
+        var erros = new List<(string, string)>();
+        if (optante == true && vtGo is not > 0m)
+        {
+            erros.Add(("vtGo", "Informe o valor do VT GO, maior que zero, para o optante."));
+        }
+        else if (optante is null && vtGo is not null)
+        {
+            erros.Add(("optanteVt", "Informe optanteVt junto com o valor do VT GO."));
         }
 
         return erros;

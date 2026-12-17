@@ -41,10 +41,14 @@ public static class PdfAtestadosPacote
     /// <summary>Gera o PDF em <paramref name="saida"/> (só escrita; nunca é lida de volta). Devolve o número de páginas.</summary>
     /// <param name="titulo">Começo da linha de rosto ("Pacote do dia 28 - mês de apuração MM/AAAA").</param>
     /// <param name="aposDocumento">Chamado depois de cada documento (e do rosto), para o chamador repassar os bytes.</param>
+    /// <param name="pontosCobertura">
+    /// docs/04 4-H: o PDF dos pontos das coberturas. O rosto de cada item diz quem faltou e quem cobriu (sem o aviso de
+    /// "sem documento": o documento é o ponto de quem cobriu).
+    /// </param>
     /// <exception cref="PacoteGrandeDemaisException">A saída passou de <paramref name="limiteBytes"/>.</exception>
     public static async Task<int> GerarAsync(
         Stream saida, MesCompetencia mes, IReadOnlyList<ItemPacote> itens, AbrirDocumento abrir, long limiteBytes, CancellationToken ct,
-        string titulo = TituloPacote, AposDocumento? aposDocumento = null)
+        string titulo = TituloPacote, AposDocumento? aposDocumento = null, bool pontosCobertura = false)
     {
         var limitada = new FluxoSaidaLimitado(saida, limiteBytes);
         var paginas = 0;
@@ -56,14 +60,23 @@ public static class PdfAtestadosPacote
 
             if (itens.Count == 0)
             {
-                Aviso(builder, negrito, fonte, $"{titulo} - {mes.Mes:D2}/{mes.Ano:D4}", "Nenhum registro de ausência no mês.");
+                Aviso(builder, negrito, fonte, $"{titulo} - {mes.Mes:D2}/{mes.Ano:D4}",
+                    pontosCobertura ? "Nenhum ponto de cobertura anexado no mês." : "Nenhum registro de ausência no mês.");
                 paginas++;
             }
 
             foreach (var item in itens)
             {
                 ct.ThrowIfCancellationRequested();
-                PaginaDeRosto(builder, fonte, negrito, mes, item, titulo);
+                if (pontosCobertura)
+                {
+                    PaginaDeRostoCobertura(builder, fonte, negrito, mes, item, titulo);
+                }
+                else
+                {
+                    PaginaDeRosto(builder, fonte, negrito, mes, item, titulo);
+                }
+
                 paginas++;
 
                 foreach (var documento in item.Documentos)
@@ -153,6 +166,39 @@ public static class PdfAtestadosPacote
         {
             y -= 20;
             Escrever(pagina, negrito, 14, Margem, y, "ATENÇÃO: sem documento anexado.");
+        }
+    }
+
+    /// <summary>docs/04 4-H: o rosto do ponto de uma cobertura (quem faltou, o período e quem cobriu).</summary>
+    private static void PaginaDeRostoCobertura(
+        PdfDocumentBuilder builder, PdfDocumentBuilder.AddedFont fonte, PdfDocumentBuilder.AddedFont negrito, MesCompetencia mes, ItemPacote item,
+        string titulo)
+    {
+        var pagina = builder.AddPage(PageSize.A4);
+        var y = pagina.PageSize.Height - Margem - 20;
+
+        Escrever(pagina, negrito, 16, Margem, y, "Ponto da cobertura");
+        y -= 18;
+        Escrever(pagina, fonte, 10, Margem, y, $"{titulo} - mês de apuração {mes.Mes:D2}/{mes.Ano:D4}");
+        y -= 36;
+
+        var periodo = item.DataInicio == item.DataFim
+            ? Data(item.DataInicio)
+            : $"{Data(item.DataInicio)} a {Data(item.DataFim)}";
+        (string Rotulo, string Valor)[] campos =
+        [
+            ("Ausente", item.NomeColaborador),
+            ("Matrícula", item.Matricula ?? "não informada"),
+            ("Período", periodo),
+            ("Fração", item.Fracao == 0.5m ? "Meio período (0,5)" : "Dia inteiro"),
+            ("Quem cobriu", item.NomeSubstituto ?? "não informado"),
+            ("Matrícula", item.MatriculaSubstituto ?? "não informada"),
+        ];
+        foreach (var (rotulo, valor) in campos)
+        {
+            Escrever(pagina, negrito, 12, Margem, y, rotulo + ":");
+            Escrever(pagina, fonte, 12, Margem + 110, y, valor);
+            y -= 22;
         }
     }
 

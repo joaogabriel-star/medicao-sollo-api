@@ -46,12 +46,20 @@ public sealed record MedicaoMes(
     /// que inclui o VT.
     /// </summary>
     public decimal? GlosaTotalOuNulo => Linhas.Any(l => l.GlosaValor is not null) ? Linhas.Sum(l => l.GlosaValor ?? 0) : null;
+
+    /// <summary>docs/04 4-H: o VA (do cargo) e o VT (do cadastro) de cada linha, gravados na geração.</summary>
+    public IReadOnlyList<ValorUsadoMedicao> ValoresUsados => Linhas
+        .Select(l => new ValorUsadoMedicao { ColaboradorId = l.Colaborador.Id, VaDia = l.VaDia, DiasVa = l.VaDias, VtGo = l.VtGo })
+        .ToList();
 }
 
 /// <summary>docs/04 4-F: lê do banco o que o cálculo precisa e chama <see cref="CalculoMedicaoMes"/>.</summary>
 public static class ConsultaMedicao
 {
-    /// <summary>Parâmetros do mês gravados, ou o padrão (VA null, nenhum VT).</summary>
+    /// <summary>
+    /// Parâmetros do mês gravados, ou o padrão (VA null, nenhum VT). Obsoletos desde a 4-H (16/12): só o
+    /// <c>GET /medicao/parametros</c> os lê; a medição usa o VA do cargo e o VT do cadastro.
+    /// </summary>
     public static async Task<(decimal? Va, IReadOnlyList<VtColaboradorMes> Vts, bool Gravados)> ParametrosDoMesAsync(
         MedicaoSolloDbContext db, Guid contratoId, MesCompetencia mes, CancellationToken ct)
     {
@@ -72,7 +80,6 @@ public static class ConsultaMedicao
             .Where(c => c.Id == contratoId)
             .Select(c => c.Parametros)
             .SingleAsync(ct);
-        var (va, vts, _) = await ParametrosDoMesAsync(db, contratoId, mes, ct);
 
         var inicio = mes.PrimeiroDia;
         var fim = mes.UltimoDia;
@@ -87,9 +94,10 @@ public static class ConsultaMedicao
             .Select(c =>
             {
                 var cargo = c.CargoAtualId is { } id ? cargos.GetValueOrDefault(id) : null;
+                // 4-H: VA por dia do cargo e VT GO do cadastro (só do optante).
                 return new ColaboradorMedicao(
                     c.Id, c.Nome, c.Matriculas.FirstOrDefault(), cargo?.Nome, c.Admissao, c.Demissao,
-                    cargo?.ValorPostoContrato, cargo?.RemuneracaoContrato);
+                    cargo?.ValorPostoContrato, cargo?.RemuneracaoContrato, cargo?.VaDiaContrato, c.OptanteVt ? c.VtGo : null);
             })
             .ToList();
 
@@ -110,9 +118,10 @@ public static class ConsultaMedicao
             .ToList();
 
         var conferencia = await ConsultaConferencia.CarregarAsync(db, [contratoId], mes, null, ct);
+        // 4-H: os parâmetros do mês (VA e VT) não entram mais: o VA vem do cargo e o VT do cadastro.
         var parametros = new ParametrosCalculoMedicao(
-            va ?? 0,
-            vts.ToDictionary(v => v.ColaboradorId, v => v.VtGo),
+            0,
+            new Dictionary<Guid, decimal>(),
             parametrosContrato.DivisorHoraDia,
             parametrosContrato.Percentuais);
         var (linhas, avisos) = CalculoMedicaoMes.Calcular(mes, colaboradores, conferencia, comPonto, parametros, saldos);

@@ -265,6 +265,42 @@ public sealed class CalculoMedicaoMesTests
     }
 
     [Fact]
+    public void VA_do_cargo_e_VT_do_colaborador_prevalecem_sobre_os_parametros_antigos()
+    {
+        // docs/04 4-H: VA por dia vem do cargo e VT do cadastro do colaborador.
+        var c = Colaborador() with { VaDia = 47.00m, VtGo = 120m };
+        var parametros = Parametros(va: 46.38m, vts: new Dictionary<Guid, decimal> { [c.Id] = 150m });
+
+        var linha = CalculoMedicaoMes.Linha(c, Novembro, [], parametros);
+
+        (linha.VaDia, linha.VaDias, linha.VtGo).ShouldBe(((decimal?)47.00m, (decimal?)20m, (decimal?)120m));
+        linha.Valores!.VaTotal.ShouldBe(940.00m);
+        linha.Valores.TotalPosto.ShouldBe(3120m);
+    }
+
+    [Fact]
+    public void VA_do_cargo_igual_a_zero_e_sem_VA()
+    {
+        var c = Colaborador() with { VaDia = 0m };
+
+        var linha = CalculoMedicaoMes.Linha(c, Novembro, [], Parametros(va: 46.38m));
+
+        (linha.VaDia, linha.VaDias).ShouldBe(((decimal?)null, (decimal?)null));
+    }
+
+    [Fact]
+    public void Cargo_com_VA_e_colaborador_nao_optante()
+    {
+        // Não optante chega ao cálculo com VtGo null (ConsultaMedicao passa o VT só do optante).
+        var c = Colaborador() with { VaDia = 46.38m };
+
+        var linha = CalculoMedicaoMes.Linha(c, Novembro, [], Parametros());
+
+        (linha.VaDia, linha.VaDias, linha.VtGo).ShouldBe(((decimal?)46.38m, (decimal?)20m, (decimal?)null));
+        linha.Valores!.TotalPosto.ShouldBe(3000m);
+    }
+
+    [Fact]
     public void Arredonda_so_no_fim_de_cada_valor()
     {
         // E = 1.000 em 30 dias: diária 33,333...; uma falta → P = 966,666... → 966,67.

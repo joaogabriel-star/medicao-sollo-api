@@ -19,7 +19,7 @@ namespace MedicaoSollo.Api.Controllers;
 public sealed class CargosContratoController(MedicaoSolloDbContext db) : ApiControllerBase
 {
     /// <summary>
-    /// <c>{ id, nome, valorPosto, remuneracao }[]</c>, por nome sem acento. Os valores só vêm para Admin e Fiscalização
+    /// <c>{ id, nome, valorPosto, remuneracao, vaDia }[]</c>, por nome sem acento. Os valores só vêm para Admin e Fiscalização
     /// (o servidor decide; a Preposta recebe null).
     /// </summary>
     [HttpGet("api/v1/cargos")]
@@ -42,8 +42,9 @@ public sealed class CargosContratoController(MedicaoSolloDbContext db) : ApiCont
     }
 
     /// <summary>
-    /// Substitui os dois valores do cargo (sem vigência). Ordem: 404 (cargo fora dos contratos) → 400 (faltando, zero ou
-    /// negativo). O log guarda o valor anterior e o novo (são do contrato, não de pessoa).
+    /// Substitui os dois valores do cargo (sem vigência) e, se vier, o VA por dia (4-H; ausente mantém). Ordem: 404 (cargo
+    /// fora dos contratos) → 400 (faltando, zero ou negativo; VA negativo). O log guarda o valor anterior e o novo (são do
+    /// contrato, não de pessoa).
     /// </summary>
     [HttpPut("api/v1/cargos/{cargoId:guid}/valores")]
     [Authorize(Policy = Politicas.PapelAdmin)]
@@ -70,26 +71,37 @@ public sealed class CargosContratoController(MedicaoSolloDbContext db) : ApiCont
             erros.Add(("remuneracao", "Informe um valor maior que zero."));
         }
 
+        if (corpo.VaDia < 0m)
+        {
+            erros.Add(("vaDia", "O VA por dia não pode ser negativo."));
+        }
+
         if (erros.Count > 0)
         {
             return ErroDeValidacao(erros);
         }
 
-        var anterior = new { valorPosto = cargo.ValorPostoContrato, remuneracao = cargo.RemuneracaoContrato };
+        var anterior = new { valorPosto = cargo.ValorPostoContrato, remuneracao = cargo.RemuneracaoContrato, vaDia = cargo.VaDiaContrato };
         cargo.DefinirValoresContrato(corpo.ValorPosto!.Value, corpo.Remuneracao!.Value);
+        if (corpo.VaDia is { } vaDia)
+        {
+            cargo.DefinirVaDiaContrato(vaDia);
+        }
+
         await db.SaveChangesAsync(ct);
 
         AuditarDetalhes(new
         {
             anterior,
-            novo = new { valorPosto = cargo.ValorPostoContrato, remuneracao = cargo.RemuneracaoContrato },
+            novo = new { valorPosto = cargo.ValorPostoContrato, remuneracao = cargo.RemuneracaoContrato, vaDia = cargo.VaDiaContrato },
         });
         return Ok(ParaDto(cargo, veValores: true));
     }
 
-    /// <summary>docs/04 4-B: só Admin e Fiscalização veem a tabela de valores.</summary>
+    /// <summary>docs/04 4-B: só Admin e Fiscalização veem a tabela de valores (e o VA por dia, 4-H).</summary>
     internal static bool VeValores(Perfil perfil) => Papeis.De(perfil) is Papel.Admin or Papel.Fiscalizacao;
 
     private static CargoValoresDto ParaDto(Cargo c, bool veValores) =>
-        new(c.Id, c.Nome, veValores ? c.ValorPostoContrato : null, veValores ? c.RemuneracaoContrato : null);
+        new(c.Id, c.Nome, veValores ? c.ValorPostoContrato : null, veValores ? c.RemuneracaoContrato : null,
+            veValores ? c.VaDiaContrato : null);
 }

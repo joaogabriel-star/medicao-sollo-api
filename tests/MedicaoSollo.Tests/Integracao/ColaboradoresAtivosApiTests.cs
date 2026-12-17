@@ -171,10 +171,69 @@ public sealed class ColaboradoresAtivosApiTests(ApiFixture fixture)
             (await cliente.PostAsJsonAsync(Rota, Admissao(1))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         }
 
-        // Só A e P admitem e corrigem; a fiscalização só lê.
-        (await fiscal.PostAsJsonAsync(Rota, Admissao(2))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await operador.PutAsJsonAsync($"{Rota}/{Guid.NewGuid()}", new { nome = "X" })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        // docs/04 4-H: A F P admitem e corrigem (a fiscalização edita o VT no cadastro); o PUT de quem não existe é 404.
+        (await fiscal.PostAsJsonAsync(Rota, Admissao(2))).StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await operador.PutAsJsonAsync($"{Rota}/{Guid.NewGuid()}", new { nome = "X" })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await gestor.PostAsJsonAsync(Rota, Admissao(3))).StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await leitura.PutAsJsonAsync($"{Rota}/{Guid.NewGuid()}", new { nome = "X" })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    /// <summary>docs/04 4-H: VT do colaborador (optante e valor), editável por A F P; o log leva só os nomes dos campos.</summary>
+    [FactSkipSemBanco]
+    public async Task Vt_do_colaborador_comeca_nao_optante_e_e_editado_por_A_F_P()
+    {
+        using var preposta = await fixture.CriarClienteAutenticadoAsync("preposta@teste.local");
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+        var cargoId = await CargoAsync(preposta);
+
+        // Sem os campos: não optante.
+        var criado = (await (await preposta.PostAsJsonAsync(Rota, new
+        {
+            nome = "Eva M1 Teste VT", cpf = CpfDo(5), matricula = "M1-0500", cargoId, admissao = "2026-11-03",
+        })).Content.ReadFromJsonAsync<ColaboradorAtivoDto>(ApiFixture.Json))!;
+        (criado.OptanteVt, criado.VtGo).ShouldBe((false, (decimal?)null));
+        var rota = $"{Rota}/{criado.Id}";
+        object Corpo(bool? optanteVt, decimal? vtGo) => new
+        {
+            nome = "Eva M1 Teste VT", matricula = "M1-0500", cargoId, admissao = "2026-11-03", optanteVt, vtGo,
+        };
+
+        // Optante sem valor (ou com zero) e valor sem optanteVt: 400.
+        (await preposta.PutAsJsonAsync(rota, Corpo(true, null))).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await preposta.PutAsJsonAsync(rota, Corpo(true, 0m))).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await preposta.PutAsJsonAsync(rota, Corpo(null, 10m))).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        // A fiscalização marca optante, com o valor.
+        var optante = await fiscal.PutAsJsonAsync(rota, Corpo(true, 187.45m));
+        optante.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var dto = (await optante.Content.ReadFromJsonAsync<ColaboradorAtivoDto>(ApiFixture.Json))!;
+        (dto.OptanteVt, dto.VtGo).ShouldBe((true, (decimal?)187.45m));
+
+        // O front antigo (sem optanteVt) não mexe no VT.
+        var semCampo = await preposta.PutAsJsonAsync(rota, new { nome = "Eva M1 Teste VT", matricula = "M1-0500", cargoId, admissao = "2026-11-03" });
+        (await semCampo.Content.ReadFromJsonAsync<ColaboradorAtivoDto>(ApiFixture.Json))!.VtGo.ShouldBe(187.45m);
+
+        // Desmarcar apaga o valor (mesmo que venha um valor junto).
+        var desmarcado = (await (await preposta.PutAsJsonAsync(rota, Corpo(false, 187.45m)))
+            .Content.ReadFromJsonAsync<ColaboradorAtivoDto>(ApiFixture.Json))!;
+        (desmarcado.OptanteVt, desmarcado.VtGo).ShouldBe((false, (decimal?)null));
+
+        // Admissão já como optante.
+        var admitido = await preposta.PostAsJsonAsync(Rota, new
+        {
+            nome = "Ivo M1 Teste VT", cpf = CpfDo(5, 2), cargoId, admissao = "2026-11-03", optanteVt = true, vtGo = 99.9m,
+        });
+        admitido.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var admitidoDto = (await admitido.Content.ReadFromJsonAsync<ColaboradorAtivoDto>(ApiFixture.Json))!;
+        (admitidoDto.OptanteVt, admitidoDto.VtGo).ShouldBe((true, (decimal?)99.9m));
+
+        // O log leva os nomes dos campos, nunca o valor.
+        var detalhes = await fixture.NoBancoAsync(db => db.LogsAcesso.AsNoTracking()
+            .Where(l => l.Entidade == "Colaborador" && (l.EntidadeId == criado.Id.ToString() || l.EntidadeId == admitidoDto.Id.ToString()))
+            .Select(l => l.Detalhes)
+            .ToListAsync());
+        detalhes.OfType<string>().ShouldContain(d => d.Contains("vtGo") && d.Contains("optanteVt"));
+        detalhes.OfType<string>().ShouldAllBe(d => !d.Contains("187.45") && !d.Contains("187,45") && !d.Contains("99.9") && !d.Contains("99,9"));
     }
 
     [FactSkipSemBanco]

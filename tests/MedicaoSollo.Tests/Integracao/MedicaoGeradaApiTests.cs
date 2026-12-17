@@ -64,16 +64,22 @@ public sealed class MedicaoGeradaApiTests(ApiFixture fixture)
         using var gestor = await fixture.CriarClienteAutenticadoAsync("gestor@teste.local");
         using var leitura = await fixture.CriarClienteAutenticadoAsync("leitura@teste.local");
 
-        // Valores fictícios no último cargo (o mesmo que o ValoresCargoApiTests usa).
+        // Valores fictícios no último cargo (o mesmo que o ValoresCargoApiTests usa), com o VA por dia (4-H).
         var cargos = (await gestor.GetFromJsonAsync<List<CargoValoresDto>>("/api/v1/cargos", ApiFixture.Json))!;
         var cargo = cargos.Last();
-        (await gestor.PutAsJsonAsync($"/api/v1/cargos/{cargo.Id}/valores", new { valorPosto = 3100m, remuneracao = 1550m }))
+        (await gestor.PutAsJsonAsync($"/api/v1/cargos/{cargo.Id}/valores", new { valorPosto = 3100m, remuneracao = 1550m, vaDia = 46.38m }))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
 
         const string ana = "Ana M4 Medicao Teste";
         const string bia = "Bia M4 Medicao Teste";
         var anaId = await ColaboradorAsync(preposta, cargo.Id, ana, 1, "M4-0101");
         var biaId = await ColaboradorAsync(preposta, cargo.Id, bia, 2, "M4-0102");
+
+        // 4-H: o VT vem do cadastro (Ana optante, R$ 150 fictícios; Bia não optante).
+        (await preposta.PutAsJsonAsync($"/api/v1/colaboradores/{anaId}", new
+        {
+            nome = ana, matricula = "M4-0101", cargoId = cargo.Id, admissao = "2080-01-02", optanteVt = true, vtGo = 150m,
+        })).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // ---- Acesso ----
         (await leitura.GetAsync($"{Rota}/parametros?mes={Mes}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -83,8 +89,10 @@ public sealed class MedicaoGeradaApiTests(ApiFixture fixture)
         (await fiscal.GetAsync($"{Rota}/previa?mes=2081-3")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await fiscal.GetAsync($"{Rota}/planilha.xlsx")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
-        // ---- Parâmetros: padrão vazio (va null); A F P leem e gravam (decisão de 15/12) ----
-        var padrao = (await preposta.GetFromJsonAsync<ParametrosMedicaoDto>($"{Rota}/parametros?mes={Mes}", ApiFixture.Json))!;
+        // ---- Parâmetros (OBSOLETOS desde a 4-H): continuam respondendo, com Deprecation, e não entram na medição ----
+        var obsoleto = await preposta.GetAsync($"{Rota}/parametros?mes={Mes}");
+        obsoleto.Headers.GetValues("Deprecation").ShouldBe(["true"]);
+        var padrao = (await obsoleto.Content.ReadFromJsonAsync<ParametrosMedicaoDto>(ApiFixture.Json))!;
         (padrao.Va, padrao.VtPorColaborador.Count).ShouldBe(((decimal?)null, 0));
         (await leitura.PutAsJsonAsync($"{Rota}/parametros?mes={Mes}", new { va = 46.38m })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await preposta.PutAsJsonAsync($"{Rota}/parametros?mes={Mes}", new { va = (decimal?)null, vtPorColaborador = Array.Empty<object>() }))
@@ -99,14 +107,15 @@ public sealed class MedicaoGeradaApiTests(ApiFixture fixture)
         {
             va = 46.38m, vtPorColaborador = new[] { new { colaboradorId = Guid.NewGuid(), vtGo = 1m } },
         })).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        // Valores DIFERENTES dos do cargo e do cadastro: a medição abaixo mostra que eles não são usados.
         var gravado = await preposta.PutAsJsonAsync($"{Rota}/parametros?mes={Mes}", new
         {
-            va = 46.38m, vtPorColaborador = new[] { new { colaboradorId = anaId, vtGo = 150m } },
+            va = 99m, vtPorColaborador = new[] { new { colaboradorId = anaId, vtGo = 999m }, new { colaboradorId = biaId, vtGo = 888m } },
         });
         gravado.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         var parametros = (await preposta.GetFromJsonAsync<ParametrosMedicaoDto>($"{Rota}/parametros?mes={Mes}", ApiFixture.Json))!;
-        parametros.Va.ShouldBe(46.38m);
-        parametros.VtPorColaborador.ShouldBe([new VtColaboradorDto(anaId, 150m)]);
+        parametros.Va.ShouldBe(99m);
+        parametros.VtPorColaborador.Count.ShouldBe(2);
 
         // ---- Sem ponto: prévia com aviso, planilha bloqueada ----
         var semPonto = await PreviaAsync(fiscal);
@@ -171,11 +180,11 @@ public sealed class MedicaoGeradaApiTests(ApiFixture fixture)
         (previa.Pendentes, previa.PodeGerar).ShouldBe((0, true));
         var postoAna = previa.Postos.Single(l => l.Colaborador.Id == anaId);
         var postoBia = previa.Postos.Single(l => l.Colaborador.Id == biaId);
-        // Ana: 1 falta (100) e VT 150 somado uma vez.
+        // Ana: 1 falta (100) e o VT 150 do CADASTRO somado uma vez (não o 999 dos parâmetros obsoletos).
         (postoAna.K, postoAna.L, postoAna.M, postoAna.N, postoAna.O, postoAna.P).ShouldBe((31m, 1m, 0m, 0m, 0m, (decimal?)3150m));
         postoAna.Colaborador.ShouldBe(new ColaboradorPostoDto(anaId, ana, "M4-0101", cargo.Nome));
         // Bia: atestado coberto = falta e cobertura no mesmo dia, sem glosa; o saldo −01:10 NÃO entra em M e N
-        // (correção de 15/12: a Sollo não desconta atraso), então P = 3.100 cheio.
+        // (correção de 15/12: a Sollo não desconta atraso), então P = 3.100 cheio (não optante: o 888 dos parâmetros não entra).
         (postoBia.L, postoBia.M, postoBia.N, postoBia.O, postoBia.P).ShouldBe((1m, 0m, 0m, 1m, (decimal?)3100m));
         previa.Totais.P.ShouldNotBeNull();
         (previa.Totais.M, previa.Totais.N).ShouldBe((0m, 0m));
@@ -217,10 +226,41 @@ public sealed class MedicaoGeradaApiTests(ApiFixture fixture)
         geracoes[1].Sha256.ShouldBe(Convert.ToHexStringLower(SHA256.HashData(bytes)));
         geracoes[1].Linhas.ShouldBe(previa.Postos.Count);
 
+        // 4-H: a geração grava o VA (do cargo) e o VT (do cadastro) que usou.
+        var usadoAna = geracoes[1].ValoresUsados.Single(v => v.ColaboradorId == anaId);
+        (usadoAna.VaDia, usadoAna.DiasVa, usadoAna.VtGo).ShouldBe(((decimal?)46.38m, (decimal?)21m, (decimal?)150m));
+        var usadoBia = geracoes[1].ValoresUsados.Single(v => v.ColaboradorId == biaId);
+        (usadoBia.VaDia, usadoBia.VtGo).ShouldBe(((decimal?)46.38m, (decimal?)null));
+        geracoes[1].ValoresUsados.Count.ShouldBe(previa.Postos.Count);
+
         // ---- PDF final: só Confirmado; a Bia ainda está Registrado ----
         using (var vazio = PdfDocument.Open(await (await fiscal.GetAsync($"{Rota}/atestados.pdf?mes={Mes}")).Content.ReadAsByteArrayAsync()))
         {
             vazio.NumberOfPages.ShouldBe(1); // "nenhum registro"
+        }
+
+        // ---- 4-H: PDF dos pontos das coberturas (A F; Registrado já entra): rosto e o ponto de quem cobriu ----
+        (await preposta.GetAsync($"{Rota}/pontos-cobertura.pdf?mes={Mes}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await leitura.GetAsync($"{Rota}/pontos-cobertura.pdf?mes={Mes}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await fiscal.GetAsync($"{Rota}/pontos-cobertura.pdf?mes=2081-3")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var pontos = await gestor.GetAsync($"{Rota}/pontos-cobertura.pdf?mes={Mes}");
+        pontos.StatusCode.ShouldBe(HttpStatusCode.OK);
+        pontos.Content.Headers.ContentType!.MediaType.ShouldBe("application/pdf");
+        pontos.Content.Headers.ContentDisposition!.FileNameStar.ShouldBe($"medicao-{Mes}-pontos-cobertura.pdf");
+        pontos.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        using (var documento = PdfDocument.Open(await pontos.Content.ReadAsByteArrayAsync()))
+        {
+            documento.NumberOfPages.ShouldBe(2); // rosto da cobertura e o ponto
+            var rosto = ArquivosFicticios.TextoSemEspaco(documento.GetPage(1));
+            rosto.ShouldContain("Pontodacobertura");
+            rosto.ShouldContain("PessoaExternaFicticiaM4"); // quem cobriu
+            rosto.ShouldNotContain("semdocumento", Case.Insensitive);
+            ArquivosFicticios.TextoSemEspaco(documento.GetPage(2)).ShouldContain("PONTOFICTICIOM4");
+        }
+
+        using (var vazioPontos = PdfDocument.Open(await (await fiscal.GetAsync($"{Rota}/pontos-cobertura.pdf?mes=2081-04")).Content.ReadAsByteArrayAsync()))
+        {
+            vazioPontos.NumberOfPages.ShouldBe(1); // "nenhum ponto de cobertura"
         }
 
         (await fiscal.PostAsync($"/api/v1/registros-ausencia/{registroBia.Id}/confirmar", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
@@ -250,6 +290,7 @@ public sealed class MedicaoGeradaApiTests(ApiFixture fixture)
 
         logs.OfType<string>().ShouldContain(l => l.Replace(" ", string.Empty).Contains("\"forcada\":true"));
         logs.OfType<string>().ShouldContain(l => l.Replace(" ", string.Empty).Contains($"\"motivoTamanho\":{motivo.Length}"));
-        logs.OfType<string>().ShouldContain(l => l.Replace(" ", string.Empty).Contains("\"vts\":1"));
+        logs.OfType<string>().ShouldContain(l => l.Replace(" ", string.Empty).Contains("\"vts\":2"));
+        logs.OfType<string>().ShouldContain(l => l.Replace(" ", string.Empty).Contains("\"arquivo\":\"pontos-cobertura.pdf\""));
     }
 }

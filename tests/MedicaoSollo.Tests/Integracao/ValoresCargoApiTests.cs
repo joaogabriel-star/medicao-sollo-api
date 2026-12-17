@@ -96,6 +96,52 @@ public sealed class ValoresCargoApiTests(ApiFixture fixture)
         depois.ShouldBe(antes);
     }
 
+    /// <summary>
+    /// docs/04 4-H: VA por dia do cargo. O seed preenche os cargos do contrato (46,38 e 47,00); o Admin edita no PUT
+    /// (ausente mantém, zero vale, negativo é 400); só Admin e Fiscalização veem. Valores do teste fictícios.
+    /// </summary>
+    [FactSkipSemBanco]
+    public async Task Va_por_dia_do_cargo_vem_do_seed_e_o_admin_edita()
+    {
+        using var admin = await fixture.CriarClienteAutenticadoAsync("gestor@teste.local");
+        using var fiscal = await fixture.CriarClienteAutenticadoAsync("fiscal@teste.local");
+        using var preposta = await fixture.CriarClienteAutenticadoAsync("preposta@teste.local");
+
+        // Seed (cargos que nenhum teste altera).
+        var cargos = await ListarAsync(fiscal);
+        cargos.Single(c => c.Nome == "Recepcionista").VaDia.ShouldBe(46.38m);
+        cargos.Single(c => c.Nome == "Encarregado Geral").VaDia.ShouldBe(46.38m);
+        cargos.Single(c => c.Nome == "Secretário Executivo I").VaDia.ShouldBe(47.00m);
+        cargos.Single(c => c.Nome == "Secretário Executivo II – Bilíngue").VaDia.ShouldBe(47.00m);
+
+        var cargoId = cargos.Last().Id;
+        var rota = $"{Rota}/{cargoId}/valores";
+        var resposta = await admin.PutAsJsonAsync(rota, new { valorPosto = 1000m, remuneracao = 500m, vaDia = 12.34m });
+        resposta.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await resposta.Content.ReadFromJsonAsync<CargoValoresDto>(ApiFixture.Json))!.VaDia.ShouldBe(12.34m);
+
+        // Sem vaDia: mantém. Negativo: 400 (nada muda). Zero: vale.
+        (await admin.PutAsJsonAsync(rota, new { valorPosto = 1000m, remuneracao = 500m })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await ListarAsync(fiscal)).Single(c => c.Id == cargoId).VaDia.ShouldBe(12.34m);
+        (await admin.PutAsJsonAsync(rota, new { valorPosto = 1000m, remuneracao = 500m, vaDia = -1m })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ListarAsync(admin)).Single(c => c.Id == cargoId).VaDia.ShouldBe(12.34m);
+        (await admin.PutAsJsonAsync(rota, new { valorPosto = 1000m, remuneracao = 500m, vaDia = 0m })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await ListarAsync(admin)).Single(c => c.Id == cargoId).VaDia.ShouldBe(0m);
+
+        // A preposta não vê o VA.
+        (await ListarAsync(preposta)).ShouldAllBe(c => c.VaDia == null);
+        (await preposta.GetStringAsync(Rota)).ShouldContain("\"vaDia\":null");
+
+        // Auditado com o anterior e o novo (valor do cargo, não de pessoa).
+        var log = await fixture.NoBancoAsync(db => db.LogsAcesso.AsNoTracking()
+            .Where(l => l.Entidade == "Cargo" && l.EntidadeId == cargoId.ToString() && l.Acao.Contains("(PUT /"))
+            .OrderByDescending(l => l.Em)
+            .FirstAsync());
+        log.Detalhes.ShouldNotBeNull();
+        log.Detalhes.ShouldContain("vaDia");
+        log.Detalhes.ShouldContain("12.34");
+    }
+
     [FactSkipSemBanco]
     public async Task Leitura_e_sollo_nao_listam_cargos()
     {

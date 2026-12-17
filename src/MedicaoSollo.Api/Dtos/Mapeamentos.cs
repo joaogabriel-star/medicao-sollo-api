@@ -177,7 +177,9 @@ public static class Mapeamentos
         c.CargoAtualId is { } id && cargos.TryGetValue(id, out var cargo) ? new CargoResumoDto(cargo.Id, cargo.Nome) : null,
         c.Admissao,
         c.Demissao,
-        BuscaColaboradores.Ativo(c, hoje));
+        BuscaColaboradores.Ativo(c, hoje),
+        c.OptanteVt,
+        c.VtGo);
 
     public static ColaboradorDto ParaDto(this Colaborador c, Cargo? cargoAtual) => new(
         c.Id,

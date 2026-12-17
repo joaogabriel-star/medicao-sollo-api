@@ -70,4 +70,51 @@ public static class CargaPacote
 
         return PacoteDia28.Montar(mes, registros, colaboradores, cargos, documentos, comPonto, complementos);
     }
+
+    /// <summary>
+    /// docs/04 4-H: os pontos anexados às coberturas do mês, para o PDF único da Medição. Entram os registros não excluídos
+    /// que cruzam o mês, <c>Registrado</c> ou <c>Confirmado</c> (a regra do pacote; <c>Devolvido</c> fica de fora até ser
+    /// corrigido), com cobertura e com o arquivo do ponto de quem cobriu. Cada item leva só esse arquivo em
+    /// <see cref="ItemPacote.Documentos"/>. Ordem do pacote: nome do colaborador ausente (sem acento), depois a data.
+    /// </summary>
+    public static async Task<IReadOnlyList<ItemPacote>> CarregarPontosCoberturaAsync(
+        MedicaoSolloDbContext db, IReadOnlyCollection<Guid> contratoIds, MesCompetencia mes, CancellationToken ct)
+    {
+        var contratos = contratoIds.ToList();
+        var inicio = mes.PrimeiroDia;
+        var fim = mes.UltimoDia;
+        var registros = await db.RegistrosAusencia.AsNoTracking()
+            .Where(r => contratos.Contains(r.ContratoId) && !r.Excluido && r.HouveCobertura
+                        && (r.Status == StatusRegistroAusencia.Registrado || r.Status == StatusRegistroAusencia.Confirmado)
+                        && r.DataInicio <= fim && r.DataFim >= inicio
+                        && db.ArquivosImportados.Any(a => a.RegistroAusenciaId == r.Id && !a.Excluido && a.PontoCobertura))
+            .ToListAsync(ct);
+        if (registros.Count == 0)
+        {
+            return [];
+        }
+
+        var idsColaboradores = registros.Select(r => r.ColaboradorId)
+            .Concat(registros.Where(r => r.SubstitutoId is not null).Select(r => r.SubstitutoId!.Value))
+            .Distinct()
+            .ToList();
+        var colaboradores = await db.Colaboradores.AsNoTracking()
+            .Where(c => idsColaboradores.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, ct);
+        var idsCargos = colaboradores.Values.Where(c => c.CargoAtualId is not null).Select(c => c.CargoAtualId!.Value).Distinct().ToList();
+        var cargos = await db.Cargos.AsNoTracking().Where(c => idsCargos.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
+
+        var idsRegistros = registros.Select(r => r.Id).ToList();
+        var pontos = await db.ArquivosImportados.AsNoTracking()
+            .Where(a => a.RegistroAusenciaId != null && idsRegistros.Contains(a.RegistroAusenciaId.Value) && !a.Excluido && a.PontoCobertura)
+            .Select(a => new { RegistroId = a.RegistroAusenciaId!.Value, a.Id, a.CaminhoStorage, a.TamanhoBytes })
+            .ToListAsync(ct);
+        var documentos = pontos.ToLookup(
+            a => a.RegistroId,
+            a => new DocumentoPacote(a.Id, a.CaminhoStorage, Path.GetExtension(a.CaminhoStorage), a.TamanhoBytes, RotuloPontoCobertura));
+
+        return PacoteDia28.Montar(mes, registros, colaboradores, cargos, documentos, pontos.Select(p => p.RegistroId).ToHashSet())
+            .Where(i => i.TemDocumento)
+            .ToList();
+    }
 }
