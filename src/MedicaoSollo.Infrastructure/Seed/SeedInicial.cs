@@ -100,6 +100,13 @@ public sealed class SeedInicial(
                 cargo.DefinirNovaVigencia(dados.ValorPosto, dados.Remuneracao, dados.VaDia, DadosSeed.InicioVigenciaValores);
             }
 
+            // docs/04 4-H (16/12): o VA por dia do cargo, só se ainda não foi informado (o Admin edita depois).
+            if (cargo.VaDiaContrato is null)
+            {
+                cargo.DefinirVaDiaContrato(dados.VaDia);
+                logger.LogInformation("Seed: VA por dia do cargo {Cargo} preenchido.", cargo.Nome);
+            }
+
             resultado.Add(cargo);
         }
 

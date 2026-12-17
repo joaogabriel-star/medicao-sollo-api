@@ -50,6 +50,24 @@ public sealed class Cargo : EntidadeBase
     /// <summary>Remuneração pela tabela do contrato (docs/04 seção 4-B, M2). Valor do cargo, nunca de pessoa.</summary>
     public decimal? RemuneracaoContrato { get; private set; }
 
+    /// <summary>
+    /// VA por dia do cargo (docs/04 4-H, 16/12): fixo, editável pelo Admin, usado pela medição gerada (R). Nulo até ser
+    /// informado (o seed preenche os 8 cargos do contrato: R$ 46,38 e R$ 47,00). Como o valor do posto, é do cargo e não
+    /// tem vigência; independe do <see cref="ValorCargo.VaDia"/> do histórico do fluxo antigo.
+    /// </summary>
+    public decimal? VaDiaContrato { get; private set; }
+
+    /// <summary>Substitui o VA por dia do cargo. Zero vale (cargo sem VA); negativo não.</summary>
+    public void DefinirVaDiaContrato(decimal vaDia)
+    {
+        if (vaDia < 0m)
+        {
+            throw new ExcecaoDominio("O VA por dia não pode ser negativo.");
+        }
+
+        VaDiaContrato = vaDia;
+    }
+
     /// <summary>Substitui os dois valores da tabela do contrato. Os dois são obrigatórios e maiores que zero.</summary>
     public void DefinirValoresContrato(decimal valorPosto, decimal remuneracao)
     {

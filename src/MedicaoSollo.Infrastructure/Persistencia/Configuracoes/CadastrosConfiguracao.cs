@@ -35,6 +35,7 @@ internal sealed class CargoConfiguracao : IEntityTypeConfiguration<Cargo>
 
         // docs/04 4-B: ValorPostoContrato e RemuneracaoContrato (tabela do contrato, sem vigência), anuláveis:
         // decimal(18,2) pela convenção global; colunas valor_posto_contrato e remuneracao_contrato.
+        // docs/04 4-H: VaDiaContrato (coluna va_dia_contrato), anulável, também decimal(18,2).
 
         b.HasMany(x => x.Valores).WithOne().HasForeignKey(v => v.CargoId).OnDelete(DeleteBehavior.Cascade);
         b.Navigation(x => x.Valores).UsePropertyAccessMode(PropertyAccessMode.Field);
@@ -68,5 +69,8 @@ internal sealed class ColaboradorConfiguracao : IEntityTypeConfiguration<Colabor
         // text[], como Matriculas. O default '{}' preenche os colaboradores que já existem quando a coluna é criada.
         b.Property(x => x.NomesAlternativos).IsRequired().HasDefaultValueSql("'{}'");
         b.Property(x => x.Qualificacoes).ComoJsonb().IsRequired();
+
+        // docs/04 4-H: OptanteVt (bool, a migration cria com default false: todos os que já existem ficam não optantes) e
+        // VtGo (decimal(18,2) anulável, pela convenção global).
     }
 }

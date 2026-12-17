@@ -261,6 +261,11 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("requisitos");
 
+                    b.Property<decimal?>("VaDiaContrato")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("va_dia_contrato");
+
                     b.Property<decimal?>("ValorPostoContrato")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -328,10 +333,19 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnName("nomes_alternativos")
                         .HasDefaultValueSql("'{}'");
 
+                    b.Property<bool>("OptanteVt")
+                        .HasColumnType("boolean")
+                        .HasColumnName("optante_vt");
+
                     b.Property<string>("Qualificacoes")
                         .IsRequired()
                         .HasColumnType("jsonb")
                         .HasColumnName("qualificacoes");
+
+                    b.Property<decimal?>("VtGo")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("vt_go");
 
                     b.HasKey("Id")
                         .HasName("pk_colaborador");
@@ -1518,6 +1532,13 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("total_postos");
 
+                    b.Property<string>("ValoresUsados")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("valores_usados")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.HasKey("Id")
                         .HasName("pk_geracao_medicao");
 
@@ -2302,6 +2323,13 @@ namespace MedicaoSollo.Infrastructure.Persistencia.Migrations
                     b.Property<int>("NaoVinculados")
                         .HasColumnType("integer")
                         .HasColumnName("nao_vinculados");
+
+                    b.Property<string>("PessoasNaoVinculadas")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("pessoas_nao_vinculadas")
+                        .HasDefaultValueSql("'[]'::jsonb");
 
                     b.Property<int>("Rejeitadas")
                         .HasColumnType("integer")

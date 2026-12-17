@@ -17,6 +17,9 @@ internal sealed class ImportacaoPontoConfiguracao : IEntityTypeConfiguration<Imp
         b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.ImportadoPorId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.Sha256).HasMaxLength(64).IsFixedLength().IsRequired();
 
+        // docs/04 4-H: quem ficou sem vínculo. O default '[]' preenche as importações que já existem.
+        b.Property(x => x.PessoasNaoVinculadas).ComoJsonb().IsRequired().HasDefaultValueSql("'[]'::jsonb");
+
         // Histórico por mês.
         b.HasIndex(x => new { x.ContratoId, x.Mes });
     }

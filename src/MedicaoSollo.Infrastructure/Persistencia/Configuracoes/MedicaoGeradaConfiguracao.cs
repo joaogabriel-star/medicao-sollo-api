@@ -33,6 +33,9 @@ internal sealed class GeracaoMedicaoConfiguracao : IEntityTypeConfiguration<Gera
         b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.GeradoPorId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.Sha256).HasMaxLength(64).IsFixedLength().IsRequired();
         b.Property(x => x.Motivo).HasMaxLength(GeracaoMedicao.MotivoMaximo);
+
+        // docs/04 4-H: o VA e o VT usados. O default '[]' preenche as gerações que já existem quando a coluna é criada.
+        b.Property(x => x.ValoresUsados).ComoJsonb().IsRequired().HasDefaultValueSql("'[]'::jsonb");
         b.HasIndex(x => new { x.ContratoId, x.Mes });
     }
 }

@@ -49,6 +49,36 @@ public sealed class Colaborador : EntidadeBase
     public DateOnly? Demissao { get; private set; }
     public QualificacoesColaborador Qualificacoes { get; private set; } = new();
 
+    /// <summary>
+    /// docs/04 4-H (16/12): optante do VT. Todos começam como não optantes; o dado vale para os meses seguintes até mudar
+    /// (a geração da medição grava o que usou).
+    /// </summary>
+    public bool OptanteVt { get; private set; }
+
+    /// <summary>VT GO mensal do optante (V na medição). Null quando não é optante. Dinheiro sempre decimal.</summary>
+    public decimal? VtGo { get; private set; }
+
+    /// <summary>
+    /// Define o VT. Não optante: o valor é apagado. Optante: o valor é obrigatório e maior que zero.
+    /// </summary>
+    public void DefinirVt(bool optante, decimal? vtGo)
+    {
+        if (!optante)
+        {
+            OptanteVt = false;
+            VtGo = null;
+            return;
+        }
+
+        if (vtGo is not > 0m)
+        {
+            throw new ExcecaoDominio("Informe o valor do VT GO, maior que zero, para o optante.");
+        }
+
+        OptanteVt = true;
+        VtGo = vtGo;
+    }
+
     public void AtualizarNome(string nome)
     {
         if (string.IsNullOrWhiteSpace(nome))

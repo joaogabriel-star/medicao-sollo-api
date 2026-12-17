@@ -72,6 +72,31 @@ public sealed class ParametrosMedicaoMes : EntidadeBase
 }
 
 /// <summary>
+/// docs/04 4-H (16/12): o VA e o VT que a geração usou para um colaborador (o VA vem do cargo e o VT do cadastro, que
+/// mudam com o tempo). <see cref="VaDia"/> null = cargo sem VA; <see cref="VtGo"/> null = não optante.
+/// </summary>
+public sealed class ValorUsadoMedicao
+{
+    public Guid ColaboradorId { get; set; }
+    public decimal? VaDia { get; set; }
+    public decimal? DiasVa { get; set; }
+    public decimal? VtGo { get; set; }
+}
+
+/// <summary>Lista gravada em jsonb (precisa de construtor sem parâmetros). Vazia nas gerações anteriores a 16/12.</summary>
+public sealed class ValoresUsadosMedicao : List<ValorUsadoMedicao>
+{
+    public ValoresUsadosMedicao()
+    {
+    }
+
+    public ValoresUsadosMedicao(IEnumerable<ValorUsadoMedicao> itens)
+        : base(itens)
+    {
+    }
+}
+
+/// <summary>
 /// docs/04 4-F: cada planilha de medição gerada fica registrada (quem, quando, hash do arquivo entregue). <see cref="Forcada"/>
 /// = gerada pelo Admin com dias pendentes na conferência (<see cref="Pendentes"/> = quantos) ou sem ponto, com o
 /// <see cref="Motivo"/> que ele escreveu (<c>?forcar=true&amp;motivo=</c>).
@@ -89,10 +114,12 @@ public sealed class GeracaoMedicao : EntidadeBase
 
     public GeracaoMedicao(
         Guid contratoId, MesCompetencia mes, string sha256, int linhas, decimal totalPostos, int pendentes, bool forcada,
-        Guid geradoPorId, DateTimeOffset geradoEm, string? motivo = null, decimal? glosaTotal = null)
+        Guid geradoPorId, DateTimeOffset geradoEm, string? motivo = null, decimal? glosaTotal = null,
+        IEnumerable<ValorUsadoMedicao>? valoresUsados = null)
     {
         Motivo = forcada ? motivo : null;
         GlosaTotal = glosaTotal;
+        ValoresUsados = new ValoresUsadosMedicao((valoresUsados ?? []).OrderBy(v => v.ColaboradorId));
         ContratoId = contratoId;
         Mes = mes.PrimeiroDia;
         Sha256 = sha256;
@@ -117,6 +144,9 @@ public sealed class GeracaoMedicao : EntidadeBase
     /// bloco final e quando nenhuma linha tem valor.
     /// </summary>
     public decimal? GlosaTotal { get; private set; }
+
+    /// <summary>docs/04 4-H: o VA (do cargo) e o VT (do cadastro) de cada linha, na hora da geração. Nunca vai para o log.</summary>
+    public ValoresUsadosMedicao ValoresUsados { get; private set; } = new();
 
     public int Pendentes { get; private set; }
     public bool Forcada { get; private set; }

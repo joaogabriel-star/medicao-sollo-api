@@ -63,6 +63,36 @@ public sealed class ImportacaoPonto : EntidadeBase
 
     public Guid ImportadoPorId { get; private set; }
     public DateTimeOffset ImportadoEm { get; private set; }
+
+    /// <summary>
+    /// docs/04 4-H (16/12): quem estava no arquivo e não foi vinculado (matrícula e nome como vieram), para a
+    /// atualização de colaboradores (<c>GET /ponto/atualizacao-colaboradores</c>). Vazia nas importações anteriores a
+    /// 16/12. Nome e matrícula só voltam na resposta da API, nunca no log.
+    /// </summary>
+    public PessoasNaoVinculadasPonto PessoasNaoVinculadas { get; private set; } = new();
+
+    public void RegistrarNaoVinculados(IEnumerable<PessoaNaoVinculadaPonto> pessoas) =>
+        PessoasNaoVinculadas = new PessoasNaoVinculadasPonto(pessoas);
 }
 
 public sealed record ContagensImportacaoPonto(int Colaboradores, int Dias, int NaoVinculados, int Rejeitadas, int NaoReconhecidas);
+
+/// <summary>Uma pessoa do Excel do ponto sem vínculo no cadastro (gravada em jsonb).</summary>
+public sealed class PessoaNaoVinculadaPonto
+{
+    public string? Matricula { get; set; }
+    public string? Nome { get; set; }
+}
+
+/// <summary>Lista gravada em jsonb (precisa de construtor sem parâmetros).</summary>
+public sealed class PessoasNaoVinculadasPonto : List<PessoaNaoVinculadaPonto>
+{
+    public PessoasNaoVinculadasPonto()
+    {
+    }
+
+    public PessoasNaoVinculadasPonto(IEnumerable<PessoaNaoVinculadaPonto> itens)
+        : base(itens)
+    {
+    }
+}
