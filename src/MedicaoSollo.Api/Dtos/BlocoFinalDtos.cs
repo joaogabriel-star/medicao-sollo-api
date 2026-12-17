@@ -43,10 +43,10 @@ public sealed record ContagemPainelDto(string Codigo, int Quantidade);
 public sealed record TotalMesPainelDto(string Mes, decimal? TotalP);
 
 /// <summary>
-/// docs/04 4-H (aditivo), para os gráficos do Início. <c>glosasPorMotivo</c>: dias da conferência que geram glosa, pelos
-/// três motivos (sempre os três, na ordem do relatório). <c>ocorrenciasPontoPorTipo</c>: dias do ponto em
-/// <c>Ocorrencia</c> pelo tipo da tradução. <c>registrosPorTipo</c>: registros de ausência não excluídos que cruzam o mês,
-/// por tipo de documento. Os dois últimos só com quantidade maior que zero, da maior para a menor.
+/// docs/04 4-H (aditivo), para os gráficos do Início. <c>glosasPorMotivo</c>: dias da conferência que geram glosa, pelo
+/// motivo (qualquer decisão). <c>ocorrenciasPontoPorTipo</c>: dias do ponto em <c>Ocorrencia</c> pelo tipo da tradução.
+/// <c>registrosPorTipo</c>: registros de ausência não excluídos que cruzam o mês, por tipo de documento. Os três só com
+/// quantidade maior que zero, da maior para a menor (empate pelo código).
 /// <c>totalPUltimosMeses</c>: os 6 meses até o pedido, do mais antigo ao mais novo.
 /// </summary>
 public sealed record DistribuicoesPainelDto(
