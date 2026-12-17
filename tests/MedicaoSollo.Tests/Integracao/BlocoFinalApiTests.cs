@@ -7,6 +7,7 @@ using MedicaoSollo.Api.Controllers;
 using MedicaoSollo.Api.Dtos;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Domain.Pendencias;
+using MedicaoSollo.Domain.PontoExcel;
 using MedicaoSollo.Infrastructure.Saidas;
 using MedicaoSollo.Tests.Importacao.PontoExcel;
 using Microsoft.EntityFrameworkCore;
@@ -239,6 +240,13 @@ public sealed class BlocoFinalApiTests(ApiFixture fixture, ITestOutputHelper sai
         painel = await PainelAsync(fiscal);
         (painel.Etapas.Oficio.PendenciasAbertas, painel.Etapas.Oficio.MinutaGeradaEm is not null, painel.Etapas.Oficio.RelatorioGeradoEm is not null)
             .ShouldBe((6, true, true));
+        // 4-H: os campos que o front lê no topo e nas etapas.
+        (painel.Etapas.Oficio.MinutaGerada, painel.Etapas.Oficio.Aviso).ShouldBe((true, (string?)null));
+        (painel.CompetenciaId, painel.Status, painel.ValoresRestritos).ShouldBe(((Guid?)id, (StatusCompetencia?)StatusCompetencia.Rascunho, false));
+        painel.Historico.Select(h => h.Para).ShouldBe([StatusCompetencia.Rascunho]);
+        painel.Etapas.Registros.Aviso.ShouldBe("1 registro devolvido aguardando correção da preposta.");
+        painel.Etapas.Ponto.Aviso.ShouldBeNull();
+        painel.Distribuicoes.OcorrenciasPontoPorTipo.ShouldBe([new ContagemPainelDto("Atestado", 1)]); // o dia 6 da Carla
 
         // ---- Resposta da Sollo (registrada pela fiscalização), decisão, reabrir ----
         var rotaFalta = $"/api/v1/pendencias/{falta.Id}";
@@ -323,6 +331,15 @@ public sealed class BlocoFinalApiTests(ApiFixture fixture, ITestOutputHelper sai
             .ShouldBe((true, (bool?)false, (decimal?)100m));
         (painel.Etapas.Conferencia.Pendentes, painel.Etapas.Conferencia.Decididos).ShouldBe((0, painel.Etapas.Conferencia.Total));
         painel.Etapas.Registros.ShouldBe(new RegistrosPainelDto(2, 0));
+
+        // 4-H: distribuições (só contagens maiores que zero) e o total de P dos 6 meses até o do painel.
+        var distribuicoes = painel.Distribuicoes;
+        distribuicoes.GlosasPorMotivo.ShouldBe([new ContagemPainelDto(ConferenciaDiaPonto.MotivoFaltaSemJustificativa, 1)]);
+        distribuicoes.OcorrenciasPontoPorTipo.ShouldBeEmpty(); // o dia 6 virou trabalhado na reimportação
+        distribuicoes.RegistrosPorTipo.ShouldBe([new ContagemPainelDto("Declaracao", 2)]);
+        distribuicoes.TotalPUltimosMeses.Select(t => t.Mes).ShouldBe(["2082-12", "2083-01", "2083-02", "2083-03", "2083-04", "2083-05"]);
+        distribuicoes.TotalPUltimosMeses[^1].TotalP.ShouldBe(previaMedicao.Totais.P);
+        distribuicoes.TotalPUltimosMeses.SkipLast(1).ShouldAllBe(t => t.TotalP == null);
 
         // Tempo do painel (meta da 4-G: menos de 2 s).
         var relogio = Stopwatch.StartNew();

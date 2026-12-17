@@ -3,6 +3,7 @@ using MedicaoSollo.Api.Auditoria;
 using MedicaoSollo.Api.Autenticacao;
 using MedicaoSollo.Api.Comum;
 using MedicaoSollo.Api.Dtos;
+using MedicaoSollo.Domain.Cadastros;
 using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Domain.PontoExcel;
 using MedicaoSollo.Infrastructure.Importacao.PontoExcel;
@@ -54,6 +55,59 @@ public sealed class ConferenciaController(MedicaoSolloDbContext db, TimeProvider
 
         var dtos = await ParaDtosAsync(dias.ToList(), ct);
         AuditarDetalhes(new { mes = m.ToString(), colaboradores = dtos.Select(d => d.Colaborador.Id).Distinct().Count(), dias = dtos.Count });
+        return Ok(dtos);
+    }
+
+    /// <summary>
+    /// docs/04 4-H: a conferência por colaborador (cartão com a faixa de dias, contagens e saldo), por nome sem acento.
+    /// <c>pendentes=true</c> = só quem tem dia sem decisão; <c>false</c> = só quem não tem. Mês sem ponto = lista vazia.
+    /// Cinco idas ao banco no total (dias do ponto, registros, decisões, colaboradores e cargos), nenhuma por colaborador.
+    /// Auditado com <c>{ mes, colaboradores, dias }</c>.
+    /// </summary>
+    [HttpGet("api/v1/conferencia/colaboradores")]
+    [Authorize(Policy = Politicas.PapelAdminFiscalizacaoOuPreposta)]
+    [Auditar("Colaborador", RegistrarLeitura = true)]
+    [ProducesResponseType<IReadOnlyList<ConferenciaColaboradorDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<IReadOnlyList<ConferenciaColaboradorDto>>> PorColaborador(
+        [FromQuery] string? mes, [FromQuery] bool? pendentes, CancellationToken ct)
+    {
+        if (!MesCompetencia.TryParse(mes, out var m))
+        {
+            return ErroMes();
+        }
+
+        var (conferencia, diasPonto) = await ConsultaConferencia.CarregarPorColaboradorAsync(db, ContratoIdsUsuario, m, ct);
+        var itens = ConferenciaPorColaborador.Filtrar(ConferenciaPorColaborador.Montar(diasPonto, conferencia), pendentes).ToList();
+
+        var colaboradorIds = itens.Select(i => i.ColaboradorId).ToList();
+        var colaboradores = colaboradorIds.Count == 0
+            ? new Dictionary<Guid, Colaborador>()
+            : await db.Colaboradores.AsNoTracking().Where(c => colaboradorIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
+        var cargoIds = colaboradores.Values.Where(c => c.CargoAtualId is not null).Select(c => c.CargoAtualId!.Value).Distinct().ToList();
+        var cargos = cargoIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Cargos.AsNoTracking().Where(c => cargoIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Nome, ct);
+
+        var dtos = itens
+            .Where(i => colaboradores.ContainsKey(i.ColaboradorId))
+            .Select(i =>
+            {
+                var c = colaboradores[i.ColaboradorId];
+                var cargo = c.CargoAtualId is { } cargoId ? cargos.GetValueOrDefault(cargoId) : null;
+                return new ConferenciaColaboradorDto(
+                    new ColaboradorRegistroDto(c.Id, c.Nome, c.Matriculas.FirstOrDefault(), cargo),
+                    new ContagensConferenciaColaboradorDto(
+                        i.Contagens.Trabalhados, i.Contagens.Faltas, i.Contagens.Justificados, i.Contagens.Glosas,
+                        i.Contagens.Pendentes, i.Contagens.Devolvidos),
+                    i.SaldoMinutos,
+                    i.Dias.Select(d => new DiaFaixaConferenciaDto(d.Data, d.Situacao, d.Resultado, d.Decisao, d.OcorrenciaTipo, d.Cobertura)).ToList());
+            })
+            .OrderBy(d => TextoNormalizado.Normalizar(d.Colaborador.Nome), StringComparer.Ordinal)
+            .ThenBy(d => d.Colaborador.Id)
+            .ToList();
+
+        AuditarDetalhes(new { mes = m.ToString(), colaboradores = dtos.Count, dias = dtos.Sum(d => d.Dias.Count) });
         return Ok(dtos);
     }
 

@@ -49,6 +49,16 @@ public sealed record DiaConferencia(
 /// <summary>A conferência do mês. <see cref="SemPonto"/>: nenhum dia do ponto importado no mês (não há conferência).</summary>
 public sealed record ConferenciaMes(bool SemPonto, IReadOnlyList<DiaConferencia> Dias);
 
+/// <summary>
+/// O que a conferência leu do banco (<see cref="ConsultaConferencia.CarregarDadosAsync"/>): só os dias do ponto que podem
+/// dar resultado, os registros que cruzam o mês e as decisões.
+/// </summary>
+public sealed record DadosConferencia(
+    bool TemPonto,
+    IReadOnlyList<DiaPontoConferencia> Dias,
+    IReadOnlyList<RegistroConferencia> Registros,
+    IReadOnlyList<DecisaoConferencia> Decisoes);
+
 /// <summary>Contagens do <c>GET /conferencia/resumo</c> e do comando <c>verificar-conferencia</c>.</summary>
 public sealed record ResumoConferencia(
     int TotalDias,
@@ -79,16 +89,30 @@ public static class ConsultaConferencia
     public static async Task<ConferenciaMes> CarregarAsync(
         MedicaoSolloDbContext db, IReadOnlyCollection<Guid> contratoIds, MesCompetencia mes, Guid? colaboradorId, CancellationToken ct)
     {
+        var dados = await CarregarDadosAsync(db, contratoIds, mes, colaboradorId, null, registrosSemPonto: false, ct);
+        return dados.TemPonto ? Montar(mes, dados.Dias, dados.Registros, dados.Decisoes, temPonto: true) : new ConferenciaMes(true, []);
+    }
+
+    /// <summary>
+    /// O que a conferência lê do banco. Desempenho (4-H, o painel levou 4,5 s em produção): dos dias do ponto, só vêm os
+    /// que podem dar resultado diferente de <c>SemOcorrencia</c> (<see cref="DiasQuePodemTerResultado"/>): sem batida,
+    /// ocorrência ou dia coberto por um registro; o mês cheio (~8.000 dias, quase todos trabalhados) cai para poucas
+    /// centenas de linhas. <paramref name="temPonto"/>: quando o chamador já sabe (o painel conta os dias do mês),
+    /// a consulta de existência não é repetida. <paramref name="registrosSemPonto"/>: carrega os registros mesmo sem ponto
+    /// (o painel conta os registros por tipo).
+    /// </summary>
+    public static async Task<DadosConferencia> CarregarDadosAsync(
+        MedicaoSolloDbContext db,
+        IReadOnlyCollection<Guid> contratoIds,
+        MesCompetencia mes,
+        Guid? colaboradorId,
+        bool? temPonto,
+        bool registrosSemPonto,
+        CancellationToken ct)
+    {
         var contratos = contratoIds.ToList();
         var inicio = mes.PrimeiroDia;
         var fim = mes.UltimoDia;
-        var temPonto = await db.DiasPontoExcel.AsNoTracking()
-            .AnyAsync(d => contratos.Contains(d.ContratoId) && d.Data >= inicio && d.Data <= fim, ct);
-        if (!temPonto)
-        {
-            return new ConferenciaMes(true, []);
-        }
-
         var diasConsulta = db.DiasPontoExcel.AsNoTracking()
             .Where(d => contratos.Contains(d.ContratoId) && d.Data >= inicio && d.Data <= fim);
         var registrosConsulta = db.RegistrosAusencia.AsNoTracking()
@@ -102,31 +126,95 @@ public static class ConsultaConferencia
             decisoesConsulta = decisoesConsulta.Where(d => d.ColaboradorId == id);
         }
 
-        var dias = await diasConsulta
+        var existe = temPonto ?? await diasConsulta.AnyAsync(ct);
+        if (!existe && !registrosSemPonto)
+        {
+            return new DadosConferencia(false, [], [], []);
+        }
+
+        var registros = await RegistrosAsync(db, registrosConsulta, ct);
+        if (!existe)
+        {
+            return new DadosConferencia(false, [], registros, []);
+        }
+
+        var dias = await DiasQuePodemTerResultado(db, diasConsulta)
             .Select(d => new DiaPontoConferencia(d.ContratoId, d.ColaboradorId, d.Data, d.Situacao, d.OcorrenciaTipo, d.Observacao))
             .ToListAsync(ct);
-        var registros = await registrosConsulta
+        var decisoes = await decisoesConsulta.ToListAsync(ct);
+        return new DadosConferencia(true, dias, registros, decisoes);
+    }
+
+    /// <summary>
+    /// docs/04 4-H, conferência por colaborador: TODOS os dias do ponto do mês (só as colunas da faixa, sem textos nem
+    /// batidas), a conferência montada com eles, os registros e as decisões. Três idas ao banco. Mês sem ponto:
+    /// <c>SemPonto</c> e listas vazias.
+    /// </summary>
+    public static async Task<(ConferenciaMes Conferencia, IReadOnlyList<DiaPontoFaixa> DiasPonto)> CarregarPorColaboradorAsync(
+        MedicaoSolloDbContext db, IReadOnlyCollection<Guid> contratoIds, MesCompetencia mes, CancellationToken ct)
+    {
+        var contratos = contratoIds.ToList();
+        var inicio = mes.PrimeiroDia;
+        var fim = mes.UltimoDia;
+        var diasPonto = await db.DiasPontoExcel.AsNoTracking()
+            .Where(d => contratos.Contains(d.ContratoId) && d.Data >= inicio && d.Data <= fim)
+            .Select(d => new DiaPontoFaixa(d.ContratoId, d.ColaboradorId, d.Data, d.Situacao, d.OcorrenciaTipo, d.SaldoMinutos))
+            .ToListAsync(ct);
+        if (diasPonto.Count == 0)
+        {
+            return (new ConferenciaMes(true, []), []);
+        }
+
+        var registros = await RegistrosAsync(db, db.RegistrosAusencia.AsNoTracking()
+            .Where(r => contratos.Contains(r.ContratoId) && !r.Excluido && r.DataInicio <= fim && r.DataFim >= inicio), ct);
+        var decisoes = await db.DecisoesConferencia.AsNoTracking()
+            .Where(d => contratos.Contains(d.ContratoId) && d.Data >= inicio && d.Data <= fim)
+            .ToListAsync(ct);
+
+        // A observação não entra na faixa: o dia vai para a montagem sem ela (a avaliação não a usa).
+        var dias = diasPonto
+            .Select(d => new DiaPontoConferencia(d.ContratoId, d.ColaboradorId, d.Data, d.Situacao, d.OcorrenciaTipo, null))
+            .ToList();
+        return (Montar(mes, dias, registros, decisoes, temPonto: true), diasPonto);
+    }
+
+    /// <summary>Os registros com os indicadores dos arquivos (e-mail de dispensa e ponto de quem cobriu).</summary>
+    private static Task<List<RegistroConferencia>> RegistrosAsync(
+        MedicaoSolloDbContext db, IQueryable<RegistroAusencia> consulta, CancellationToken ct) =>
+        consulta
             .Select(r => new RegistroConferencia(
                 r.Id, r.ContratoId, r.ColaboradorId, r.DataInicio, r.DataFim, r.TipoDocumento, r.Fracao, r.Status, r.HouveCobertura,
                 db.ArquivosImportados.Any(a => a.RegistroAusenciaId == r.Id && !a.Excluido && a.TipoAnexo == TipoAnexo.EmailDispensa),
                 db.ArquivosImportados.Any(a => a.RegistroAusenciaId == r.Id && !a.Excluido && a.PontoCobertura)))
             .ToListAsync(ct);
-        var decisoes = await decisoesConsulta.ToListAsync(ct);
-        return Montar(mes, dias, registros, decisoes);
-    }
+
+    /// <summary>
+    /// Os dias do ponto que podem dar resultado diferente de <c>SemOcorrencia</c> em <see cref="ConferenciaDiaPonto.Resultado"/>:
+    /// sem registro, só a falta (<c>SemBatida</c>, ou ocorrência <c>Falta</c>) e a justificativa (ocorrência); com registro,
+    /// qualquer dia. Por isso: <c>SemBatida</c>, toda <c>Ocorrencia</c> (o tipo é conferido depois, em memória) e os dias
+    /// cobertos por um registro não excluído do colaborador. O resto (trabalhado, folga, futuro…) sem registro é sempre
+    /// <c>SemOcorrencia</c> e não precisa sair do banco.
+    /// </summary>
+    public static IQueryable<DiaPontoExcel> DiasQuePodemTerResultado(MedicaoSolloDbContext db, IQueryable<DiaPontoExcel> dias) =>
+        dias.Where(d => d.Situacao == SituacaoDiaPonto.SemBatida
+                        || d.Situacao == SituacaoDiaPonto.Ocorrencia
+                        || db.RegistrosAusencia.Any(r => r.ColaboradorId == d.ColaboradorId && !r.Excluido
+                                                         && r.DataInicio <= d.Data && r.DataFim >= d.Data));
 
     /// <summary>
     /// A parte pura: um dia por (colaborador, data) com dia do ponto ou registro, avaliado; ficam os de resultado diferente
     /// de <c>SemOcorrencia</c>, por colaborador e data. O registro cobre cada dia de <c>dataInicio</c> a <c>dataFim</c>
-    /// dentro do mês.
+    /// dentro do mês. <paramref name="temPonto"/>: o mês tem ponto importado (null = deduzir de <paramref name="dias"/>,
+    /// como antes; a carga do banco passa <c>true</c> porque só traz os dias que podem dar resultado).
     /// </summary>
     public static ConferenciaMes Montar(
         MesCompetencia mes,
         IReadOnlyList<DiaPontoConferencia> dias,
         IReadOnlyList<RegistroConferencia> registros,
-        IReadOnlyList<DecisaoConferencia> decisoes)
+        IReadOnlyList<DecisaoConferencia> decisoes,
+        bool? temPonto = null)
     {
-        if (dias.Count == 0)
+        if (!(temPonto ?? dias.Count > 0))
         {
             return new ConferenciaMes(true, []);
         }
