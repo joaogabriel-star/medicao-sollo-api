@@ -124,7 +124,7 @@ public sealed class AjustesV2ApiTests(ApiFixture fixture, ITestOutputHelper said
         var semPendentes = (await fiscal.GetFromJsonAsync<List<ConferenciaColaboradorDto>>($"{rotaFaixa}&pendentes=false", ApiFixture.Json))!;
         semPendentes.Single(f => f.Colaborador.Id == gilId).Dias[0].Decisao.ShouldBe(StatusConferencia.Confirmado);
 
-        // ---- Alertas (todos os papéis): devolvido com o motivo, sem documento e pendência aberta da seção 2 ----
+        // ---- Alertas (A F P): devolvido com o motivo, sem documento e pendência aberta da seção 2 ----
         var devolver = await preposta.PostAsync("/api/v1/registros-ausencia", FormRegistro(hanaId, "2084-03-12", "2084-03-13", "Declaracao"));
         devolver.StatusCode.ShouldBe(HttpStatusCode.Created);
         var devolvidoId = (await devolver.Content.ReadFromJsonAsync<RegistroAusenciaDto>(ApiFixture.Json))!.Id;
@@ -135,9 +135,16 @@ public sealed class AjustesV2ApiTests(ApiFixture fixture, ITestOutputHelper said
         var semDocId = (await semDoc.Content.ReadFromJsonAsync<RegistroAusenciaDto>(ApiFixture.Json))!.Id;
 
         (await preposta.GetAsync("/api/v1/alertas?mes=2084-3")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        foreach (var cliente in new[] { preposta, fiscal, gestor, leitura, sollo })
+        foreach (var cliente in new[] { preposta, fiscal, gestor })
         {
             (await cliente.GetAsync($"/api/v1/alertas?mes={Mes}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        // Coordenação, 17/12: Leitura e Sollo ficam fora (403, mesmo com o mês inválido: a autorização vem antes).
+        foreach (var cliente in new[] { leitura, sollo })
+        {
+            (await cliente.GetAsync($"/api/v1/alertas?mes={Mes}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await cliente.GetAsync("/api/v1/alertas?mes=x")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         }
 
         var alertas = (await preposta.GetFromJsonAsync<AlertasDto>($"/api/v1/alertas?mes={Mes}", ApiFixture.Json))!;

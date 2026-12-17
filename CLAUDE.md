@@ -645,7 +645,8 @@ tests/MedicaoSollo.Tests/
 - `GET /conferencia/colaboradores?mes=&pendentes=` (A F P, auditado): regra pura `ConferenciaPorColaborador`; faixa =
   todos os dias do ponto + os da conferência, por data; contagens (trabalhados, faltas, justificados, glosas, pendentes,
   devolvidos) e saldo (soma da coluna Saldo).
-- `GET /alertas?mes=` (todos os papéis, `[AcessoPreposta]`, auditado com contagens): devolvidos com o motivo, pendências
+- `GET /alertas?mes=` (A F P, `PapelAdminFiscalizacaoOuPreposta`; Leitura e Sollo = 403, coordenação 17/12; auditado
+  com contagens): devolvidos com o motivo, pendências
   `Aberta` da seção 2 do fluxo novo e registros sem documento (regra do `?semDocumento=true&mes=`, sem os devolvidos).
 - `GET /medicao/pontos-cobertura.pdf?mes=` (A F): `CargaPacote.CarregarPontosCoberturaAsync` (Registrado/Confirmado
   com cobertura e ponto), rosto próprio (`pontosCobertura: true`), mesmo teto de 300 MB e envio em fluxo do PDF final

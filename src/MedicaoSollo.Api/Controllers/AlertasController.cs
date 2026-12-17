@@ -6,6 +6,7 @@ using MedicaoSollo.Domain.Ausencias;
 using MedicaoSollo.Domain.Comum;
 using MedicaoSollo.Domain.Enums;
 using MedicaoSollo.Infrastructure.Persistencia;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,7 +14,7 @@ namespace MedicaoSollo.Api.Controllers;
 
 /// <summary>
 /// docs/04 4-H (16/12): alertas para a preposta corrigir no site (registros devolvidos, pendências abertas da seção 2 e
-/// registros sem documento). Todos os papéis leem (a trava da preposta é liberada por <see cref="AcessoPrepostaAttribute"/>).
+/// registros sem documento). Só Admin, Fiscalização e Preposta (coordenação, 17/12: Leitura e Sollo = 403).
 /// Devolve nomes de colaboradores: auditado, só com contagens.
 /// </summary>
 public sealed class AlertasController(MedicaoSolloDbContext db) : ApiControllerBase
@@ -21,12 +22,13 @@ public sealed class AlertasController(MedicaoSolloDbContext db) : ApiControllerB
     /// <summary>A seção do ofício que a preposta corrige (documentação).</summary>
     public const int SecaoDocumentacao = 2;
 
-    /// <summary>Ordem: 400 (mês). Mês sem nada = os três grupos vazios.</summary>
+    /// <summary>Ordem: 403 (Leitura e Sollo) → 400 (mês). Mês sem nada = os três grupos vazios.</summary>
     [HttpGet("api/v1/alertas")]
-    [AcessoPreposta]
+    [Authorize(Policy = Politicas.PapelAdminFiscalizacaoOuPreposta)]
     [Auditar("Colaborador", RegistrarLeitura = true)]
     [ProducesResponseType<AlertasDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<AlertasDto>> Listar([FromQuery] string? mes, CancellationToken ct)
     {
         if (!MesCompetencia.TryParse(mes, out var m))
