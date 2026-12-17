@@ -624,6 +624,40 @@ tests/MedicaoSollo.Tests/
 - Migration `AdicionaBlocoFinal` (aditiva). Testes: `PendenciasFluxoMensalTests`, `MontagemOficioTests`, `DocxSaidasTests`,
   `FechamentoMesTests`, `AcoesLegiveisTests` (puros) e `BlocoFinalApiTests` (2083-05 e 2083-06, CPFs `823nn0001`).
 
+## Ajustes v2 (docs/04 4-H): branch `feat/ajustes-v2`
+
+- Migration `AdicionaAjustesV2` (aditiva): `cargo.va_dia_contrato`, `colaborador.optante_vt` (padrão false) e `vt_go`,
+  `geracao_medicao.valores_usados` e `importacao_ponto.pessoas_nao_vinculadas` (jsonb, padrão `[]`).
+- VA por cargo: `Cargo.VaDiaContrato` (o `valor_cargo.va_dia` é o histórico do fluxo antigo, não confundir). O seed
+  preenche só se estiver vazio (46,38 e 47,00, de `DadosSeed`). `GET /cargos` devolve `vaDia` (null para a Preposta);
+  `PUT /cargos/{id}/valores` aceita `vaDia` (ausente mantém, zero vale = sem VA, negativo 400).
+- VT por colaborador: `Colaborador.OptanteVt` e `VtGo` (`DefinirVt`: não optante apaga o valor; optante exige > 0).
+  POST e PUT de `/colaboradores` passaram a A F P (`ColaboradoresAtivosController.ValidarVt`): `optanteVt` ausente no
+  PUT não mexe no VT; `vtGo` sem `optanteVt` = 400. Log só com os nomes dos campos.
+- Medição: VA do cargo e VT do optante (`ColaboradorMedicao.VaDia`/`VtGo`, com precedência sobre os parâmetros antigos);
+  `GeracaoMedicao.ValoresUsados` guarda o que cada linha usou. `GET/PUT /medicao/parametros` = `[Obsolete]` + header
+  `Deprecation: true`: continuam respondendo e a medição não os lê.
+- Painel (`ConsultasPainel.PainelAsync`): uma consulta de contagens (subconsultas escalares), a conferência carregando só
+  os dias do ponto que podem dar resultado (`ConsultaConferencia.DiasQuePodemTerResultado`: SemBatida, Ocorrencia ou
+  com registro) e as gerações dos 6 meses sem `valores_usados`. Campos do front: `competenciaId`, `status`,
+  `valoresRestritos`, `historico`, `etapas.*.aviso`, `oficio.minutaGerada`; `distribuicoes` (glosas por motivo,
+  ocorrências do ponto por tipo, registros por tipo, só contagens > 0; total de P dos 6 meses até o do painel).
+- `GET /conferencia/colaboradores?mes=&pendentes=` (A F P, auditado): regra pura `ConferenciaPorColaborador`; faixa =
+  todos os dias do ponto + os da conferência, por data; contagens (trabalhados, faltas, justificados, glosas, pendentes,
+  devolvidos) e saldo (soma da coluna Saldo).
+- `GET /alertas?mes=` (todos os papéis, `[AcessoPreposta]`, auditado com contagens): devolvidos com o motivo, pendências
+  `Aberta` da seção 2 do fluxo novo e registros sem documento (regra do `?semDocumento=true&mes=`, sem os devolvidos).
+- `GET /medicao/pontos-cobertura.pdf?mes=` (A F): `CargaPacote.CarregarPontosCoberturaAsync` (Registrado/Confirmado
+  com cobertura e ponto), rosto próprio (`pontosCobertura: true`), mesmo teto de 300 MB e envio em fluxo do PDF final
+  (`MedicaoGeradaController.EnviarPdfAsync`).
+- Atualização de colaboradores (regra pura `AtualizacaoColaboradoresPonto`): `semCadastro` = não vinculados das
+  importações do mês sem candidato no cadastro de HOJE; `ativosSemPonto` = vínculo no mês e nenhum dia no ponto. No
+  `POST /ponto/importar` (campo `atualizacaoColaboradores`) e em `GET /ponto/atualizacao-colaboradores?mes=` (A F P).
+  Nada é aplicado sozinho; nome e matrícula só na resposta.
+- Testes: `ConferenciaPorColaboradorTests`, `AtualizacaoColaboradoresPontoTests`, `CalculoMedicaoMesTests` (puros),
+  `AjustesV2ApiTests` (2084-03 e mês cheio 2084-11, CPFs `824nn0001` e `8249nnnnn`), `MedicaoGeradaApiTests` (VA, VT,
+  pontos das coberturas), `ValoresCargoApiTests`, `ColaboradoresAtivosApiTests`, `BlocoFinalApiTests` (painel).
+
 ## Pendências (etapa 3a, passo 5)
 
 - Código em `Infrastructure/Conferencia/Regras/`: uma classe pequena por regra (ou grupo), que devolve `PendenciaGerada`;
