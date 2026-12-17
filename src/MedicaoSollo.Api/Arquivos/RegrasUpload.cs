@@ -12,7 +12,17 @@ public static class RegrasUpload
     public const long LimitePlanilha = 20 * Megabyte;
     /// <summary>docs/02 3.5 (08/12): 300 MB (era 100). Vale para a validação e, com a folga, para o Kestrel e o multipart.</summary>
     public const long LimitePonto = 300 * Megabyte;
+    /// <summary>Anexo do fluxo antigo (competência, <c>POST /competencias/{id}/arquivos</c>). Não muda com a 17/12.</summary>
     public const long LimiteAnexo = 10 * Megabyte;
+
+    /// <summary>
+    /// Pedido de 17/12 (atestados escaneados): cada arquivo do registro de ausência (documentos, e-mail de dispensa e
+    /// ponto de quem cobriu) até 100 MB. Único lugar do limite do fluxo da preposta: validação, mensagem e Kestrel.
+    /// </summary>
+    public const long LimiteAnexoRegistro = 100 * Megabyte;
+
+    /// <summary>Teto da requisição inteira do registro de ausência (vários arquivos): 500 MB (17/12).</summary>
+    public const long LimiteRequisicaoRegistro = 500 * Megabyte;
 
     /// <summary>Folga para os cabeçalhos do multipart, no limite da requisição inteira.</summary>
     public const long FolgaMultipart = 1 * Megabyte;

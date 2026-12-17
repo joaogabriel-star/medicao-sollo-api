@@ -227,9 +227,12 @@ public static class PdfAtestadosPacote
 
             if (extensao is ".jpg" or ".jpeg" or ".png")
             {
-                using var memoria = new MemoryStream();
-                await aberto.CopyToAsync(memoria, ct); // até 10 MB (limite do anexo), um de cada vez
-                var bytes = memoria.ToArray();
+                // O PdfPig recebe a imagem como byte[]: ela vem inteira para a memória, uma de cada vez (até 100 MB desde
+                // 17/12). Uma cópia só: o buffer nasce do tamanho do arquivo e é usado direto quando bate.
+                var tamanho = aberto.CanSeek ? aberto.Length : documento.TamanhoBytes;
+                using var memoria = new MemoryStream(tamanho is > 0 and <= int.MaxValue ? (int)tamanho : 0);
+                await aberto.CopyToAsync(memoria, ct);
+                var bytes = memoria.Length == memoria.Capacity ? memoria.GetBuffer() : memoria.ToArray();
                 var png = extensao == ".png";
                 var dimensoes = png ? DimensoesPng(bytes) : DimensoesJpeg(bytes);
                 if (dimensoes is null)

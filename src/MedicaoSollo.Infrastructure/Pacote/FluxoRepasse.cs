@@ -1,18 +1,27 @@
 namespace MedicaoSollo.Infrastructure.Pacote;
 
 /// <summary>
-/// M4 (PDF final da medição): saída só de escrita que guarda os bytes num buffer em memória até o chamador repassá-los
+/// M4 (PDF final da medição): saída só de escrita que guarda os bytes até o chamador repassá-los
 /// (<see cref="RepassarAsync"/>) para o destino de verdade, de forma assíncrona. Serve para escrever na resposta HTTP
 /// enquanto o PDF é gerado (a Railway fecha a requisição que fica 5 minutos sem bytes), sem escrita síncrona no corpo
-/// da resposta (o Kestrel a proíbe). O buffer guarda no máximo o que um documento gera (anexos de até 10 MB).
-/// Sem posicionamento: o PdfPig então escreve direto, sem ler de volta.
+/// da resposta (o Kestrel a proíbe). Sem posicionamento: o PdfPig então escreve direto, sem ler de volta.
+/// <para>
+/// O que espera o repasse (no máximo o que um documento gera) fica num arquivo temporário que se apaga ao fechar, não na
+/// memória: com anexos de até 100 MB (17/12), um documento sozinho chegaria a 100 MB ou mais.
+/// </para>
 /// </summary>
 public sealed class FluxoRepasse : Stream
 {
-    private readonly MemoryStream _buffer = new();
+    private const int TamanhoBuffer = 81920;
+    private readonly FileStream _espera = new(
+        Path.Combine(Path.GetTempPath(), $"repasse-{Guid.NewGuid():N}.tmp"),
+        FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, TamanhoBuffer, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
 
     /// <summary>Bytes já repassados ao destino.</summary>
     public long Repassados { get; private set; }
+
+    /// <summary>Bytes que esperam o próximo repasse (os testes usam para conferir que o arquivo é esvaziado).</summary>
+    public long EmEspera => _espera.Length;
 
     public override bool CanRead => false;
     public override bool CanSeek => false;
@@ -21,29 +30,33 @@ public sealed class FluxoRepasse : Stream
 
     public override long Position
     {
-        get => Repassados + _buffer.Length;
+        get => Repassados + _espera.Length;
         set => throw new NotSupportedException();
     }
 
-    /// <summary>Copia o que está no buffer para <paramref name="destino"/>, esvazia o buffer e descarrega o destino.</summary>
+    /// <summary>Copia o que espera para <paramref name="destino"/>, esvazia o temporário e descarrega o destino.</summary>
     public async Task RepassarAsync(Stream destino, CancellationToken ct)
     {
-        if (_buffer.Length == 0)
+        var tamanho = _espera.Length;
+        if (tamanho == 0)
         {
             return;
         }
 
-        await destino.WriteAsync(_buffer.GetBuffer().AsMemory(0, (int)_buffer.Length), ct);
+        await _espera.FlushAsync(ct);
+        _espera.Position = 0;
+        await _espera.CopyToAsync(destino, TamanhoBuffer, ct);
         await destino.FlushAsync(ct);
-        Repassados += _buffer.Length;
-        _buffer.SetLength(0);
+        Repassados += tamanho;
+        _espera.SetLength(0);
+        _espera.Position = 0;
     }
 
-    public override void Write(byte[] buffer, int offset, int count) => _buffer.Write(buffer, offset, count);
+    public override void Write(byte[] buffer, int offset, int count) => _espera.Write(buffer, offset, count);
 
-    public override void Write(ReadOnlySpan<byte> buffer) => _buffer.Write(buffer);
+    public override void Write(ReadOnlySpan<byte> buffer) => _espera.Write(buffer);
 
-    public override void WriteByte(byte value) => _buffer.WriteByte(value);
+    public override void WriteByte(byte value) => _espera.WriteByte(value);
 
     public override void Flush()
     {
@@ -62,9 +75,15 @@ public sealed class FluxoRepasse : Stream
     {
         if (disposing)
         {
-            _buffer.Dispose();
+            _espera.Dispose();
         }
 
         base.Dispose(disposing);
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await _espera.DisposeAsync();
+        await base.DisposeAsync();
     }
 }

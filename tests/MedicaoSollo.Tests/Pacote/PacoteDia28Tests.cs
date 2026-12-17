@@ -282,6 +282,7 @@ public class PacoteDia28Tests
             {
                 await repasse.RepassarAsync(destino, ct);
                 tamanhos.Add(destino.Length);
+                repasse.EmEspera.ShouldBe(0); // 17/12: o temporário é esvaziado a cada repasse
             });
 
         // Ana: rosto, atestado, separador, e-mail; Bia: rosto, separador, ponto.

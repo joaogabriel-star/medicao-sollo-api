@@ -232,6 +232,61 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
         detalhes.ShouldContain(d => d != null && d.Replace(" ", "").Contains("\"substitutoExterno\":true"));
     }
 
+    /// <summary>PDF fictício com exatamente <paramref name="megabytes"/> MB (cabeçalho válido, um Guid e zeros).</summary>
+    private static byte[] PdfDeMegabytes(int megabytes)
+    {
+        var bytes = new byte[megabytes * 1024 * 1024];
+        var cabecalho = Pdf(); // "%PDF-1.4\n" + Guid: cada arquivo com conteúdo (e SHA-256) diferente
+        cabecalho.CopyTo(bytes, 0);
+        return bytes;
+    }
+
+    /// <summary>
+    /// Pedido de 17/12: cada anexo do registro (documentos e ponto da cobertura) até 100 MB. Vários arquivos grandes na
+    /// mesma requisição passam (o teto de 500 MB da requisição é do Kestrel, que o servidor de testes não aplica).
+    /// Acima de 100 MB, 413 com a mensagem citando "100 MB" e nada é gravado. Colaborador 11-x, agosto de 2075.
+    /// </summary>
+    [FactSkipSemBanco]
+    public async Task Anexos_de_ate_100_MB_passam_e_acima_dao_413()
+    {
+        using var preposta = await fixture.CriarClienteAutenticadoAsync("preposta@teste.local");
+        var titular = await ColaboradorAsync(preposta, 11, 1);
+
+        // 99 MB no documento e 99 MB no ponto da cobertura, juntos.
+        var aceito = await preposta.PostAsync(Rota, Form(
+            CamposPonto(titular, "2075-08-04", true, substitutoNome: "Pessoa Externa Ficticia 100MB"),
+            new Arquivo("arquivos", "atestado-escaneado-ficticio.pdf", PdfDeMegabytes(99)),
+            new Arquivo("arquivoPontoCobertura", "ponto-cobertura-ficticio.pdf", PdfDeMegabytes(99))));
+        aceito.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var dto = await LerAsync(aceito);
+        dto.Arquivos.ShouldHaveSingleItem();
+        dto.Cobertura.ArquivoPonto.ShouldNotBeNull();
+        var tamanhos = await fixture.NoBancoAsync(db => db.ArquivosImportados.AsNoTracking()
+            .Where(a => a.RegistroAusenciaId == dto.Id).Select(a => a.TamanhoBytes).ToListAsync());
+        tamanhos.ShouldBe([99L * 1024 * 1024, 99L * 1024 * 1024]);
+
+        // 101 MB: 413 no documento (POST e PUT) e no ponto, com a mensagem do limite; nenhum registro ou arquivo novo.
+        async Task Recusado(HttpResponseMessage resposta, string campo)
+        {
+            resposta.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+            var corpo = await resposta.Content.ReadAsStringAsync();
+            corpo.ShouldContain("100 MB");
+            corpo.ShouldContain(campo);
+        }
+
+        var antes = await fixture.NoBancoAsync(db => db.ArquivosImportados.CountAsync(a => a.ColaboradorId == titular));
+        await Recusado(await preposta.PostAsync(Rota, Form(Campos(titular, "2075-08-06"),
+            new Arquivo("arquivos", "grande.pdf", PdfDeMegabytes(101)))), "arquivos[0]");
+        await Recusado(await preposta.PostAsync(Rota, Form(
+            CamposPonto(titular, "2075-08-07", true, substitutoNome: "Pessoa Externa Ficticia 100MB"),
+            new Arquivo("arquivoPontoCobertura", "grande.pdf", PdfDeMegabytes(101)))), "arquivoPontoCobertura");
+        await Recusado(await preposta.PutAsync($"{Rota}/{dto.Id}", Form(
+            CamposPonto(titular, "2075-08-04", true, substitutoNome: "Pessoa Externa Ficticia 100MB"),
+            new Arquivo("arquivos", "grande.pdf", PdfDeMegabytes(101)))), "arquivos[0]");
+        (await fixture.NoBancoAsync(db => db.ArquivosImportados.CountAsync(a => a.ColaboradorId == titular))).ShouldBe(antes);
+        (await fixture.NoBancoAsync(db => db.RegistrosAusencia.CountAsync(r => r.ColaboradorId == titular))).ShouldBe(1);
+    }
+
     private static object CamposPonto(Guid colaboradorId, string dia, bool houve, Guid? substitutoId = null,
         string? substitutoNome = null, IEnumerable<Guid>? removerArquivoIds = null) =>
         new
@@ -272,7 +327,8 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
             (await cliente.GetAsync($"/api/v1/arquivos/{ponto.Id}/download")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         }
 
-        // 400: sem cobertura, dois arquivos, extensão não aceita. 413: acima de 10 MB.
+        // 400: sem cobertura, dois arquivos, extensão não aceita. 413: acima de 100 MB (17/12; o teste dos 100 MB é
+        // Anexos_de_ate_100_MB_passam_e_acima_dao_413).
         (await preposta.PostAsync(Rota, Form(CamposPonto(titular, "2075-12-16", false),
             new Arquivo("arquivoPontoCobertura", "p.pdf", Pdf())))).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await preposta.PostAsync(Rota, Form(CamposPonto(titular, "2075-12-16", true, substitutoId: colega),
@@ -280,7 +336,7 @@ public sealed class RegistrosAusenciaApiTests(ApiFixture fixture)
             new Arquivo("arquivoPontoCobertura", "p2.pdf", Pdf())))).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await preposta.PostAsync(Rota, Form(CamposPonto(titular, "2075-12-16", true, substitutoId: colega),
             new Arquivo("arquivoPontoCobertura", "p.txt", Pdf())))).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        byte[] grande = [.. Pdf(), .. new byte[10 * 1024 * 1024]];
+        var grande = PdfDeMegabytes(101);
         (await preposta.PostAsync(Rota, Form(CamposPonto(titular, "2075-12-16", true, substitutoId: colega),
             new Arquivo("arquivoPontoCobertura", "p.pdf", grande)))).StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
 

@@ -50,7 +50,7 @@ public sealed class RegistroAusenciaForm
 
     public string? Observacao { get; set; }
 
-    /// <summary>Documentos (PDF, JPG ou PNG, até 10 MB cada). No PUT, são acrescentados aos que ficam.</summary>
+    /// <summary>Documentos (PDF, JPG ou PNG, até 100 MB cada desde 17/12). No PUT, são acrescentados aos que ficam.</summary>
     public List<IFormFile>? Arquivos { get; set; }
 
     /// <summary>
@@ -94,8 +94,11 @@ public sealed class RegistrosAusenciaController(
     /// <summary>Documentos por registro (o e-mail de dispensa é à parte).</summary>
     public const int MaxDocumentos = 5;
 
-    /// <summary>Os documentos, a dispensa e o ponto da cobertura (cada um até o limite de anexo).</summary>
-    private const long LimiteRequisicao = (MaxDocumentos + 2) * RegrasUpload.LimiteAnexo + RegrasUpload.FolgaMultipart;
+    /// <summary>
+    /// A requisição inteira (documentos, dispensa e ponto da cobertura, cada um até <see cref="RegrasUpload.LimiteAnexoRegistro"/>):
+    /// 500 MB mais a folga dos cabeçalhos. Acima disso o Kestrel responde 413 antes da validação (17/12).
+    /// </summary>
+    private const long LimiteRequisicao = RegrasUpload.LimiteRequisicaoRegistro + RegrasUpload.FolgaMultipart;
     private const int TamanhoBuffer = 81920;
 
     /// <summary>
@@ -696,12 +699,12 @@ public sealed class RegistrosAusenciaController(
                 return ([], ErroDeValidacao([(campo, $"Extensão '{extensao}' não aceita aqui. Use: {string.Join(", ", aceitas)}.")]));
             }
 
-            if (arquivo.Length > RegrasUpload.LimiteAnexo)
+            if (arquivo.Length > RegrasUpload.LimiteAnexoRegistro)
             {
                 return ([], Problem(
                     statusCode: StatusCodes.Status413PayloadTooLarge,
                     title: "Arquivo grande demais",
-                    detail: $"Cada arquivo pode ter até {RegrasUpload.LimiteAnexo / RegrasUpload.Megabyte} MB ({campo})."));
+                    detail: $"Cada arquivo pode ter até {RegrasUpload.LimiteAnexoRegistro / RegrasUpload.Megabyte} MB ({campo})."));
             }
 
             await using var leitura = arquivo.OpenReadStream();

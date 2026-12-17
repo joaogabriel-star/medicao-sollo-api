@@ -45,8 +45,12 @@ Arquivos (docs/02 seção 3.5): `IArmazenamentoArquivos` (Infrastructure/Armazen
 o bucket entra na etapa 6. Caminho `{contratoId}/{competenciaId}/{arquivoId}.{ext}`: o nome original nunca vai para o caminho.
 Download: `GET /arquivos/{id}/download` (autenticado, auditado) devolve uma URL `/arquivos/conteudo?t=` com token HMAC de 5 min,
 anônima de propósito (o navegador abre sem `Authorization`), com `Cache-Control: no-store` e `Referrer-Policy: no-referrer`.
-Tamanhos (docs/02 3.5, 08/12): PDF único **300 MB**, planilha 20 MB, anexo 10 MB (`RegrasUpload`; o `[RequestSizeLimit]` e o
-`[RequestFormLimits]` de cada rota usam limite + `FolgaMultipart`). O PDF NUNCA é copiado para a memória: o
+Tamanhos (docs/02 3.5, 08/12): PDF único **300 MB**, planilha 20 MB, anexo do fluxo antigo 10 MB (`RegrasUpload`; o
+`[RequestSizeLimit]` e o `[RequestFormLimits]` de cada rota usam limite + `FolgaMultipart`). Registro de ausência (17/12,
+branch `fix/limite-anexos`): cada arquivo até **100 MB** (`LimiteAnexoRegistro`), requisição até 500 MB
+(`LimiteRequisicaoRegistro`; acima, o Kestrel dá 413 antes da validação; o servidor de testes não aplica esse teto).
+O `FluxoRepasse` (PDF final) espera o repasse num temporário, não na memória; imagem JPG/PNG no PDF vem inteira para a
+memória (o PdfPig pede `byte[]`), uma de cada vez, com uma cópia só; PNG ainda é descomprimido pelo PdfPig. O PDF NUNCA é copiado para a memória: o
 `LeitorArquivosArmazenados` entrega ao PdfPig o próprio arquivo (fluxo não posicionável vira temporário com `DeleteOnClose`).
 Railway: o corpo do upload precisa terminar em 5 minutos (300 MB pedem ~8 Mbit/s de subida); volume de 0,5 GB nos planos
 Free/Trial e 5 GB no Hobby (as versões antigas do ponto ficam guardadas).
@@ -348,7 +352,7 @@ tests/MedicaoSollo.Tests/
   `?colaboradorId`, `?tipo`, `?status`; lista simples), `POST` (A P, multipart: `colaboradorId`, `dataInicio`/`dataFim`
   AAAA-MM-DD, `fracao` "1"/"0.5" lido à mão (o binder usa a cultura do servidor), `tipoDocumento`, `houveCobertura`,
   `substitutoId`, `observacao` (até 1.000; a coluna tem 2.000, `TamanhoColunaObservacao`, para baixar o limite sem
-  migration), `arquivos` (até 5) e `arquivoDispensa`; PDF/JPG/PNG até 10 MB, assinatura conferida; outro campo de arquivo,
+  migration), `arquivos` (até 5) e `arquivoDispensa`; PDF/JPG/PNG até 100 MB (17/12; era 10), assinatura conferida; outro campo de arquivo,
   ou mais de um `arquivoDispensa`, dá 400 em vez de ser ignorado), `PUT /{id}` (mesmos campos + `removerArquivoIds`,
   que tira documentos E o e-mail de dispensa (item 12, 11/12); `arquivos` acrescenta, `arquivoDispensa` substitui,
   cobertura tira a dispensa; o colaborador não muda) e `DELETE /{id}` (lógica, com os arquivos).
@@ -422,7 +426,7 @@ tests/MedicaoSollo.Tests/
   (dezembro de 2075, colaboradores 9-x), `PacoteDia28Tests`.
 - Ponto da cobertura (`arquivoPontoCobertura`, passo 2): `ArquivoImportado` do registro com `PontoCobertura = true`
   (coluna `ponto_cobertura`, migration `AdicionaPontoCoberturaArquivo`; `TipoAnexo` = `Outro`, porque o enum é da docs/02).
-  Um por registro, só com cobertura (senão 400), mesmas extensões, 10 MB e assinatura dos anexos; no PUT, o novo
+  Um por registro, só com cobertura (senão 400), mesmas extensões, 100 MB (17/12) e assinatura dos anexos; no PUT, o novo
   substitui o anterior, `removerArquivoIds` o aceita e tirar a cobertura o remove (como a dispensa com cobertura).
   Fica FORA de `arquivos`, do limite de 5 documentos, do `semDocumento` (lista e prévia) e do PDF do dia 28.
   `cobertura.arquivoPonto` (`ArquivoRegistroDto`) só no `houve: true`. Prévia: `pontoCoberturaPendente` = cobertura sem
